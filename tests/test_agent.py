@@ -1,0 +1,92 @@
+import threading
+
+import pytest
+
+from rudinex.agent import run_agent
+from rudinex.brain import BrainError
+from rudinex.safety import Approvals
+
+
+def reply(text="", tool_calls=()):
+    return {
+        "text": text,
+        "tool_calls": [dict(c) for c in tool_calls],
+        "raw": None,
+        "usage": {"input": 100, "cached": 0, "output": 10, "thoughts": 0},
+    }
+
+
+def deps(tmp_path, events=None):
+    events = events if events is not None else []
+    emit = lambda name, data: events.append((name, data))  # noqa: E731
+    return {
+        "emit": emit,
+        "approvals": Approvals(emit),
+        "settings": {"confirm_write": False},
+        "stop": threading.Event(),
+        "workspace": tmp_path,
+    }
+
+
+def test_tool_then_answer(tmp_path):
+    replies = iter([reply(tool_calls=[{"name": "list_files", "args": {}}]), reply(text="できました")])
+    h = []
+    out = run_agent("やって", h, **deps(tmp_path), call=lambda s, hist, t: next(replies))
+    assert out == "できました"
+    assert [x["role"] for x in h] == ["user", "assistant", "tool", "assistant"]
+
+
+def test_events_for_ui(tmp_path):
+    events = []
+    replies = iter([reply(tool_calls=[{"name": "list_files", "args": {}}]), reply(text="できました")])
+    run_agent("やって", [], **deps(tmp_path, events), call=lambda s, hist, t: next(replies))
+    names = [e[0] for e in events]
+    for expected in ["step", "thinking", "usage", "context", "tool_start", "tool_end", "done"]:
+        assert expected in names
+    ctx = next(e[1] for e in events if e[0] == "context")
+    assert sum(s["tokens"] for s in ctx["sections"]) == ctx["total"] == 100  # 内訳の合計は API の実数と一致
+
+
+def test_step_limit(tmp_path):
+    events = []
+    always_tool = lambda s, h, t: reply(tool_calls=[{"name": "list_files", "args": {}}])  # noqa: E731
+    run_agent("x", [], **deps(tmp_path, events), call=always_tool, max_steps=3)
+    assert [e for e in events if e[0] == "step"][-1][1]["step"] == 3
+    assert events[-1][0] == "limit"
+
+
+def test_stop_before_next_step(tmp_path):
+    events = []
+    d = deps(tmp_path, events)
+    d["stop"].set()
+    run_agent("x", [], **d, call=lambda *a: pytest.fail("呼ばれてはいけない"))
+    assert events[-1][0] == "stopped"
+
+
+def test_brain_error_is_reported(tmp_path):
+    events = []
+
+    def broken(*a):
+        raise BrainError("ログインしてください")
+
+    run_agent("x", [], **deps(tmp_path, events), call=broken)
+    assert events[-1] == ("error", {"agent": "main", "message": "ログインしてください"})
+
+
+def test_delegate_runs_child_with_fresh_history(tmp_path):
+    seen = []
+
+    def call(s, hist, tools):
+        seen.append((len(hist), [t["name"] for t in tools]))
+        if len(seen) == 1:
+            return reply(tool_calls=[{"name": "delegate", "args": {"task": "調べて"}}])
+        if len(seen) == 2:
+            return reply(text="子の報告")
+        return reply(text="親の答え")
+
+    h = []
+    events = []
+    run_agent("x", h, **deps(tmp_path, events), call=call)
+    assert seen[1][0] == 1 and "delegate" not in seen[1][1]  # 子は空の履歴に task だけ。孫は作れない
+    assert h[2]["role"] == "tool" and h[2]["name"] == "delegate" and h[2]["result"] == "子の報告"
+    assert ("sub_start", {"agent": "sub", "task": "調べて"}) in events
