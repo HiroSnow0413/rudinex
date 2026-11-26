@@ -1,0 +1,24 @@
+[project]
+name = "rudinex"
+version = "0.1.0"
+description = "LLM（頭脳）とローカルツール（手足）を最小限のルールで結びつける、教育用の AI コーディングエージェント"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = [
+    "google-genai>=3.6",
+    "python-dotenv>=1.0",
+]
+
+[project.scripts]
+rudinex = "rudinex.server:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["rudinex"]

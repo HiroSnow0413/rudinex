@@ -1,0 +1,21 @@
+# 秘密の情報（API キーやプロジェクトID）
+.env
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# エージェントの作業場：サンプル以外は管理しない
+workspace/*
+!workspace/AGENTS.md
+!workspace/skills/
+workspace/skills/*
+!workspace/skills/weather-app.md
+!workspace/skills/todo-app.md
+
+# 開発用
+_spike/
+.superpowers/
+.DS_Store
