@@ -89,3 +89,15 @@ def test_explain_expired_login():
 def test_os_hint_for_windows(tmp_path, monkeypatch):
     monkeypatch.setattr("platform.system", lambda: "Windows")
     assert "cmd.exe" in build_system_prompt(tmp_path)[0]["text"]
+
+
+def test_explain_403_points_to_project_id(monkeypatch):
+    # プロジェクトIDの打ち間違いは 403 で返ってくる。ログインだけでなく、ID を見直すよう案内する
+    monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "my-typo-project")
+    e = errors.ClientError(403, {"error": {"code": 403, "message": "Permission denied on resource project my-typo-project.", "status": "PERMISSION_DENIED"}})
+    assert "GOOGLE_CLOUD_PROJECT（今は my-typo-project）" in _explain(e)
+
+
+def test_rules_ask_for_plain_text(tmp_path):
+    # 画面は Markdown を表示しないので、** や ### を使わないよう頼む
+    assert "Markdown" in build_system_prompt(tmp_path)[0]["text"]

@@ -58,6 +58,7 @@ def available_models() -> list[str]:
 
 BASE_RULES = """あなたは Rudinex（ルディネックス）です。プログラミングを学ぶ人と一緒にアプリを作る AI エージェントです。
 - 日本語で、短く分かりやすく答えてください。
+- 画面は Markdown を表示できません。** や ### などの記号は使わず、ふつうの文章と「・」の箇条書きで書いてください。
 - ファイルを触れるのは workspace の中だけです。パスは workspace からの相対パスで書いてください。
 - この PC の OS は {os} です。コマンドはこの書き方に合わせてください。
 - 作り始める前に、list_files や read_file で、すでにあるファイルを確かめてください。
@@ -153,7 +154,11 @@ def _explain(e: Exception) -> str:
         return "API キーが正しくありません（400）。.env の GEMINI_API_KEY を確かめてください。"
     if isinstance(e, errors.ClientError):
         if e.code in (401, 403):
-            return f"AI を使う権限がありません（{e.code}）。" + login + "プロジェクトで Vertex AI の API が有効かも確かめてください。"
+            return (
+                f"AI を使う権限がありません（{e.code}）。.env の "
+                f"GOOGLE_CLOUD_PROJECT（今は {os.getenv('GOOGLE_CLOUD_PROJECT') or '未設定'}）が正しいかを確かめてください。"
+                + login + "プロジェクトで Vertex AI の API が有効かも確かめてください。"
+            )
         if e.code == 404:
             return (
                 f"モデルかプロジェクトが見つかりません（404）。.env の RUDINEX_MODEL（今は {model_name()}）、"
