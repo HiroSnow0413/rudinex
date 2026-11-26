@@ -220,6 +220,7 @@ def check_bubble(r: Room):
     r.until(BUBBLE_SHOWN, 2.0, "承認の吹き出しが出ない")
     text = r.page.inner_text("#ask-bubble")
     assert "作っていい？" in text and "許可する" in text and "拒否する" in text, f"吹き出しの中身が足りない: {text!r}"
+    assert "null" not in text and "undefined" not in text, f"吹き出しに余計な文字が出ている: {text!r}"
     assert r.attr("#robot", "data-pose") == "ask", "ロボットが承認待ちのポーズになっていない"
     r.shot()
 

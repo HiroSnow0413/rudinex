@@ -698,7 +698,7 @@ function approvalCard(req) {
 function showAskBubble(req) {
   const b = $("ask-bubble");
   const target = req.kind === "run_command" ? req.detail.command : req.detail.path;
-  b.replaceChildren(
+  b.replaceChildren(...[  // replaceChildren は null を文字の「null」として出すので、除いてから渡す
     h("b", {}, askTitle(req)),
     h("div", { class: "hint" }, `${askWho(req)} が求めています`),
     h("code", {}, target),  // 途中で切らない（コマンドへの守りは、人が最後まで読むことだけなので）
@@ -706,7 +706,8 @@ function showAskBubble(req) {
     h("div", { class: "row" },
       h("button", { class: "btn primary ask-yes", type: "button", onclick: () => answerApproval(req.id, true) }, "許可する"),
       h("button", { class: "btn ask-no", type: "button", onclick: () => answerApproval(req.id, false) }, "拒否する"),
-      h("button", { class: "linkish ask-diff", type: "button", onclick: () => openCard(req.id) }, req.kind === "run_command" ? "チャットで見る" : "変更を見る")));
+      h("button", { class: "linkish ask-diff", type: "button", onclick: () => openCard(req.id) }, req.kind === "run_command" ? "チャットで見る" : "変更を見る")),
+  ].filter(Boolean));
   b.dataset.id = req.id;
   b.classList.toggle("at-sub", req.agent === "sub");
   b.hidden = false;
