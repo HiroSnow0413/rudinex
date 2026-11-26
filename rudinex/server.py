@@ -1,0 +1,295 @@
+"""窓口：ブラウザの画面と、エージェントをつなぐ小さな Web サーバー。
+
+Python に最初から入っている http.server だけで作っています。
+  ・画面（web/index.html）を配る
+  ・エージェントの様子を、Server-Sent Events（SSE）で画面に流し続ける
+  ・画面からの指示、承認、停止を受け取る
+
+【安全のための決まり】
+  ・待ち受けるのは 127.0.0.1（このPC）だけ。ほかのPCからはつながらない
+  ・起動のたびに合言葉（トークン）を作り、それを知らない相手の操作は受け付けない
+    （ブラウザで開いている別の Web ページが、勝手に「許可」を押せないように）
+  ・Host ヘッダーも確かめる（DNS リバインディングという攻撃への対策）
+  ・workspace の中のファイルは配らない（AI が書いた JS がこの画面と同じ扱いで動かないように）
+"""
+
+import argparse
+import hmac
+import json
+import queue
+import secrets
+import threading
+import webbrowser
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from dotenv import load_dotenv
+
+from rudinex import __version__
+from rudinex.agent import run_agent
+from rudinex.brain import model_name
+from rudinex.safety import Approvals, SandboxError, resolve_in_workspace
+
+WEB = Path(__file__).parent / "web"
+CONTENT_TYPES = {".png": "image/png", ".gif": "image/gif", ".svg": "image/svg+xml", ".webp": "image/webp"}
+
+
+class Session:
+    """1台のPCで1人が使う前提の、ただ1つの会話。"""
+
+    def __init__(self, workspace: Path):
+        self.workspace = workspace
+        self.history: list[dict] = []
+        self.totals = {"input": 0, "cached": 0, "output": 0, "thoughts": 0, "cost_usd": 0.0, "cost_known": True}
+        self.settings = {"confirm_write": True}
+        self.stop = threading.Event()
+        self.running = False
+        self.last_context: dict | None = None
+        self.subscribers: list[queue.Queue] = []
+        self._lock = threading.Lock()
+        self.approvals = Approvals(self.emit)
+
+    def emit(self, event: str, data: dict) -> None:
+        """知らせを、つながっている画面すべてに配る。"""
+        if event == "usage":
+            for key in ("input", "cached", "output", "thoughts"):
+                self.totals[key] += data[key]
+            if data["cost_usd"] is None:
+                self.totals["cost_known"] = False
+            else:
+                self.totals["cost_usd"] += data["cost_usd"]
+        if event == "context" and data["agent"] == "main":
+            self.last_context = data
+        self._broadcast(event, data)
+        if event == "usage":
+            self._broadcast("totals", self.totals_view())
+
+    def _broadcast(self, event: str, data: dict) -> None:
+        message = json.dumps({"event": event, "data": data}, ensure_ascii=False, default=str)
+        with self._lock:
+            subscribers = list(self.subscribers)
+        for q in subscribers:
+            q.put(message)
+
+    def subscribe(self, q: queue.Queue) -> None:
+        with self._lock:
+            self.subscribers.append(q)
+
+    def unsubscribe(self, q: queue.Queue) -> None:
+        with self._lock:
+            if q in self.subscribers:
+                self.subscribers.remove(q)
+
+    def totals_view(self) -> dict:
+        from rudinex.brain import USD_TO_JPY
+
+        known = self.totals["cost_known"]
+        return {**self.totals, "cost_jpy": self.totals["cost_usd"] * USD_TO_JPY if known else None}
+
+    def start(self, text: str) -> bool:
+        """エージェントを別スレッドで動かす。すでに動いていれば False。"""
+        with self._lock:
+            if self.running:
+                return False
+            self.running = True
+        self.stop.clear()
+        threading.Thread(target=self._run, args=(text,), daemon=True).start()
+        return True
+
+    def _run(self, text: str) -> None:
+        try:
+            run_agent(
+                text, self.history, emit=self.emit, approvals=self.approvals,
+                settings=self.settings, stop=self.stop, workspace=self.workspace,
+            )
+        except Exception as e:  # 想定外のエラーでも、画面が固まらないようにする
+            self.emit("error", {"agent": "main", "message": f"想定外のエラー: {type(e).__name__}: {e}"})
+        finally:
+            self.running = False
+            self.emit("idle", {"agent": "main"})
+
+    def state(self) -> dict:
+        """画面を描き直すための、今の状態のすべて。"""
+        history = [{k: v for k, v in h.items() if k != "raw"} for h in self.history]
+        return {
+            "history": history,
+            "totals": self.totals_view(),
+            "settings": self.settings,
+            "running": self.running,
+            "pending_approvals": self.approvals.pending(),
+            "context": self.last_context,
+            "model": model_name(),
+            "version": __version__,
+        }
+
+
+class Handler(BaseHTTPRequestHandler):
+    server: "RudinexServer"
+
+    def log_message(self, format, *args):  # アクセスのたびにログを出さない
+        pass
+
+    # ── 共通の確認 ──
+
+    def _host_ok(self) -> bool:
+        return self.headers.get("Host", "") in self.server.allowed_hosts
+
+    def _token_ok(self, token: str | None) -> bool:
+        return token is not None and hmac.compare_digest(token, self.server.token)
+
+    def _send(self, status: int, body: bytes = b"", content_type: str = "text/plain; charset=utf-8") -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, data: dict, status: int = 200) -> None:
+        self._send(status, json.dumps(data, ensure_ascii=False, default=str).encode(), "application/json; charset=utf-8")
+
+    def _body(self) -> dict | None:
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+            data = json.loads(self.rfile.read(length) or b"{}")
+            return data if isinstance(data, dict) else None
+        except (ValueError, json.JSONDecodeError):
+            return None
+
+    # ── GET ──
+
+    def do_GET(self) -> None:
+        if not self._host_ok():
+            return self._send(HTTPStatus.FORBIDDEN, "Host が正しくありません".encode())
+        url = urlparse(self.path)
+        session = self.server.session
+        if url.path == "/":
+            return self._send(200, (WEB / "index.html").read_bytes(), "text/html; charset=utf-8")
+        if url.path.startswith("/img/"):
+            return self._image(url.path[len("/img/"):])
+        if url.path == "/events":
+            # EventSource は独自ヘッダーを付けられないので、SSE だけはトークンをクエリで受け取る
+            if not self._token_ok(parse_qs(url.query).get("token", [None])[0]):
+                return self._send(HTTPStatus.FORBIDDEN)
+            return self._events()
+        if url.path == "/state":
+            if not self._token_ok(self.headers.get("X-Rudinex-Token")):
+                return self._send(HTTPStatus.FORBIDDEN)
+            return self._json(session.state())
+        self._send(HTTPStatus.NOT_FOUND)
+
+    def _image(self, name: str) -> None:
+        try:
+            path = resolve_in_workspace(WEB / "img", name)  # 作業場の外に出さない仕組みを、画像フォルダにも使う
+        except SandboxError:
+            return self._send(HTTPStatus.NOT_FOUND)
+        if not path.is_file():
+            return self._send(HTTPStatus.NOT_FOUND)
+        self._send(200, path.read_bytes(), CONTENT_TYPES.get(path.suffix, "application/octet-stream"))
+
+    def _events(self) -> None:
+        """SSE：つながっている間、知らせを「data: …」の行で流し続ける。"""
+        q: queue.Queue = queue.Queue()
+        session = self.server.session
+        session.subscribe(q)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            while True:
+                try:
+                    message = q.get(timeout=15)
+                    self.wfile.write(f"data: {message}\n\n".encode())
+                except queue.Empty:
+                    self.wfile.write(b": ping\n\n")  # つながっているかの確認
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass  # 画面が閉じられた
+        finally:
+            session.unsubscribe(q)
+
+    # ── POST ──
+
+    def do_POST(self) -> None:
+        if not self._host_ok() or not self._token_ok(self.headers.get("X-Rudinex-Token")):
+            return self._send(HTTPStatus.FORBIDDEN)
+        body = self._body()
+        if body is None:
+            return self._send(HTTPStatus.BAD_REQUEST, "JSON が読めません".encode())
+        session = self.server.session
+        path = urlparse(self.path).path
+
+        if path == "/chat":
+            text = str(body.get("text", "")).strip()
+            if not text:
+                return self._send(HTTPStatus.BAD_REQUEST, "指示が空です".encode())
+            if not session.start(text):
+                return self._send(HTTPStatus.CONFLICT, "まだ前の指示を実行中です".encode())
+            return self._json({"ok": True})
+        if path == "/approve":
+            session.approvals.answer(str(body.get("id", "")), bool(body.get("ok")))
+            return self._json({"ok": True})
+        if path == "/stop":
+            session.stop.set()
+            session.approvals.cancel_all()  # 承認待ちは「拒否」で解く
+            return self._json({"ok": True})
+        if path == "/reset":
+            if session.running:
+                return self._send(HTTPStatus.CONFLICT, "実行中はリセットできません".encode())
+            session.history.clear()
+            session.last_context = None
+            session.emit("reset", {"agent": "main"})
+            return self._json({"ok": True})
+        if path == "/settings":
+            if "confirm_write" in body:
+                session.settings["confirm_write"] = bool(body["confirm_write"])
+            return self._json({"ok": True, "settings": session.settings})
+        self._send(HTTPStatus.NOT_FOUND)
+
+
+class RudinexServer(ThreadingHTTPServer):
+    daemon_threads = True  # 終了するときに、SSE のスレッドを待たない
+
+    def __init__(self, port: int, workspace: Path, token: str):
+        super().__init__(("127.0.0.1", port), Handler)
+        self.token = token
+        self.session = Session(workspace)
+        real_port = self.server_address[1]
+        self.allowed_hosts = {f"127.0.0.1:{real_port}", f"localhost:{real_port}"}
+
+
+def make_server(port: int, workspace: Path, token: str) -> RudinexServer:
+    return RudinexServer(port, workspace, token)
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="rudinex", description="教育用 AI コーディングエージェント Rudinex")
+    parser.add_argument("--port", type=int, default=8765, help="待ち受けるポート（既定 8765）")
+    parser.add_argument("--no-browser", action="store_true", help="ブラウザを自動で開かない")
+    args = parser.parse_args(argv)
+
+    load_dotenv(Path.cwd() / ".env")  # 起動したフォルダの .env を読む
+    workspace = Path.cwd() / "workspace"
+    workspace.mkdir(exist_ok=True)
+    token = secrets.token_urlsafe(16)
+    try:
+        server = make_server(args.port, workspace, token)
+    except OSError:
+        raise SystemExit(f"ポート {args.port} はほかのプログラムが使っています。--port 8766 のように別の番号で起動してください。")
+
+    url = f"http://127.0.0.1:{args.port}/?token={token}"
+    print(f"Rudinex {__version__} を起動しました（モデル: {model_name()}）")
+    print(f"作業場: {workspace}")
+    print(f"画面: {url}")
+    print("終了するには Ctrl+C を押してください。")
+    if not args.no_browser:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\n終了します。")
+    finally:
+        server.server_close()
