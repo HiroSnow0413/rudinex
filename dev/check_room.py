@@ -5,10 +5,12 @@ Rudinex のサーバーをこのプロセスの中で立て、知らせ（SSE）
 
   uv run --with playwright==1.61.0 python dev/check_room.py            すべての確認
   uv run --with playwright==1.61.0 python dev/check_room.py static     名前を指定
+  uv run --with playwright==1.61.0 python dev/check_room.py demo       一連の動きを録画して dev/out/demo.gif にする
 
 スクリーンショットは dev/out/ に保存します（git の管理外）。
 """
 
+import subprocess
 import sys
 import tempfile
 import threading
@@ -18,6 +20,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+import rudinex.server
 from rudinex.server import make_server
 
 OUT = Path(__file__).parent / "out"
@@ -33,13 +36,15 @@ def check(fn):
 class Room:
     """1つの確認で使う、サーバーとブラウザのページ。"""
 
-    def __init__(self, browser, name: str, width: int = 1440):
+    def __init__(self, browser, name: str, width: int = 1440, video: bool = False):
         self.name = name
         self.tmp = tempfile.TemporaryDirectory()
         self.server = make_server(0, Path(self.tmp.name), TOKEN)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.session = self.server.session
-        self.page = browser.new_page(viewport={"width": width, "height": 900})
+        size = {"width": width, "height": 900}
+        self.context = browser.new_context(viewport=size, **({"record_video_dir": str(OUT / "video"), "record_video_size": size} if video else {}))
+        self.page = self.context.new_page()
         self.errors: list[str] = []
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
         self.page.on("console", lambda m: self.errors.append(m.text) if m.type == "error" else None)
@@ -72,6 +77,7 @@ class Room:
 
     def close(self) -> None:
         self.page.close()
+        self.context.close()  # 録画しているときは、ここで動画のファイルができる
         self.server.shutdown()
         self.server.server_close()
         self.tmp.cleanup()
@@ -135,6 +141,18 @@ def check_sub(r: Room):
     r.shot()
     r.emit("sub_end", agent="sub", result="報告です")
     r.until(POSE.format(sel="#sub", pose="sleep"), 3.0, "同僚が寝ない")
+
+
+@check
+def check_sub_waits(r: Room):
+    # 同僚が作業している間、机のロボットは考え中ではなく、報告を待っている
+    r.open()
+    r.emit("thinking", model="gemini-3.8-flash")
+    r.emit("usage", step=1, model="m", input=1, cached=0, output=1, thoughts=0, cost_usd=0.0, cost_jpy=0.0)
+    r.emit("sub_start", agent="sub", task="調べて")
+    r.until(POSE.format(sel="#sub", pose="work"), 2.0, "同僚が起きない")
+    r.until(POSE.format(sel="#robot", pose="idle") + " && !document.querySelectorAll('.bubble')[[...document.querySelectorAll('.tag')].findIndex((t) => t.textContent === 'モデル')]?.classList.contains('show')",
+            0.3, "同僚が起きたとき、机のロボットが考え中のまま")
 
 
 @check
@@ -271,14 +289,103 @@ def check_narrow(r: Room):
     r.shot()
 
 
+def fake_agent(text, history, *, emit, approvals, settings, stop, workspace, **_):
+    """本物の AI の代わりに、それらしい知らせを流すエージェント（録画用）。承認は本物と同じく、画面の答えを待つ。"""
+    model = settings["model"]
+
+    def e(event, agent="main", **data):
+        emit(event, {"agent": agent, **data})
+
+    def think(step, tokens, agent="main", seconds=1.8):
+        e("step", agent, step=step, max_steps=10 if agent == "main" else 5)
+        e("thinking", agent, model=model)
+        time.sleep(seconds)
+        e("usage", agent, step=step, model=model, input=tokens, cached=0, output=120, thoughts=200, cost_usd=tokens * 0.00000075 + 0.0012, cost_jpy=(tokens * 0.00000075 + 0.0012) * 150)
+        if agent == "main":
+            e("context", sections=[{"kind": "rules", "label": "基本ルール", "tokens": tokens}], total=tokens, messages=[])
+
+    def tool(name, args, result="", agent="main"):
+        e("tool_start", agent, name=name, args=args)
+        time.sleep(0.05)
+        e("tool_end", agent, name=name, result=result)
+
+    history.append({"role": "user", "text": text})
+    think(1, 900)
+    tool("list_files", {}, "AGENTS.md\nskills/weather-app.md")
+    e("tool_start", name="use_skill", args={"name": "weather-app"})
+    e("skill_loaded", name="weather-app", chars=791)
+    e("tool_end", name="use_skill", result="（手順）")
+    think(2, 1700)
+    e("tool_start", name="delegate", args={"task": "Open-Meteo で東京の天気を取る URL を調べて"})
+    e("sub_start", "sub", task="Open-Meteo で東京の天気を取る URL を調べて")
+    think(1, 800, "sub", 1.2)
+    for f in ("AGENTS.md", "skills/weather-app.md"):
+        tool("read_file", {"path": f}, "…", "sub")
+    think(2, 1500, "sub", 1.2)
+    e("sub_end", "sub", result="https://api.open-meteo.com/v1/forecast?latitude=35.68&longitude=139.76&current=temperature_2m")
+    e("tool_end", name="delegate", result="（報告）")
+    think(3, 2600)
+    e("tool_start", name="write_file", args={"path": "weather/index.html"})
+    approvals.ask("main", "write_file", {"path": "weather/index.html", "new_file": True,
+        "diff": "--- weather/index.html（今）\n+++ weather/index.html（書き込み後）\n@@ -0,0 +1,3 @@\n+<h1>きょうの天気</h1>\n+<p id=\"temp\">読み込み中…</p>\n+<script src=\"app.js\"></script>\n"})
+    e("tool_end", name="write_file", result="書き込みました")
+    think(4, 3400)
+    e("tool_start", name="run_command", args={"command": "ls weather"})
+    approvals.ask("main", "run_command", {"command": "ls weather"})
+    e("tool_end", name="run_command", result="index.html")
+    think(5, 3900)
+    answer = "お天気アプリを作りました。weather/index.html をブラウザで開くと、東京の今の気温が出ます。"
+    history.append({"role": "assistant", "text": answer, "tool_calls": [], "raw": None})
+    e("assistant_text", text=answer)
+    e("done", text=answer)
+
+
+def run_demo(browser) -> Path:
+    """指示を送ってから終わるまでを録画し、gif にする。"""
+    real = rudinex.server.run_agent
+    rudinex.server.run_agent = fake_agent
+    r = Room(browser, "demo", video=True)
+    try:
+        r.open()
+        r.page.fill("#input", "お天気アプリを作って")
+        r.page.wait_for_timeout(600)
+        r.page.click("#send")
+        for _ in range(2):  # 書き込みとコマンドの承認を、吹き出しで許可する
+            r.until(BUBBLE_SHOWN, 30.0, "承認の吹き出しが出ない")
+            r.page.wait_for_timeout(1800)
+            if _ == 0:
+                r.shot("-approval")
+            r.page.click("#ask-bubble .ask-yes")
+        r.until("!document.querySelector('#send').disabled", 30.0, "終わらない")
+        r.page.wait_for_timeout(2500)
+        video = Path(r.page.video.path())
+    finally:
+        r.close()
+        rudinex.server.run_agent = real
+    gif = OUT / "demo.gif"
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(video), "-vf",
+                    "fps=8,scale=960:-1:flags=neighbor,split[a][b];[a]palettegen[p];[b][p]paletteuse", str(gif)], check=True)
+    return gif
+
+
 # ── 実行 ────────────────────────────────────────────────
 
 
 def main(names: list[str]) -> int:
-    names = names or list(CHECKS)
-    failed = 0
     with sync_playwright() as p:
         browser = p.chromium.launch()
+        if names == ["demo"]:
+            print("録画しました:", run_demo(browser))
+            browser.close()
+            return 0
+        failed = run_checks(browser, names or list(CHECKS))
+        browser.close()
+    return 1 if failed else 0
+
+
+def run_checks(browser, names: list[str]) -> int:
+    failed = 0
+    if True:
         for name in names:
             r = Room(browser, name)
             try:
@@ -291,8 +398,7 @@ def main(names: list[str]) -> int:
                 print(f"NG {name}: {e}" if isinstance(e, AssertionError) else f"NG {name}: {traceback.format_exc()}")
             finally:
                 r.close()
-        browser.close()
-    return 1 if failed else 0
+    return failed
 
 
 if __name__ == "__main__":

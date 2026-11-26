@@ -525,7 +525,8 @@ const anim = {
   next() {
     clearTimeout(this.timer);
     this.current = this.queue.shift() || null;
-    if (!this.current) return rest();
+    rest();  // 前の動きの姿を残さない（考え中の吹き出しが、別の動きの間も残らないように）
+    if (!this.current) return;
     this.current.run(this.current);
     this.timer = setTimeout(() => this.next(), reduced ? Math.min(this.current.ms, 300) : this.current.ms);
   },
