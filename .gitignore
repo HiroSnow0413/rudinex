@@ -19,3 +19,4 @@ workspace/skills/*
 _spike/
 .superpowers/
 .DS_Store
+.vscode/
