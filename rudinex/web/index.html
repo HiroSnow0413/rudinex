@@ -1,1 +1,728 @@
-<!doctype html><meta charset="utf-8"><title>Rudinex</title>
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rudinex — ハーネスの部屋</title>
+<style>
+  :root {
+    --wall: #e3e7f0;
+    --wall-deep: #cdd4e3;
+    --ink: #26355e;
+    --ink-soft: #5b6890;
+    --paper: #fffdf6;
+    --blue: #3d6cb3;
+    --blue-pale: #dbe5f5;
+    --orange: #e2703a;
+    --red: #d8443a;
+    --yellow: #f1c232;
+    --green: #2f8f6a;
+    --font: "BIZ UDPGothic", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: var(--font);
+    color: var(--ink);
+    background: var(--wall);
+    line-height: 1.6;
+    font-size: 15px;
+  }
+  button, select, textarea { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
+
+  /* ゲームの会話ウィンドウ風の枠 */
+  .win {
+    background: var(--paper);
+    border: 2px solid var(--ink);
+    box-shadow: 4px 4px 0 var(--ink);
+  }
+  .btn {
+    border: 2px solid var(--ink);
+    background: var(--paper);
+    padding: 4px 12px;
+    cursor: pointer;
+    box-shadow: 2px 2px 0 var(--ink);
+  }
+  .btn:active { transform: translate(2px, 2px); box-shadow: none; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn.primary { background: var(--blue); color: #fff; }
+  .btn.danger { background: var(--red); color: #fff; }
+
+  /* ── 全体の配置 ── */
+  .app {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 400px;
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100vh;
+    gap: 14px;
+    padding: 12px 14px 14px;
+  }
+  header {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  .logo { font-size: 22px; font-weight: 700; letter-spacing: .02em; margin-right: 4px; }
+  .logo small { font-size: 13px; font-weight: 400; color: var(--ink-soft); margin-left: 6px; }
+  .meter { display: flex; align-items: baseline; gap: 10px; padding: 4px 12px; font-variant-numeric: tabular-nums; }
+  .meter b { font-size: 18px; }
+  .meter span { color: var(--ink-soft); font-size: 13px; }
+  .spacer { flex: 1; }
+  label.switch { display: flex; align-items: center; gap: 6px; font-size: 14px; cursor: pointer; }
+  select { border: 2px solid var(--ink); background: var(--paper); padding: 3px 6px; }
+
+  .left { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 14px; min-height: 0; }
+
+  /* ── 部屋 ── */
+  .stage { position: relative; aspect-ratio: 1376 / 768; max-height: 62vh; margin: 0 auto; width: 100%; overflow: hidden; }
+  .stage img.room { display: block; width: 100%; height: 100%; image-rendering: pixelated; user-select: none; }
+  .part {
+    position: absolute;
+    background: transparent;
+    border: 2px dashed transparent;
+    padding: 0;
+    cursor: pointer;
+  }
+  .part:hover, .part.selected { border-color: rgba(38, 53, 94, .55); background: rgba(255, 255, 255, .12); }
+  .part.active { border: 3px solid var(--orange); background: rgba(226, 112, 58, .12); animation: pulse 1s steps(2) infinite; }
+  .part.alert { border: 3px solid var(--red); background: rgba(216, 68, 58, .22); animation: pulse .5s steps(2) infinite; }
+  .part.locked { background: rgba(120, 130, 150, .55); border-color: transparent; filter: grayscale(1); }
+  .part.locked::after { content: "未実装"; position: absolute; inset: auto 0 6px; text-align: center; font-size: 12px; color: #fff; font-weight: 700; }
+  @keyframes pulse { 50% { border-color: transparent; } }
+
+  .tag {
+    position: absolute;
+    transform: translate(-50%, -100%);
+    background: var(--paper);
+    border: 2px solid var(--ink);
+    padding: 0 6px;
+    font-size: clamp(10px, 1vw, 13px);
+    white-space: nowrap;
+    pointer-events: none;
+    line-height: 1.5;
+  }
+  .bubble {
+    position: absolute;
+    transform: translate(-50%, -100%);
+    background: #fff;
+    border: 2px solid var(--ink);
+    box-shadow: 3px 3px 0 var(--ink);
+    padding: 3px 9px;
+    font-size: clamp(11px, 1.1vw, 14px);
+    white-space: nowrap;
+    pointer-events: none;
+    display: none;
+    z-index: 5;
+  }
+  .bubble.right { transform: translate(-92%, -100%); }
+  .bubble.left { transform: translate(-8%, -100%); }
+  .bubble.show { display: block; }
+  .bubble.think::after { content: ""; display: inline-block; width: 1.5em; text-align: left; animation: dots 1.2s steps(4) infinite; }
+  @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+
+  .papers {
+    position: absolute;
+    left: 37.2%;
+    width: 7.4%;
+    bottom: 40.6%;
+    height: 0;
+    background: repeating-linear-gradient(to top, #ffffff 0 3px, #b9c2d6 3px 4px);
+    border: 2px solid var(--ink);
+    border-bottom-width: 3px;
+    transition: height .6s steps(6);
+    pointer-events: none;
+  }
+  .papers.empty { border: 0; }
+  .binder {
+    position: absolute;
+    width: 1.6%;
+    height: 6%;
+    background: var(--orange);
+    border: 2px solid var(--ink);
+    transition: left .9s steps(9), top .9s steps(9);
+    z-index: 4;
+    display: none;
+  }
+  .loop-label {
+    position: absolute;
+    left: 50%;
+    top: 93.5%;
+    transform: translate(-50%, -50%);
+    font-weight: 700;
+    font-size: clamp(12px, 1.4vw, 17px);
+    background: var(--paper);
+    border: 2px solid var(--ink);
+    padding: 0 10px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ── 部品の説明パネル ── */
+  .inspector { padding: 12px 16px; overflow: auto; min-height: 0; }
+  .inspector h2 { margin: 0 0 4px; font-size: 18px; }
+  .inspector .desc { margin: 0 0 10px; max-width: 70ch; }
+  .inspector .hint { color: var(--ink-soft); font-size: 13px; }
+  .inspector table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .inspector th, .inspector td { border-bottom: 1px solid var(--wall-deep); padding: 3px 10px 3px 0; text-align: right; white-space: nowrap; }
+  .scroll-x { overflow-x: auto; }
+  .inspector th:first-child, .inspector td:first-child { text-align: left; }
+  .bar { display: flex; height: 22px; border: 2px solid var(--ink); margin: 6px 0 4px; }
+  .bar div { height: 100%; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; margin-bottom: 8px; }
+  .legend i { display: inline-block; width: 11px; height: 11px; border: 1px solid var(--ink); margin-right: 4px; vertical-align: -1px; }
+  details { border-top: 1px solid var(--wall-deep); padding: 4px 0; }
+  summary { cursor: pointer; font-size: 14px; }
+  pre {
+    white-space: pre-wrap;
+    word-break: break-word;
+    background: #f3f5fa;
+    border: 1px solid var(--wall-deep);
+    padding: 8px;
+    margin: 6px 0;
+    font-size: 12.5px;
+    max-height: 320px;
+    overflow: auto;
+    font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  }
+  .log-item { padding: 4px 0; border-bottom: 1px solid var(--wall-deep); font-size: 14px; }
+  .who { font-size: 12px; padding: 0 6px; border: 1px solid var(--ink); margin-right: 6px; background: var(--blue-pale); }
+  .who.sub { background: #f4e2c6; }
+
+  /* ── チャット ── */
+  .chat { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }
+  .messages { overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .msg { max-width: 92%; padding: 6px 10px; white-space: pre-wrap; word-break: break-word; }
+  .msg.user { align-self: flex-end; background: var(--blue); color: #fff; border: 2px solid var(--ink); }
+  .msg.ai { align-self: flex-start; background: #fff; border: 2px solid var(--ink); }
+  .note { align-self: stretch; font-size: 13px; color: var(--ink-soft); border-left: 3px solid var(--wall-deep); padding: 1px 8px; }
+  .note.warn { color: #8a3a12; border-color: var(--orange); }
+  .note.err { color: #9b1c14; border-color: var(--red); background: #fdeceb; padding: 6px 8px; }
+  .empty-hint { color: var(--ink-soft); font-size: 14px; margin: auto 8px; text-align: center; }
+
+  .approval { align-self: stretch; padding: 10px 12px; border-color: var(--red); box-shadow: 4px 4px 0 var(--red); }
+  .approval h3 { margin: 0 0 4px; font-size: 16px; }
+  .approval .row { display: flex; gap: 10px; margin-top: 8px; }
+  .approval .done { font-size: 13px; color: var(--ink-soft); margin-top: 6px; }
+  .diff .add { color: #11683f; background: #e3f4ea; display: block; }
+  .diff .del { color: #9b1c14; background: #fbe6e4; display: block; }
+  .diff .hunk { color: var(--ink-soft); display: block; }
+
+  .composer { border-top: 2px solid var(--ink); padding: 10px; display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+  .composer textarea { resize: none; height: 64px; border: 2px solid var(--ink); padding: 6px 8px; background: #fff; }
+  .composer .btns { display: flex; flex-direction: column; gap: 6px; }
+
+  .banner { grid-column: 1 / -1; padding: 10px 14px; border-color: var(--red); }
+
+  @media (max-width: 980px) {
+    .app { grid-template-columns: 1fr; grid-template-rows: auto auto auto; height: auto; }
+    .chat { min-height: 70vh; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="logo">Rudinex<small>ハーネスの部屋</small></div>
+    <label class="switch" title="AI の頭脳を切り替えます。モデルによって、使うトークンの数と値段が変わります">
+      モデル <select id="model"></select>
+    </label>
+    <div class="meter win" title="この起動からの合計。料金は有料枠の単価で計算した概算です">
+      <span>合計</span><b id="tot-tokens">0</b><span>トークン</span>
+      <b id="tot-yen">¥0</b><span id="tot-usd">($0)</span>
+    </div>
+    <div class="spacer"></div>
+    <label class="switch" title="オフにすると、AI はファイルを確認なしで書き込みます（コマンドの実行は、いつも確認します）">
+      <input type="checkbox" id="confirm-write" checked> 書き込みを毎回確認
+    </label>
+    <button class="btn" id="reset">会話をリセット</button>
+    <button class="btn danger" id="stop" disabled>停止</button>
+  </header>
+
+  <div class="left">
+    <div class="stage win" id="stage">
+      <img class="room" src="/img/office.png" alt="ハーネスの部屋。モデルのロボットが机に座り、まわりに資料、ルール、マニュアル、道具箱、同僚、柵がある">
+      <div class="papers empty" id="papers"></div>
+      <div class="binder" id="binder"></div>
+      <div class="loop-label" id="loop-label">待機中</div>
+    </div>
+    <section class="inspector win" id="inspector" aria-live="polite"></section>
+  </div>
+
+  <section class="chat win">
+    <div class="messages" id="messages" aria-live="polite"></div>
+    <form class="composer" id="composer">
+      <textarea id="input" placeholder="例：お天気アプリを作って" aria-label="Rudinex への指示"></textarea>
+      <div class="btns"><button class="btn primary" type="submit" id="send">送る</button></div>
+    </form>
+  </section>
+</div>
+
+<script>
+"use strict";
+// ─────────────────────────────────────────────
+// 部屋の部品：画像（1376x768）に対する位置を % で書いています
+// ─────────────────────────────────────────────
+const PARTS = {
+  guard: {
+    title: "Guardrails（柵）",
+    desc: "やってはいけないことを止める仕組みです。ファイルを触れるのは workspace の中だけ。コマンドの実行とファイルの書き込みには、あなたの承認が要ります。",
+    spots: [[4.2, 22.8, 10.3, 68.4], [16.6, 27.7, 9.0, 17.2], [6.4, 70.3, 18.7, 25.4]],
+    tag: [11.5, 69.5],
+  },
+  rules: {
+    title: "ルール（貼り紙）",
+    desc: "基本ルールと workspace/AGENTS.md の中身です。毎回、資料の束のいちばん上に入れてモデルに渡します。",
+    spots: [[29.1, 18.6, 10.8, 23.0]], tag: [34.5, 18.0],
+  },
+  context: {
+    title: "Context（資料の束）",
+    desc: "モデルに毎回送っている中身のすべてです。ルール、道具の説明書、会話、道具の結果が積み重なっていきます。束が厚いほど、使うトークン（＝料金）が増えます。",
+    spots: [[36.2, 40.0, 8.6, 20.0]], tag: [40.5, 66.0],
+  },
+  model: {
+    title: "モデル（AI の頭脳）",
+    desc: "資料の束を読んで、次に何をするかを決めます。モデルは道具を自分で動かせません。「この道具を、この引数で使いたい」と返事をするだけです。",
+    spots: [[45.4, 30.2, 12.4, 25.0]], tag: [51.6, 29.0],
+  },
+  prompt: {
+    title: "Prompt（指示書）",
+    desc: "あなたが送った指示です。資料の束といっしょにモデルへ渡します。",
+    spots: [[57.4, 51.7, 5.2, 8.5]], tag: [60.0, 51.0],
+  },
+  loop: {
+    title: "Agent Loop（段取り）",
+    desc: "「考える → 道具を使う → 結果を見る」のくり返しです。1つの指示につき最大10回まで回ります（暴走を防ぐため）。",
+    spots: [[29.8, 67.0, 40.3, 22.0]], tag: [38.0, 72.0],
+  },
+  skills: {
+    title: "Skills（マニュアル）",
+    desc: "作業の手順書です。ふだんは名前と説明だけを資料の束に入れておき、必要になったときに本文を読み込みます。",
+    spots: [[68.2, 18.0, 16.7, 49.5]], tag: [76.5, 17.4],
+  },
+  sub: {
+    title: "Sub Agents（同僚）",
+    desc: "仕事を任せる相手です。まっさらな資料の束で作業し、最後の報告だけを返します。だから、親の資料の束が膨らみません。",
+    spots: [[85.8, 40.6, 14.2, 35.5]], tag: [92.6, 40.0],
+  },
+  tool: {
+    title: "Tool（道具箱）",
+    desc: "ファイルを読む・書く、コマンドを実行する、などの道具です。実際に動かすのはモデルではなく、Rudinex のプログラムです。",
+    spots: [[67.0, 79.7, 9.5, 16.0]], tag: [71.7, 79.0],
+  },
+  memory: {
+    title: "Memory（業務日誌）", locked: true,
+    desc: "Rudinex にはまだない部品です。会話が終わっても覚えておきたいことを書き残し、次の会話で読み返す仕組みです。",
+    hint: "改造のヒント：会話の終わりに要点をファイルに書き、起動時にシステムプロンプトへ入れる道具を足してみよう（brain.py と tools.py）。",
+    spots: [[78.1, 79.2, 8.9, 16.5]], tag: [82.5, 78.6],
+  },
+  evaluator: {
+    title: "Evaluator（検品）", locked: true,
+    desc: "Rudinex にはまだない部品です。できたものをテストで確かめ、合格するまで直させる仕組みです。",
+    hint: "改造のヒント：ループの1周ごとにテストを実行し、全部通ったら止まるようにしてみよう（agent.py）。",
+    spots: [[88.8, 76.8, 10.0, 18.9]], tag: [93.8, 76.2],
+  },
+};
+const KIND_COLORS = {
+  rules: "#3d6cb3", agents_md: "#6c8fd0", skills_index: "#a9bde3", tools: "#8a97b3",
+  user: "#e2703a", assistant: "#2f8f6a", tool: "#b87a45", skill: "#f1c232",
+};
+const KIND_HELP = {
+  rules: "Rudinex が最初から入れているルール", agents_md: "workspace/AGENTS.md の中身",
+  skills_index: "スキルの名前と説明だけの一覧", tools: "モデルに渡す道具の説明書",
+  user: "あなたの指示", assistant: "AI の返事", tool: "道具を使った結果", skill: "読み込んだスキルの本文",
+};
+
+// ─────────────────────────────────────────────
+// 画面の状態
+// ─────────────────────────────────────────────
+const token = new URLSearchParams(location.search).get("token");
+const S = {
+  selected: "context",
+  context: null,          // 親が最後に送った中身
+  subContext: null,       // サブエージェントが最後に送った中身
+  usage: [],              // ステップごとのトークンと料金
+  tools: [],              // 道具の記録
+  skillsLoaded: [],
+  subLog: [],
+  guardLog: [],
+  lastPrompt: "",
+  running: false,
+  step: null,
+};
+
+const $ = (id) => document.getElementById(id);
+function h(tag, attrs = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v);
+  }
+  for (const c of children) if (c != null) el.append(c);  // 文字は append で入れる（HTML として解釈させない）
+  return el;
+}
+const fmt = (n) => Number(n || 0).toLocaleString("ja-JP");
+const k = (n) => (n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n));
+const yen = (v) => (v == null ? "料金未設定" : "¥" + (v < 1 ? v.toFixed(2) : v.toFixed(1)));
+const usd = (v) => (v == null ? "" : "$" + v.toFixed(4));
+const whoTag = (agent) => h("span", { class: "who" + (agent === "sub" ? " sub" : "") }, agent === "sub" ? "同僚" : "Rudinex");
+
+// ─────────────────────────────────────────────
+// 部屋を組み立てる
+// ─────────────────────────────────────────────
+const stage = $("stage");
+const partEls = {};
+const bubbles = {};
+for (const [id, p] of Object.entries(PARTS)) {
+  partEls[id] = p.spots.map(([l, t, w, hh]) => {
+    const b = h("button", { class: "part" + (p.locked ? " locked" : ""), type: "button", "aria-label": p.title, title: p.title,
+      style: `left:${l}%;top:${t}%;width:${w}%;height:${hh}%`, onclick: () => select(id) });
+    stage.append(b);
+    return b;
+  });
+  stage.append(h("div", { class: "tag", style: `left:${p.tag[0]}%;top:${p.tag[1]}%` }, p.title.replace(/（.*）/, "")));
+  const side = p.tag[0] > 80 ? " right" : p.tag[0] < 20 ? " left" : "";  // 端の部品は、吹き出しを内側に出す
+  const bub = h("div", { class: "bubble" + side, style: `left:${p.tag[0]}%;top:${p.tag[1] - 4}%` });
+  stage.append(bub);
+  bubbles[id] = bub;
+}
+function setPart(id, cls, on) { partEls[id].forEach((el) => el.classList.toggle(cls, on)); }
+function say(id, text, { think = false, ms = 0 } = {}) {
+  const b = bubbles[id];
+  b.textContent = text;
+  b.classList.toggle("think", think);
+  b.classList.toggle("show", !!text);
+  clearTimeout(b._t);
+  if (ms) b._t = setTimeout(() => b.classList.remove("show"), ms);
+}
+function setPapers(tokens) {
+  const el = $("papers");
+  const height = tokens ? Math.min(19, 2 + Math.log2(1 + tokens / 800) * 2.6) : 0;
+  el.style.height = height + "%";
+  el.classList.toggle("empty", !tokens);
+}
+function flyBinder() {
+  const b = $("binder");
+  b.style.transition = "none";
+  b.style.display = "block";
+  b.style.left = "74%"; b.style.top = "30%";
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    b.style.transition = "";
+    b.style.left = "41%"; b.style.top = "48%";
+  }));
+  setTimeout(() => { b.style.display = "none"; }, 1300);
+}
+
+// ─────────────────────────────────────────────
+// 部品の説明パネル
+// ─────────────────────────────────────────────
+function select(id) {
+  S.selected = id;
+  Object.keys(PARTS).forEach((pid) => setPart(pid, "selected", pid === id));
+  renderInspector();
+}
+function contextView(ctx, who) {
+  if (!ctx) return h("p", { class: "hint" }, `${who}は、まだモデルに何も送っていません。`);
+  const box = h("div");
+  const total = ctx.total || 1;
+  box.append(h("div", {}, h("b", {}, fmt(ctx.total)), " トークン（直前にモデルへ送った量）"));
+  const bar = h("div", { class: "bar", role: "img", "aria-label": "コンテキストの内訳" });
+  const legend = h("div", { class: "legend" });
+  for (const s of ctx.sections) {
+    bar.append(h("div", { style: `width:${(s.tokens / total) * 100}%;background:${KIND_COLORS[s.kind]}`, title: `${s.label} ${fmt(s.tokens)}` }));
+    legend.append(h("span", { title: KIND_HELP[s.kind] }, h("i", { style: `background:${KIND_COLORS[s.kind]}` }), `${s.label} ${k(s.tokens)}`));
+  }
+  box.append(bar, legend, h("p", { class: "hint" }, "内訳は文字数の割合から出した概算です（合計は API が返した実際の数）。"));
+  box.append(h("div", {}, h("b", {}, "AI に送っている中身")));
+  for (const m of ctx.messages) {
+    box.append(h("details", {}, h("summary", {}, h("i", { style: `display:inline-block;width:10px;height:10px;margin-right:6px;background:${KIND_COLORS[m.kind]}` }), `${m.label}（${fmt(m.text.length)} 文字）`), h("pre", {}, m.text)));
+  }
+  return box;
+}
+function renderInspector() {
+  const id = S.selected;
+  const p = PARTS[id];
+  const el = $("inspector");
+  el.replaceChildren(h("h2", {}, p.title), h("p", { class: "desc" }, p.desc));
+  if (p.hint) el.append(h("p", { class: "hint" }, p.hint));
+  const ctx = S.context;
+  if (id === "context") {
+    el.append(contextView(ctx, "Rudinex"));
+  } else if (id === "rules") {
+    const parts = (ctx?.messages || []).filter((m) => m.kind === "rules" || m.kind === "agents_md");
+    if (!parts.length) el.append(h("p", { class: "hint" }, "最初の指示を送ると、ここに中身が出ます。"));
+    for (const m of parts) el.append(h("b", {}, m.label), h("pre", {}, m.text));
+  } else if (id === "model") {
+    el.append(h("p", {}, "今のモデル：", h("b", {}, $("model").value || "")));
+    if (!S.usage.length) el.append(h("p", { class: "hint" }, "ステップごとのトークン数と料金が、ここに並びます。"));
+    else {
+      const t = h("table", {}, h("tr", {}, ...["", "モデル", "入力", "うちキャッシュ", "出力", "思考", "料金"].map((x) => h("th", {}, x))));
+      for (const u of S.usage) {
+        t.append(h("tr", {}, h("td", {}, whoTag(u.agent), `Step ${u.step}`), h("td", {}, u.model), h("td", {}, fmt(u.input)),
+          h("td", {}, fmt(u.cached)), h("td", {}, fmt(u.output)), h("td", {}, fmt(u.thoughts)), h("td", {}, yen(u.cost_jpy))));
+      }
+      el.append(h("div", { class: "scroll-x" }, t), h("p", { class: "hint" }, "思考トークンは、答えを出す前にモデルが考えた分です。出力と同じ単価で課金されます。"));
+    }
+  } else if (id === "prompt") {
+    el.append(S.lastPrompt ? h("pre", {}, S.lastPrompt) : h("p", { class: "hint" }, "まだ指示を送っていません。"));
+  } else if (id === "skills") {
+    const index = (ctx?.messages || []).find((m) => m.kind === "skills_index");
+    el.append(index ? h("pre", {}, index.text) : h("p", { class: "hint" }, "workspace/skills/ に Markdown ファイルを置くと、スキルとして使えます。"));
+    if (S.skillsLoaded.length) el.append(h("b", {}, "読み込んだスキル"), ...S.skillsLoaded.map((s) => h("div", { class: "log-item" }, whoTag(s.agent), `${s.name}（${fmt(s.chars)} 文字）`)));
+  } else if (id === "tool") {
+    if (!S.tools.length) el.append(h("p", { class: "hint" }, "道具を使うと、ここに記録が並びます。"));
+    for (const t of S.tools.slice().reverse()) {
+      el.append(h("details", {}, h("summary", {}, whoTag(t.agent), `${t.name}(${JSON.stringify(t.args).slice(0, 80)})`), h("pre", {}, t.result ?? "（実行中）")));
+    }
+  } else if (id === "sub") {
+    el.append(contextView(S.subContext, "同僚"));
+    for (const s of S.subLog.slice().reverse()) el.append(h("div", { class: "log-item" }, s));
+  } else if (id === "guard") {
+    el.append(h("p", { class: "hint" }, "注意：コマンドを許可すると、そのコマンドは PC 全体に触れられます（workspace の外のファイルも読めます）。許可する前に、必ず中身を読んでください。"));
+    for (const g of S.guardLog.slice().reverse()) el.append(h("div", { class: "log-item" }, g));
+  } else if (id === "loop") {
+    el.append(h("p", {}, S.step ? `今：${S.step}` : "待機中"));
+    const steps = S.usage.map((u) => h("div", { class: "log-item" }, whoTag(u.agent), `Step ${u.step}：入力 ${fmt(u.input)} / 出力 ${fmt(u.output + u.thoughts)} トークン`));
+    el.append(...steps);
+  }
+}
+
+// ─────────────────────────────────────────────
+// チャット
+// ─────────────────────────────────────────────
+const messages = $("messages");
+function addMsg(node) {
+  messages.querySelector(".empty-hint")?.remove();
+  const stick = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 80;
+  messages.append(node);
+  if (stick) messages.scrollTop = messages.scrollHeight;
+}
+const note = (text, cls = "") => addMsg(h("div", { class: "note " + cls }, text));
+function emptyHint() {
+  messages.replaceChildren(h("p", { class: "empty-hint" }, "作りたいものを、下の欄に書いて送ってください。部屋の絵で、エージェントの中で何が起きているかが見えます。部屋の物をクリックすると、説明と中身が出ます。"));
+}
+function diffView(text) {
+  const pre = h("pre", { class: "diff" });
+  for (const line of text.split("\n")) {
+    const cls = line.startsWith("+") && !line.startsWith("+++") ? "add" : line.startsWith("-") && !line.startsWith("---") ? "del" : line.startsWith("@@") ? "hunk" : "";
+    pre.append(h("span", { class: cls }, line + "\n"));
+  }
+  return pre;
+}
+// 答えていない承認カードが残っていなければ、柵の点滅を止める
+function updateGuard() {
+  const waiting = [...document.querySelectorAll(".approval button")].some((b) => !b.disabled);
+  setPart("guard", "alert", waiting);
+  if (!waiting) say("guard", "");
+}
+function approvalCard(req) {
+  const who = req.agent === "sub" ? "同僚（サブエージェント）" : "Rudinex";
+  const isCmd = req.kind === "run_command";
+  const title = isCmd ? "このコマンドを実行していい？" : (req.detail.new_file ? "このファイルを作っていい？" : "このファイルを書き換えていい？");
+  const body = isCmd ? h("pre", {}, req.detail.command) : h("div", {}, h("b", {}, req.detail.path), diffView(req.detail.diff || "（変更なし）"));
+  const status = h("div", { class: "done" });
+  const yes = h("button", { class: "btn primary", type: "button" }, "許可する");
+  const no = h("button", { class: "btn", type: "button" }, "拒否する");
+  const answer = async (ok) => {
+    yes.disabled = no.disabled = true;
+    status.textContent = ok ? "許可しました" : "拒否しました";
+    updateGuard();
+    await api("/approve", { id: req.id, ok });
+  };
+  yes.addEventListener("click", () => answer(true));
+  no.addEventListener("click", () => answer(false));
+  const card = h("div", { class: "approval win", "data-id": req.id },
+    h("h3", {}, title), h("div", { class: "hint" }, `${who} が求めています`), body,
+    isCmd ? h("div", { class: "hint" }, "コマンドは workspace で実行されますが、PC 全体に触れられます。中身を読んでから決めてください。") : null,
+    h("div", { class: "row" }, yes, no), status);
+  addMsg(card);
+  yes.focus({ preventScroll: true });
+}
+
+// ─────────────────────────────────────────────
+// サーバーとのやりとり
+// ─────────────────────────────────────────────
+async function api(path, body) {
+  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Rudinex-Token": token }, body: JSON.stringify(body || {}) });
+  if (!res.ok) note(await res.text(), "warn");
+  return res;
+}
+function setRunning(on) {
+  S.running = on;
+  $("stop").disabled = !on;
+  $("send").disabled = on;
+  $("reset").disabled = on;
+  if (!on) {
+    ["model", "tool", "sub"].forEach((id) => { setPart(id, "active", false); say(id, ""); });
+    $("loop-label").textContent = "待機中";
+    S.step = null;
+  }
+}
+function setTotals(t) {
+  $("tot-tokens").textContent = fmt(t.input + t.output + t.thoughts);
+  $("tot-yen").textContent = t.cost_jpy == null ? "料金未設定" : yen(t.cost_jpy);
+  $("tot-usd").textContent = t.cost_jpy == null ? "" : `(${usd(t.cost_usd)})`;
+}
+async function loadState() {
+  const res = await fetch("/state", { headers: { "X-Rudinex-Token": token } });
+  const st = await res.json();
+  const sel = $("model");
+  sel.replaceChildren(...st.models.map((m) => h("option", { value: m }, m)));
+  sel.value = st.settings.model;
+  $("confirm-write").checked = st.settings.confirm_write;
+  setTotals(st.totals);
+  S.context = st.context;
+  setPapers(st.context?.total || 0);
+  // 会話を描き直す
+  messages.replaceChildren();
+  for (const item of st.history) {
+    if (item.role === "user") { S.lastPrompt = item.text; addMsg(h("div", { class: "msg user" }, item.text)); }
+    else if (item.role === "assistant" && item.text) addMsg(h("div", { class: "msg ai" }, item.text));
+    else if (item.role === "tool") note(`道具：${item.name}`);
+  }
+  if (!st.history.length) emptyHint();
+  setRunning(st.running);
+  for (const req of st.pending_approvals) { approvalCard(req); setPart("guard", "alert", true); }
+  renderInspector();
+}
+
+// 知らせ（SSE）を受け取ったときの動き
+const HANDLERS = {
+  step(d) {
+    if (d.agent === "main") { S.step = `Step ${d.step} / ${d.max_steps}`; $("loop-label").textContent = S.step; setPart("loop", "active", true); setTimeout(() => setPart("loop", "active", false), 700); }
+    else say("sub", `Step ${d.step} / ${d.max_steps}`, { think: true });
+  },
+  thinking(d) {
+    if (d.agent === "main") { setPart("model", "active", true); say("model", `${d.model} が考え中`, { think: true }); setPart("context", "active", true); }
+    else setPart("sub", "active", true);
+  },
+  usage(d) {
+    S.usage.push(d);
+    if (d.agent === "main") { setPart("model", "active", false); setPart("context", "active", false); say("model", ""); }
+    if (S.selected === "model" || S.selected === "loop") renderInspector();
+  },
+  totals: setTotals,
+  context(d) {
+    if (d.agent === "main") { S.context = d; setPapers(d.total); } else S.subContext = d;
+    if (["context", "rules", "skills", "sub"].includes(S.selected)) renderInspector();
+  },
+  assistant_text(d) {
+    if (d.agent === "main") addMsg(h("div", { class: "msg ai" }, d.text));
+    else S.subLog.push(`報告の下書き：${d.text.slice(0, 200)}`);
+  },
+  tool_start(d) {
+    S.tools.push({ agent: d.agent, name: d.name, args: d.args, result: null });
+    if (d.name === "delegate") return;
+    setPart("tool", "active", true);
+    say("tool", d.name);
+    note(`${d.agent === "sub" ? "同僚が" : ""}道具を使う：${d.name}${d.args.path ? "（" + d.args.path + "）" : ""}`);
+    if (S.selected === "tool") renderInspector();
+  },
+  tool_end(d) {
+    const t = S.tools.slice().reverse().find((x) => x.name === d.name && x.result === null);
+    if (t) t.result = d.result;
+    setPart("tool", "active", false);
+    say("tool", "");
+    if (S.selected === "tool") renderInspector();
+  },
+  skill_loaded(d) {
+    S.skillsLoaded.push(d);
+    flyBinder();
+    setPart("skills", "active", true);
+    setTimeout(() => setPart("skills", "active", false), 1500);
+    say("skills", `「${d.name}」を読み込み`, { ms: 2500 });
+    note(`スキル「${d.name}」を読み込みました（${fmt(d.chars)} 文字が資料の束に増えます）`);
+  },
+  sandbox_blocked(d) {
+    S.guardLog.push(`workspace の外に出ようとしたので止めました：${d.path}`);
+    setPart("guard", "alert", true);
+    say("guard", "外には出られません", { ms: 2500 });
+    setTimeout(() => setPart("guard", "alert", false), 2500);
+    note(`柵が止めました：workspace の外（${d.path}）は触れません`, "warn");
+  },
+  approval_request(d) {
+    setPart("guard", "alert", true);
+    say("guard", "承認を待っています");
+    S.guardLog.push(`承認の依頼：${d.kind === "run_command" ? d.detail.command : d.detail.path}`);
+    approvalCard(d);
+  },
+  sub_start(d) {
+    setPart("sub", "active", true);
+    say("sub", "引き受けました", { think: true });
+    S.subLog.push(`任された仕事：${d.task}`);
+    note(`同僚（サブエージェント）に任せました：${d.task}`);
+  },
+  sub_end(d) {
+    setPart("sub", "active", false);
+    say("sub", "報告しました", { ms: 2500 });
+    S.subLog.push(`報告：${d.result}`);
+    note(`同僚からの報告：${d.result.slice(0, 300)}`);
+    if (S.selected === "sub") renderInspector();
+  },
+  done() {},
+  limit(d) {
+    if (d.agent === "main") note("ステップの上限に達したので止めました。続けるときは「続けて」と送ってください。", "warn");
+  },
+  stopped(d) { if (d.agent === "main") note("停止しました。", "warn"); },
+  error(d) { addMsg(h("div", { class: "note err" }, d.message)); },
+  idle() {
+    setRunning(false);
+    document.querySelectorAll(".approval button").forEach((b) => (b.disabled = true));
+    updateGuard();
+  },
+  reset() {
+    S.context = null; S.subContext = null; S.lastPrompt = "";
+    setPapers(0); emptyHint(); renderInspector();
+  },
+};
+function connect() {
+  const es = new EventSource(`/events?token=${encodeURIComponent(token)}`);
+  es.onopen = () => loadState().catch(() => {});  // つながり直したら、今の状態を描き直す
+  es.onmessage = (e) => {
+    const { event, data } = JSON.parse(e.data);
+    HANDLERS[event]?.(data);
+  };
+}
+
+// ─────────────────────────────────────────────
+// 操作
+// ─────────────────────────────────────────────
+async function send() {
+  const text = $("input").value.trim();
+  if (!text || S.running) return;
+  S.lastPrompt = text;
+  addMsg(h("div", { class: "msg user" }, text));
+  setPart("prompt", "active", true);
+  setTimeout(() => setPart("prompt", "active", false), 1200);
+  say("prompt", text.length > 18 ? text.slice(0, 18) + "…" : text, { ms: 2500 });
+  $("input").value = "";
+  setRunning(true);
+  const res = await api("/chat", { text });
+  if (!res.ok) setRunning(false);
+}
+$("composer").addEventListener("submit", (e) => { e.preventDefault(); send(); });
+$("input").addEventListener("keydown", (e) => {
+  // 日本語の変換を確定するときの Enter では送らない
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send(); }
+});
+$("stop").addEventListener("click", () => api("/stop"));
+$("reset").addEventListener("click", () => api("/reset"));
+$("model").addEventListener("change", (e) => { api("/settings", { model: e.target.value }); if (S.selected === "model") renderInspector(); });
+$("confirm-write").addEventListener("change", (e) => api("/settings", { confirm_write: e.target.checked }));
+
+if (!token) {
+  document.querySelector(".app").prepend(h("div", { class: "banner win" }, "この画面は、ターミナルに表示された URL（?token= で終わるもの）から開いてください。"));
+  $("send").disabled = true;
+} else {
+  emptyHint();
+  select("context");
+  connect();
+}
+</script>
+</body>
+</html>
