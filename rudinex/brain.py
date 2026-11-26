@@ -1,0 +1,188 @@
+"""頭脳：AI（Gemini）を呼び出す部分。
+
+Gemini に関係するコードは、このファイルだけにまとめています。
+会話の履歴は Rudinex 独自の簡単な形（dict のリスト）で持ち、送る直前に Gemini の形に変換します。
+ほかのモデル（OpenAI、Anthropic など）に対応するときは、この変換を書き足せば済みます。
+
+履歴の形：
+  {"role": "user", "text": "…"}                                    人の指示
+  {"role": "assistant", "text": "…", "tool_calls": [...], "raw": …}  AI の返事（raw は Gemini の返事そのもの）
+  {"role": "tool", "name": "…", "result": "…"}                     道具の実行結果
+"""
+
+import os
+import platform
+from pathlib import Path
+
+from google import genai
+from google.genai import errors, types
+
+from rudinex.tools import load_skills
+
+# 料金表：100 万トークンあたりのドル（入力, キャッシュされた入力, 出力）。思考トークンは出力の単価で計算します。
+# None は「公式の単価を確かめられていない」という意味で、画面には「料金未設定」と出ます。
+PRICES: dict[str, tuple[float, float, float] | None] = {
+    "gemini-3.8-flash": None,
+}
+USD_TO_JPY = 150.0  # 為替（1 ドル何円か）。授業の前に更新してください。
+
+
+class BrainError(Exception):
+    """AI の呼び出しに失敗したとき。メッセージは画面にそのまま出せる日本語の案内。"""
+
+
+def model_name() -> str:
+    return os.getenv("RUDINEX_MODEL") or "gemini-3.8-flash"
+
+
+# ── システムプロンプト（AI への台本） ─────────────────────
+
+BASE_RULES = """あなたは Rudinex（ルディネックス）です。プログラミングを学ぶ人と一緒にアプリを作る AI エージェントです。
+- 日本語で、短く分かりやすく答えてください。
+- ファイルを触れるのは workspace の中だけです。パスは workspace からの相対パスで書いてください。
+- この PC の OS は {os} です。コマンドはこの OS で動く書き方にしてください。
+- 作り始める前に、list_files や read_file で、すでにあるファイルを確かめてください。
+- Web アプリは HTML・CSS・JavaScript で作り、ブラウザでファイルを開けば動くようにしてください。
+- Python のアプリは入力を待たないものにしてください。入力が必要なものは、作ったあと「ターミナルで python ファイル名 と打ってください」と案内し、実行は人に任せてください。
+- サーバーを立ち上げるコマンドや、pip install などのインストールは実行しないでください。
+- 調べ物や独立した小さな作業は、delegate でサブエージェントに任せてもかまいません。
+- 終わったら、何を作ったか、どうやって確かめればよいかを伝えてください。"""
+
+
+def build_system_prompt(workspace: Path) -> list[dict]:
+    """システムプロンプトを部分ごとに組み立てる（画面で内訳を見せるため、分けたまま返す）。"""
+    sections = [{"kind": "rules", "label": "基本ルール", "text": BASE_RULES.format(os=platform.system())}]
+    agents_md = workspace / "AGENTS.md"
+    if agents_md.is_file():
+        sections.append({"kind": "agents_md", "label": "AGENTS.md", "text": agents_md.read_text(encoding="utf-8")})
+    skills = load_skills(workspace)
+    if skills:
+        lines = [f"- {name}: {skill['description']}" for name, skill in skills.items()]
+        text = "使えるスキル（必要になったら use_skill で本文を読み込むこと）:\n" + "\n".join(lines)
+        sections.append({"kind": "skills_index", "label": "スキルの一覧", "text": text})
+    return sections
+
+
+# ── 履歴の変換 ──────────────────────────────────────────
+
+
+def to_contents(history: list[dict]) -> list[types.Content]:
+    """Rudinex の履歴を、Gemini に送る形（Content のリスト）に変換する。"""
+    contents: list[types.Content] = []
+    for item in history:
+        if item["role"] == "user":
+            contents.append(types.Content(role="user", parts=[types.Part(text=item["text"])]))
+        elif item["role"] == "assistant":
+            if item.get("raw") is not None:
+                # Gemini の返事をそのまま送り返す。思考の署名（thought_signature）が付いていて、
+                # これを失うと Gemini 3 系はエラーを返すため。
+                contents.append(item["raw"])
+                continue
+            parts = [types.Part(text=item["text"])] if item["text"] else []
+            parts += [
+                types.Part(function_call=types.FunctionCall(id=c.get("id"), name=c["name"], args=c["args"]))
+                for c in item["tool_calls"]
+            ]
+            if parts:
+                contents.append(types.Content(role="model", parts=parts))
+        else:  # tool：続けて並んだ道具の結果は、1つの Content にまとめて返す
+            response = types.FunctionResponse(id=item.get("id"), name=item["name"], response={"result": item["result"]})
+            part = types.Part(function_response=response)
+            last = contents[-1] if contents else None
+            if last is not None and last.role == "user" and last.parts and last.parts[0].function_response is not None:
+                last.parts.append(part)
+            else:
+                contents.append(types.Content(role="user", parts=[part]))
+    return contents
+
+
+# ── 呼び出し ────────────────────────────────────────────
+
+_client: genai.Client | None = None
+
+
+def _get_client() -> genai.Client:
+    """最初に呼ばれたときに Client を作る。認証の方式は .env の環境変数で決まる（キーはコードに書かない）。"""
+    global _client
+    if _client is None:
+        _client = genai.Client()
+    return _client
+
+
+def _explain(e: Exception) -> str:
+    """よくある失敗を、画面に出す日本語の案内に変える。"""
+    login = (
+        "Vertex AI 方式なら、ターミナルで「gcloud auth application-default login」を実行してください。"
+        "API キー方式なら、.env の GEMINI_API_KEY を確かめてください。"
+    )
+    if type(e).__name__ == "DefaultCredentialsError":
+        return "Google Cloud にログインしていません。" + login
+    if isinstance(e, errors.ClientError):
+        if e.code in (401, 403):
+            return f"AI を使う権限がありません（{e.code}）。" + login + "プロジェクトで Vertex AI の API が有効かも確かめてください。"
+        if e.code == 404:
+            return (
+                f"モデルかプロジェクトが見つかりません（404）。.env の RUDINEX_MODEL（今は {model_name()}）、"
+                "GOOGLE_CLOUD_PROJECT、GOOGLE_CLOUD_LOCATION=global を確かめてください。"
+            )
+        if e.code == 429:
+            return "AI の利用の上限に達しました（429）。少し待ってから、もう一度試してください。"
+    if isinstance(e, errors.ServerError):
+        return f"AI のサーバー側で一時的な問題が起きています（{e.code}）。少し待ってから、もう一度試してください。"
+    if isinstance(e, ValueError) and "project" in str(e).lower():
+        return ".env の設定が足りません。.env.example をまねて、GOOGLE_CLOUD_PROJECT などを書いてください。"
+    return f"AI の呼び出しに失敗しました: {type(e).__name__}: {e}"
+
+
+def call_model(system: list[dict], history: list[dict], tools: list[dict]) -> dict:
+    """AI に台本（system）と履歴を送り、返事を受け取る。
+
+    返り値：{"text": 返事の文章, "tool_calls": 使いたい道具, "raw": Gemini の返事そのもの, "usage": トークン数}
+    """
+    config = types.GenerateContentConfig(
+        system_instruction="\n\n".join(s["text"] for s in system),
+        tools=[
+            types.Tool(
+                function_declarations=[
+                    types.FunctionDeclaration(name=t["name"], description=t["description"], parameters_json_schema=t["parameters"])
+                    for t in tools
+                ]
+            )
+        ],
+        # SDK には「道具を自動で実行する」機能があるが、Rudinex では切る。
+        # ループは agent.py の for 文で、自分たちの目に見える形で回すため。
+        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+    )
+    try:
+        response = _get_client().models.generate_content(model=model_name(), contents=to_contents(history), config=config)
+    except Exception as e:
+        raise BrainError(_explain(e)) from e
+
+    candidate = response.candidates[0] if response.candidates else None
+    raw = candidate.content if candidate and candidate.content and candidate.content.parts else None
+    parts = raw.parts if raw else []
+    text = "".join(p.text for p in parts if p.text and not p.thought)
+    tool_calls = [
+        {"name": p.function_call.name, "args": dict(p.function_call.args or {}), "id": p.function_call.id}
+        for p in parts
+        if p.function_call
+    ]
+    u = response.usage_metadata
+    usage = {
+        "input": (u.prompt_token_count or 0) if u else 0,
+        "cached": (u.cached_content_token_count or 0) if u else 0,
+        "output": (u.candidates_token_count or 0) if u else 0,
+        "thoughts": (u.thoughts_token_count or 0) if u else 0,
+    }
+    return {"text": text, "tool_calls": tool_calls, "raw": raw, "usage": usage}
+
+
+def cost_usd(usage: dict, model: str) -> float | None:
+    """トークン数から概算の料金（ドル）を出す。単価が分からないモデルは None。"""
+    price = PRICES.get(model)
+    if price is None:
+        return None
+    per_input, per_cached, per_output = price
+    fresh_input = usage["input"] - usage["cached"]  # キャッシュが効かなかった入力
+    total = fresh_input * per_input + usage["cached"] * per_cached + (usage["output"] + usage["thoughts"]) * per_output
+    return total / 1_000_000
