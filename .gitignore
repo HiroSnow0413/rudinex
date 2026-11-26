@@ -20,3 +20,4 @@ _spike/
 .superpowers/
 .DS_Store
 .vscode/
+dev/out/
