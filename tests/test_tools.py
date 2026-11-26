@@ -1,0 +1,94 @@
+import os
+import sys
+import time
+
+import pytest
+
+from rudinex import tools
+from rudinex.tools import DECLARATIONS, ToolEnv, load_skills, run_tool
+
+
+def env(tmp_path, approve=True, confirm=True, events=None):
+    return ToolEnv(
+        tmp_path,
+        ask=lambda kind, detail: approve,
+        settings={"confirm_write": confirm},
+        emit=lambda name, data: events.append((name, data)) if events is not None else None,
+    )
+
+
+def test_declarations_order():
+    names = [d["name"] for d in DECLARATIONS]
+    assert names == ["list_files", "read_file", "write_file", "run_command", "use_skill", "delegate"]
+
+
+def test_write_then_read(tmp_path):
+    assert "書き込みました" in run_tool("write_file", {"path": "a.txt", "content": "hi"}, env(tmp_path))
+    assert run_tool("read_file", {"path": "a.txt"}, env(tmp_path)) == "hi"
+
+
+def test_write_denied(tmp_path):
+    out = run_tool("write_file", {"path": "a.txt", "content": "hi"}, env(tmp_path, approve=False))
+    assert "拒否" in out and not (tmp_path / "a.txt").exists()
+
+
+def test_write_without_confirm_skips_ask(tmp_path):
+    out = run_tool("write_file", {"path": "a.txt", "content": "hi"}, env(tmp_path, approve=False, confirm=False))
+    assert "書き込みました" in out and (tmp_path / "a.txt").read_text() == "hi"
+
+
+def test_list_files(tmp_path):
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub/b.txt").write_text("x")
+    out = run_tool("list_files", {}, env(tmp_path))
+    assert "sub/b.txt" in out
+
+
+def test_outside_path_is_error_not_exception(tmp_path):
+    events = []
+    assert run_tool("read_file", {"path": "../x"}, env(tmp_path, events=events)).startswith("エラー")
+    assert events[0][0] == "sandbox_blocked"
+
+
+def test_run_command_denied_does_not_run(tmp_path):
+    out = run_tool("run_command", {"command": "echo hi > made.txt"}, env(tmp_path, approve=False))
+    assert "拒否" in out and not (tmp_path / "made.txt").exists()
+
+
+def test_run_command_runs_in_workspace(tmp_path):
+    out = run_tool("run_command", {"command": "echo hi > made.txt"}, env(tmp_path))
+    assert "終了コード: 0" in out and (tmp_path / "made.txt").exists()
+
+
+def test_run_command_stdin_closed(tmp_path):
+    out = run_tool("run_command", {"command": f'"{sys.executable}" -c "input()"'}, env(tmp_path))
+    assert "EOFError" in out  # 入力待ちで止まらない
+
+
+def test_long_result_truncated(tmp_path):
+    (tmp_path / "big.txt").write_text("x" * 20_000)
+    out = run_tool("read_file", {"path": "big.txt"}, env(tmp_path))
+    assert len(out) < 10_500 and "切り詰め" in out
+
+
+def test_unknown_tool_and_missing_args(tmp_path):
+    assert run_tool("nope", {}, env(tmp_path)).startswith("エラー")
+    assert run_tool("read_file", {}, env(tmp_path)).startswith("エラー")
+
+
+def test_skills_frontmatter(tmp_path):
+    (tmp_path / "skills").mkdir()
+    (tmp_path / "skills/w.md").write_text("---\nname: weather-app\ndescription: 天気アプリの作り方\n---\n本文です\n")
+    assert load_skills(tmp_path) == {"weather-app": {"description": "天気アプリの作り方", "body": "本文です\n"}}
+    events = []
+    assert "本文です" in run_tool("use_skill", {"name": "weather-app"}, env(tmp_path, events=events))
+    assert events[0][0] == "skill_loaded" and events[0][1]["name"] == "weather-app"
+    assert run_tool("use_skill", {"name": "none"}, env(tmp_path)).startswith("エラー")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX のプロセスグループの確認")
+def test_timeout_kills_child_processes(tmp_path, monkeypatch):
+    monkeypatch.setattr(tools, "COMMAND_TIMEOUT", 1)
+    start = time.time()
+    out = run_tool("run_command", {"command": "sleep 5; echo done"}, env(tmp_path))
+    assert "止めました" in out and time.time() - start < 4  # 孫の sleep が出力をつかんだまま固まらない
