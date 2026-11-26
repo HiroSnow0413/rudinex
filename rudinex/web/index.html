@@ -77,7 +77,7 @@
   .left { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 14px; min-height: 0; }
 
   /* ── 部屋 ── */
-  .stage { position: relative; aspect-ratio: 1376 / 768; max-height: 62vh; margin: 0 auto; width: 100%; overflow: hidden; }
+  .stage { position: relative; aspect-ratio: 1376 / 768; width: min(100%, calc(62vh * 1376 / 768)); margin: 0 auto; overflow: hidden; }
   .stage img.room { display: block; width: 100%; height: 100%; image-rendering: pixelated; user-select: none; }
   /* 部屋の部品の絵。位置は今までの1枚の絵（1376x768）に合わせた % */
   .sprite { position: absolute; height: auto; image-rendering: pixelated; pointer-events: none; user-select: none; }
@@ -86,7 +86,7 @@
   #toolbox { left: 67.4%; top: 77.8%; width: 10.2%; z-index: 3; }
   #sub { left: 85%; top: 44.4%; width: 20%; z-index: 3; }
   #guard { left: 6.5%; top: 69.2%; width: 18.5%; z-index: 3; }
-  #stop { left: 16.1%; top: 28.0%; width: 10.0%; z-index: 3; }
+  #stop-sign { left: 16.1%; top: 28.0%; width: 10.0%; z-index: 3; }
   /* クリックできる場所。枠は出さず、マウスを乗せたときだけ薄く光らせる */
   .part {
     position: absolute;
@@ -152,7 +152,7 @@
   #robot[data-pose="done"] { animation: hop .5s steps(2) 3; }
   #sub[data-pose="work"] { animation: bob .8s steps(2) infinite; }
   #guard.shake { animation: shake .15s steps(2) 6; }
-  #stop.blink { animation: blink .5s steps(2) infinite; }
+  #stop-sign.blink { animation: blink .5s steps(2) infinite; }
   @keyframes bob { 50% { transform: translateY(-2%); } }
   @keyframes hop { 50% { transform: translateY(-6%); } }
   @keyframes shake { 50% { transform: translateX(4%); } }
@@ -183,9 +183,13 @@
     border-bottom: 0;
   }
   .ask-bubble.at-sub { left: 93%; top: 45%; transform: translate(-95%, -100%); }
+  /* 部屋が小さくて上にはみ出すときは、部屋の上端から下向きに出す */
+  .ask-bubble.drop { top: 1%; transform: translate(-50%, 0); }
+  .ask-bubble.at-sub.drop { transform: translate(-95%, 0); }
+  .ask-bubble.drop::after { display: none; }
   .ask-bubble.at-sub::after { left: 88%; }
   .ask-bubble .hint { font-size: 12px; color: var(--ink-soft); }
-  .ask-bubble code { display: block; font-size: 13px; background: #f3f5fa; border: 1px solid var(--wall-deep); padding: 2px 6px; margin: 4px 0 6px; word-break: break-all; }
+  .ask-bubble code { display: block; font-size: 13px; background: #f3f5fa; border: 1px solid var(--wall-deep); padding: 2px 6px; margin: 4px 0 6px; word-break: break-all; max-height: 7.5em; overflow: auto; }
   .ask-bubble .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .linkish { background: none; border: 0; padding: 0; color: var(--blue); text-decoration: underline; cursor: pointer; font-size: 13px; }
   /* 本棚から机へ、道具箱から手へ飛ぶ小物 */
@@ -298,7 +302,7 @@
       <img class="sprite" id="toolbox" data-open="0" src="/img/room/toolbox_closed.png" alt="">
       <img class="sprite" id="sub" data-pose="sleep" src="/img/room/sub_sleep.png" alt="">
       <img class="sprite" id="guard" src="/img/room/guard.png" alt="">
-      <img class="sprite" id="stop" src="/img/room/stop.png" alt="">
+      <img class="sprite" id="stop-sign" src="/img/room/stop.png" alt="">
       <div class="ask-bubble win" id="ask-bubble" role="dialog" aria-label="承認の依頼" hidden></div>
       <div class="loop-label" id="loop-label">待機中</div>
     </div>
@@ -508,7 +512,7 @@ function fly(item, from, to) {
 // 部屋の動き：知らせを「動き」に直して並べ、1つずつ見せる
 // 道具はほぼ一瞬で終わるので、そのままでは目で追えないため。チャットと説明パネルは待たずに更新する
 // ─────────────────────────────────────────────
-const room = { thinking: false, subWorking: false, asking: null };  // 動きが一段落したときに、どの姿に落ち着くか
+const room = { thinking: false, subWorking: false, asking: null, tool: null };  // 動きが一段落したときに、どの姿に落ち着くか
 const anim = {
   queue: [], current: null, timer: null,
   // 動きを並べる。直前の動きと key が同じなら、新しく並べずに回数を数える（update で吹き出しを書き直す）
@@ -545,11 +549,13 @@ const anim = {
 };
 // 動きが一段落したときの姿
 function rest() {
-  setPose($("robot"), room.asking?.agent === "main" ? "ask" : room.thinking ? "think" : "idle");
+  setPose($("robot"), room.asking?.agent === "main" ? "ask" : room.tool ? "tool" : room.thinking ? "think" : "idle");
   setPose($("sub"), room.subWorking || room.asking?.agent === "sub" ? "work" : "sleep");
-  openToolbox(false);
+  openToolbox(!!room.tool);  // コマンドは最大60秒動くので、終わるまで道具箱は開けたまま
   $("papers").classList.toggle("glow", room.thinking);
-  if (!room.thinking) say("model", "");
+  if (room.tool && !room.asking) say("model", room.tool);
+  else if (!room.thinking) say("model", "");
+  if (!room.subWorking && room.asking?.agent !== "sub") say("sub", "");
 }
 const count = (name, it) => (it.count > 1 ? `${name} ×${it.count}` : name);
 
@@ -660,7 +666,7 @@ function diffView(text) {
 // 答えていない承認カードが残っていなければ、柵の点滅を止める
 function updateGuard() {
   const waiting = [...document.querySelectorAll(".approval button")].some((b) => !b.disabled);
-  $("stop").classList.toggle("blink", waiting);
+  $("stop-sign").classList.toggle("blink", waiting);
   if (!waiting) say("guard", "");
 }
 // 承認は、部屋の吹き出しとチャットのカードの両方に出す。どちらで答えても、両方を閉じる
@@ -695,7 +701,8 @@ function showAskBubble(req) {
   b.replaceChildren(
     h("b", {}, askTitle(req)),
     h("div", { class: "hint" }, `${askWho(req)} が求めています`),
-    h("code", {}, target.length > 60 ? target.slice(0, 60) + "…" : target),
+    h("code", {}, target),  // 途中で切らない（コマンドへの守りは、人が最後まで読むことだけなので）
+    req.kind === "run_command" ? h("div", { class: "hint" }, "PC 全体に触れられます。最後まで読んでから決めてください。") : null,
     h("div", { class: "row" },
       h("button", { class: "btn primary ask-yes", type: "button", onclick: () => answerApproval(req.id, true) }, "許可する"),
       h("button", { class: "btn ask-no", type: "button", onclick: () => answerApproval(req.id, false) }, "拒否する"),
@@ -703,12 +710,25 @@ function showAskBubble(req) {
   b.dataset.id = req.id;
   b.classList.toggle("at-sub", req.agent === "sub");
   b.hidden = false;
+  fitAskBubble();
   room.asking = req;
   say("model", "");
   rest();
-  const focusOn = getComputedStyle(b).display !== "none" ? b.querySelector(".ask-yes") : findCard(req.id)?.querySelector(".btn.primary");
-  focusOn?.focus({ preventScroll: true });
+  // 入力の途中なら、入力の場所を動かさない（Enter で思わず許可してしまわないように）
+  const typing = document.activeElement && document.activeElement !== document.body;
+  if (!typing) {
+    const focusOn = getComputedStyle(b).display !== "none" ? b.querySelector(".ask-yes") : findCard(req.id)?.querySelector(".btn.primary");
+    focusOn?.focus({ preventScroll: true });
+  }
 }
+// 吹き出しが部屋の上からはみ出すなら、部屋の上端から下向きに出す
+function fitAskBubble() {
+  const b = $("ask-bubble");
+  if (b.hidden) return;
+  b.classList.remove("drop");
+  if (b.offsetTop - b.offsetHeight < 0) b.classList.add("drop");
+}
+addEventListener("resize", fitAskBubble);
 function hideAskBubble(id = null) {
   const b = $("ask-bubble");
   if (id && b.dataset.id !== id) return;
@@ -727,12 +747,16 @@ function openCard(id) {
 }
 function answerApproval(id, ok) {
   const card = findCard(id);
+  // 押したボタンは消えるか押せなくなるので、入力欄に戻す（キーボードで操作している場所を見失わないように）
+  const focused = document.activeElement;
+  const refocus = focused && ($("ask-bubble").contains(focused) || card?.contains(focused));
   if (card) {
     card.querySelectorAll(".row button").forEach((x) => (x.disabled = true));
     card.querySelector(".done").textContent = ok ? "許可しました" : "拒否しました";
   }
   hideAskBubble(id);
   updateGuard();
+  if (refocus) $("input").focus({ preventScroll: true });
   return api("/approve", { id, ok });
 }
 
@@ -780,6 +804,10 @@ async function loadState() {
   }
 }
 function renderState(st) {
+  // 部屋の古い状態を捨てる（つなぎ直したときに、答え済みの吹き出しが残らないように）
+  Object.assign(room, { thinking: false, subWorking: false, asking: null, tool: null });
+  hideAskBubble();
+  anim.clear();
   const sel = $("model");
   sel.replaceChildren(...st.models.map((m) => h("option", { value: m }, m)));
   sel.value = st.settings.model;
@@ -833,6 +861,7 @@ const HANDLERS = {
     S.tools.push({ agent: d.agent, name: d.name, args: d.args, result: null });
     if (S.selected === "tool") renderInspector();
     if (d.name === "delegate") return;  // 同僚の動きは sub_start で見せる
+    if (d.agent === "main") room.tool = d.name;
     note(`${d.agent === "sub" ? "同僚が" : ""}道具を使う：${d.name}${d.args.path ? "（" + d.args.path + "）" : ""}`);
     if (d.agent === "sub") {
       anim.push(`subtool:${d.name}`, (it) => { setPose($("sub"), "work"); say("sub", count(d.name, it)); }, 900, (it) => say("sub", count(d.name, it)));
@@ -848,6 +877,7 @@ const HANDLERS = {
   tool_end(d) {
     const t = S.tools.slice().reverse().find((x) => x.name === d.name && x.result === null);
     if (t) t.result = d.result;
+    if (d.agent === "main" && room.tool === d.name) { room.tool = null; if (!anim.busy()) rest(); }
     if (S.selected === "tool") renderInspector();
   },
   skill_loaded(d) {
@@ -867,7 +897,7 @@ const HANDLERS = {
   },
   approval_request(d) {
     anim.flush();  // エージェントは答えを待って止まっているので、たまった動きを飛ばしてすぐ出す
-    $("stop").classList.add("blink");
+    $("stop-sign").classList.add("blink");
     S.guardLog.push(`承認の依頼：${d.kind === "run_command" ? d.detail.command : d.detail.path}`);
     approvalCard(d);
     showAskBubble(d);
@@ -886,7 +916,7 @@ const HANDLERS = {
     if (S.selected === "sub") renderInspector();
   },
   done(d) {
-    if (d.agent === "main") anim.push(null, () => { setPose($("robot"), "done"); say("model", ""); }, 1500);
+    if (d.agent === "main") anim.push("done", () => { setPose($("robot"), "done"); say("model", ""); }, 1500);
   },
   limit(d) {
     if (d.agent === "main") note("ステップの上限に達したので止めました。続けるときは「続けて」と送ってください。", "warn");
@@ -895,11 +925,12 @@ const HANDLERS = {
     if (d.agent !== "main") return;
     note("停止しました。", "warn");
     room.thinking = false;
+    room.tool = null;
     anim.clear();
   },
   error(d) {
     addMsg(h("div", { class: "note err" }, d.message));
-    if (d.agent === "main") { room.thinking = false; anim.clear(); }
+    if (d.agent === "main") { room.thinking = false; room.tool = null; anim.clear(); }
   },
   idle() {
     const turn = lastTurn();
@@ -913,7 +944,10 @@ const HANDLERS = {
     updateGuard();
     room.thinking = false;
     room.subWorking = false;
-    if (!anim.busy()) rest();  // 「完了」の動きが残っていれば、見せ終わってから待機に戻る
+    room.tool = null;
+    // 終わったのに部屋だけ動き続けないよう、たまった動きは捨てる。「完了」だけは見せてから待機に戻る
+    anim.queue = anim.queue.filter((it) => it.key === "done");
+    if (!anim.busy()) rest();
   },
   reset() {
     S.context = null; S.subContext = null; S.lastPrompt = "";

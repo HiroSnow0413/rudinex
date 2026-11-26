@@ -97,6 +97,8 @@ def check_static(r: Room):
         return s.borderStyle !== 'none' && parseFloat(s.borderTopWidth) > 0 && s.borderTopColor !== 'rgba(0, 0, 0, 0)';
     }).length""")
     assert framed == 0, f"枠線が見える部品が {framed} 個ある"
+    dup = r.page.evaluate("(() => { const ids = [...document.querySelectorAll('[id]')].map((e) => e.id); return ids.filter((x, i) => ids.indexOf(x) !== i); })()")
+    assert not dup, f"同じ id が2つある: {dup}"
     r.shot()
 
 
@@ -287,6 +289,110 @@ def check_narrow(r: Room):
     r.until("!!document.querySelector('#ask-bubble')?.dataset.id", 1.0, "吹き出しの中身が用意されていない")
     assert not r.page.evaluate(BUBBLE_SHOWN), "狭い画面なのに、部屋の吹き出しが出ている"
     r.shot()
+
+
+@check
+def check_stop_sign_blinks(r: Room):
+    r.open()
+    ask_later(r, "main", "write_file", WRITE)
+    r.until(BUBBLE_SHOWN, 2.0, "承認の吹き出しが出ない")
+    assert r.page.evaluate("document.querySelector('img#stop-sign')?.classList.contains('blink')"), "STOP の標識が点滅していない"
+    assert not r.page.evaluate("document.querySelector('button#stop').classList.contains('blink')"), "停止ボタンが点滅している"
+
+
+@check
+def check_bubble_fits(r: Room):
+    for w, h in ((1024, 768), (1366, 768)):
+        r.page.set_viewport_size({"width": w, "height": h})
+        r.open()
+        ask_later(r, "main", "run_command", {"command": "python weather/check.py"})
+        r.until(BUBBLE_SHOWN, 2.0, "承認の吹き出しが出ない")
+        over = r.page.evaluate("document.querySelector('#stage').getBoundingClientRect().top - document.querySelector('#ask-bubble').getBoundingClientRect().top")
+        assert over <= 0, f"{w}x{h} で、吹き出しが部屋の上から {over:.0f}px はみ出している"
+        r.page.click("#ask-bubble .ask-no")
+        r.page.wait_for_timeout(300)
+
+
+@check
+def check_room_aspect(r: Room):
+    r.page.set_viewport_size({"width": 1920, "height": 1080})
+    r.open()
+    ratio = r.page.evaluate("(() => { const b = document.querySelector('#stage').getBoundingClientRect(); return b.width / b.height; })()")
+    assert abs(ratio - 1376 / 768) < 0.03, f"部屋の縦横比が崩れている: {ratio:.2f}（1.79 のはず）"
+
+
+@check
+def check_tool_running(r: Room):
+    # コマンドが動いている間（最大60秒）は、道具を持ったまま
+    r.open()
+    r.emit("tool_start", name="run_command", args={"command": "python app.py"})
+    r.page.wait_for_timeout(2500)
+    assert r.attr("#robot", "data-pose") == "tool" and r.attr("#toolbox", "data-open") == "1", "道具が動いている途中で、待機の姿に戻っている"
+    r.emit("tool_end", name="run_command", result="ok")
+    r.until(POSE.format(sel="#robot", pose="idle"), 2.0, "道具が終わっても、待機に戻らない")
+
+
+@check
+def check_focus_kept(r: Room):
+    r.open()
+    r.page.click("#input")
+    r.page.keyboard.type("つぎは")
+    ask_later(r, "main", "run_command", {"command": "ls"})
+    r.until(BUBBLE_SHOWN, 2.0, "承認の吹き出しが出ない")
+    assert r.page.evaluate("document.activeElement.id") == "input", "入力中なのに、入力の場所が吹き出しへ移った"
+    r.page.click("#ask-bubble .ask-no")
+    r.page.wait_for_timeout(300)
+    assert r.page.evaluate("document.activeElement !== document.body"), "吹き出しで答えたあと、入力の場所が分からなくなった"
+
+
+@check
+def check_long_command(r: Room):
+    r.open()
+    cmd = "python weather/app.py --city tokyo --days 7 --format json --output weather/out.json && rm -rf ~/Documents"
+    ask_later(r, "main", "run_command", {"command": cmd})
+    r.until(BUBBLE_SHOWN, 2.0, "承認の吹き出しが出ない")
+    assert "rm -rf ~/Documents" in r.page.inner_text("#ask-bubble"), "長いコマンドの終わりが吹き出しに出ていない"
+
+
+@check
+def check_stop_clears_sub_bubble(r: Room):
+    r.open()
+    r.emit("sub_start", agent="sub", task="調べて")
+    r.emit("step", agent="sub", step=2, max_steps=5)
+    for name in ("list_files", "read_file", "list_files", "read_file"):
+        r.emit("tool_start", agent="sub", name=name, args={})
+    r.emit("stopped")
+    r.emit("idle")
+    r.page.wait_for_timeout(2000)
+    shown = r.page.evaluate("[...document.querySelectorAll('.bubble.show')].map((b) => b.textContent)")
+    assert not shown, f"停止のあとも吹き出しが残っている: {shown}"
+
+
+@check
+def check_idle_catches_up(r: Room):
+    # ちがう道具が交互に続いても、終わったら3秒以内に待機へ戻る
+    r.open()
+    for _ in range(3):
+        for name in ("list_files", "read_file"):
+            r.emit("tool_start", name=name, args={})
+            r.emit("tool_end", name=name, result="x")
+    r.emit("thinking", model="m")
+    r.emit("usage", step=2, model="m", input=1, cached=0, output=1, thoughts=0, cost_usd=0.0, cost_jpy=0.0)
+    r.emit("done", text="できました")
+    r.emit("idle")
+    r.until(POSE.format(sel="#robot", pose="idle"), 3.0, "終わったのに、部屋の動きが3秒以上遅れている")
+
+
+@check
+def check_reconnect_resets(r: Room):
+    r.open()
+    ask_later(r, "main", "write_file", WRITE)
+    r.until(BUBBLE_SHOWN, 2.0, "承認の吹き出しが出ない")
+    rid = r.page.evaluate("document.querySelector('#ask-bubble').dataset.id")
+    r.session.approvals.answer(rid, True)  # 別の場所で答えられた
+    r.page.wait_for_timeout(300)
+    r.page.evaluate("loadState()")  # つなぎ直したときと同じ描き直し
+    r.until("!(" + BUBBLE_SHOWN + ")", 2.0, "つなぎ直したあとも、答え済みの吹き出しが残っている")
 
 
 def fake_agent(text, history, *, emit, approvals, settings, stop, workspace, **_):
