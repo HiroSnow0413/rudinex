@@ -157,6 +157,37 @@
   @keyframes hop { 50% { transform: translateY(-6%); } }
   @keyframes shake { 50% { transform: translateX(4%); } }
   @keyframes blink { 50% { filter: brightness(1.5) drop-shadow(0 0 6px #ff4d40); } }
+  /* 承認の吹き出し（ロボットか同僚の頭の上に出る） */
+  .ask-bubble {
+    position: absolute;
+    z-index: 10;
+    left: 50.5%;
+    top: 29%;
+    transform: translate(-50%, -100%);
+    width: min(46%, 380px);
+    padding: 8px 10px;
+    font-size: 14px;
+    line-height: 1.5;
+    border-color: var(--red);
+    box-shadow: 4px 4px 0 var(--red);
+  }
+  .ask-bubble[hidden] { display: none; }
+  .ask-bubble::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: -12px;
+    transform: translateX(-50%);
+    border: 10px solid transparent;
+    border-top-color: var(--red);
+    border-bottom: 0;
+  }
+  .ask-bubble.at-sub { left: 93%; top: 45%; transform: translate(-95%, -100%); }
+  .ask-bubble.at-sub::after { left: 88%; }
+  .ask-bubble .hint { font-size: 12px; color: var(--ink-soft); }
+  .ask-bubble code { display: block; font-size: 13px; background: #f3f5fa; border: 1px solid var(--wall-deep); padding: 2px 6px; margin: 4px 0 6px; word-break: break-all; }
+  .ask-bubble .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .linkish { background: none; border: 0; padding: 0; color: var(--blue); text-decoration: underline; cursor: pointer; font-size: 13px; }
   /* 本棚から机へ、道具箱から手へ飛ぶ小物 */
   .sprite.flying { z-index: 6; transform: translate(-50%, -50%); transition: left .7s steps(7), top .7s steps(7); }
   .loop-label {
@@ -230,6 +261,7 @@
   .banner { grid-column: 1 / -1; padding: 10px 14px; border-color: var(--red); }
 
   @media (max-width: 980px) {
+    .ask-bubble { display: none !important; }  /* 部屋が小さいときは、承認はチャットだけで受ける */
     .app { grid-template-columns: 1fr; grid-template-rows: auto auto auto; height: auto; }
     .chat { min-height: 70vh; }
   }
@@ -267,6 +299,7 @@
       <img class="sprite" id="sub" data-pose="sleep" src="/img/room/sub_sleep.png" alt="">
       <img class="sprite" id="guard" src="/img/room/guard.png" alt="">
       <img class="sprite" id="stop" src="/img/room/stop.png" alt="">
+      <div class="ask-bubble win" id="ask-bubble" role="dialog" aria-label="承認の依頼" hidden></div>
       <div class="loop-label" id="loop-label">待機中</div>
     </div>
     <section class="inspector win" id="inspector" aria-live="polite"></section>
@@ -475,7 +508,7 @@ function fly(item, from, to) {
 // 部屋の動き：知らせを「動き」に直して並べ、1つずつ見せる
 // 道具はほぼ一瞬で終わるので、そのままでは目で追えないため。チャットと説明パネルは待たずに更新する
 // ─────────────────────────────────────────────
-const room = { thinking: false, subWorking: false };  // 動きが一段落したときに、どの姿に落ち着くか
+const room = { thinking: false, subWorking: false, asking: null };  // 動きが一段落したときに、どの姿に落ち着くか
 const anim = {
   queue: [], current: null, timer: null,
   // 動きを並べる。直前の動きと key が同じなら、新しく並べずに回数を数える（update で吹き出しを書き直す）
@@ -511,8 +544,8 @@ const anim = {
 };
 // 動きが一段落したときの姿
 function rest() {
-  setPose($("robot"), room.thinking ? "think" : "idle");
-  setPose($("sub"), room.subWorking ? "work" : "sleep");
+  setPose($("robot"), room.asking?.agent === "main" ? "ask" : room.thinking ? "think" : "idle");
+  setPose($("sub"), room.subWorking || room.asking?.agent === "sub" ? "work" : "sleep");
   openToolbox(false);
   $("papers").classList.toggle("glow", room.thinking);
   if (!room.thinking) say("model", "");
@@ -629,29 +662,77 @@ function updateGuard() {
   $("stop").classList.toggle("blink", waiting);
   if (!waiting) say("guard", "");
 }
+// 承認は、部屋の吹き出しとチャットのカードの両方に出す。どちらで答えても、両方を閉じる
+const askWho = (req) => (req.agent === "sub" ? "同僚（サブエージェント）" : "Rudinex");
+const askTitle = (req) => (req.kind === "run_command" ? "このコマンドを実行していい？" : req.detail.new_file ? "このファイルを作っていい？" : "このファイルを書き換えていい？");
+const findCard = (id) => messages.querySelector(`.approval[data-id="${CSS.escape(id)}"]`);
+function diffStat(text) {
+  let add = 0, del = 0;
+  for (const line of text.split("\n")) {
+    if (line.startsWith("+") && !line.startsWith("+++")) add++;
+    else if (line.startsWith("-") && !line.startsWith("---")) del++;
+  }
+  return `+${add}行 −${del}行`;
+}
 function approvalCard(req) {
-  if (messages.querySelector(`.approval[data-id="${CSS.escape(req.id)}"]`)) return;  // 同じ承認を二重に出さない
-  const who = req.agent === "sub" ? "同僚（サブエージェント）" : "Rudinex";
+  if (findCard(req.id)) return;  // 同じ承認を二重に出さない
   const isCmd = req.kind === "run_command";
-  const title = isCmd ? "このコマンドを実行していい？" : (req.detail.new_file ? "このファイルを作っていい？" : "このファイルを書き換えていい？");
-  const body = isCmd ? h("pre", {}, req.detail.command) : h("div", {}, h("b", {}, req.detail.path), diffView(req.detail.diff || "（変更なし）"));
-  const status = h("div", { class: "done" });
-  const yes = h("button", { class: "btn primary", type: "button" }, "許可する");
-  const no = h("button", { class: "btn", type: "button" }, "拒否する");
-  const answer = async (ok) => {
-    yes.disabled = no.disabled = true;
-    status.textContent = ok ? "許可しました" : "拒否しました";
-    updateGuard();
-    await api("/approve", { id: req.id, ok });
-  };
-  yes.addEventListener("click", () => answer(true));
-  no.addEventListener("click", () => answer(false));
-  const card = h("div", { class: "approval win", "data-id": req.id },
-    h("h3", {}, title), h("div", { class: "hint" }, `${who} が求めています`), body,
+  const diff = req.detail.diff || "（変更なし）";
+  // 差分は長くなりやすいので、閉じておく。コマンドは短いので開いたまま
+  const body = isCmd ? h("pre", {}, req.detail.command)
+    : h("div", {}, h("b", {}, req.detail.path), h("details", {}, h("summary", {}, `変更を見る（${diffStat(diff)}）`), diffView(diff)));
+  const yes = h("button", { class: "btn primary", type: "button", onclick: () => answerApproval(req.id, true) }, "許可する");
+  const no = h("button", { class: "btn", type: "button", onclick: () => answerApproval(req.id, false) }, "拒否する");
+  addMsg(h("div", { class: "approval win", "data-id": req.id },
+    h("h3", {}, askTitle(req)), h("div", { class: "hint" }, `${askWho(req)} が求めています`), body,
     isCmd ? h("div", { class: "hint" }, "コマンドは workspace で実行されますが、PC 全体に触れられます。中身を読んでから決めてください。") : null,
-    h("div", { class: "row" }, yes, no), status);
-  addMsg(card);
-  yes.focus({ preventScroll: true });
+    h("div", { class: "row" }, yes, no), h("div", { class: "done" })));
+}
+function showAskBubble(req) {
+  const b = $("ask-bubble");
+  const target = req.kind === "run_command" ? req.detail.command : req.detail.path;
+  b.replaceChildren(
+    h("b", {}, askTitle(req)),
+    h("div", { class: "hint" }, `${askWho(req)} が求めています`),
+    h("code", {}, target.length > 60 ? target.slice(0, 60) + "…" : target),
+    h("div", { class: "row" },
+      h("button", { class: "btn primary ask-yes", type: "button", onclick: () => answerApproval(req.id, true) }, "許可する"),
+      h("button", { class: "btn ask-no", type: "button", onclick: () => answerApproval(req.id, false) }, "拒否する"),
+      h("button", { class: "linkish ask-diff", type: "button", onclick: () => openCard(req.id) }, req.kind === "run_command" ? "チャットで見る" : "変更を見る")));
+  b.dataset.id = req.id;
+  b.classList.toggle("at-sub", req.agent === "sub");
+  b.hidden = false;
+  room.asking = req;
+  say("model", "");
+  rest();
+  const focusOn = getComputedStyle(b).display !== "none" ? b.querySelector(".ask-yes") : findCard(req.id)?.querySelector(".btn.primary");
+  focusOn?.focus({ preventScroll: true });
+}
+function hideAskBubble(id = null) {
+  const b = $("ask-bubble");
+  if (id && b.dataset.id !== id) return;
+  b.hidden = true;
+  delete b.dataset.id;
+  room.asking = null;
+  if (!anim.busy()) rest();
+}
+// 吹き出しの「変更を見る」：チャットのカードまで動かし、差分を開く
+function openCard(id) {
+  const card = findCard(id);
+  if (!card) return;
+  const d = card.querySelector("details");
+  if (d) d.open = true;
+  card.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
+}
+function answerApproval(id, ok) {
+  const card = findCard(id);
+  if (card) {
+    card.querySelectorAll(".row button").forEach((x) => (x.disabled = true));
+    card.querySelector(".done").textContent = ok ? "許可しました" : "拒否しました";
+  }
+  hideAskBubble(id);
+  updateGuard();
+  return api("/approve", { id, ok });
 }
 
 // ─────────────────────────────────────────────
@@ -716,7 +797,7 @@ function renderState(st) {
   }
   if (!st.history.length) emptyHint();
   setRunning(st.running);
-  for (const req of st.pending_approvals) approvalCard(req);
+  for (const req of st.pending_approvals) { approvalCard(req); showAskBubble(req); }
   updateGuard();
   renderInspector();
   return st.seq;
@@ -784,10 +865,11 @@ const HANDLERS = {
     note(`柵が止めました：workspace の外（${d.path}）は触れません`, "warn");
   },
   approval_request(d) {
+    anim.flush();  // エージェントは答えを待って止まっているので、たまった動きを飛ばしてすぐ出す
     $("stop").classList.add("blink");
-    say("guard", "承認を待っています");
     S.guardLog.push(`承認の依頼：${d.kind === "run_command" ? d.detail.command : d.detail.path}`);
     approvalCard(d);
+    showAskBubble(d);
   },
   sub_start(d) {
     room.subWorking = true;
@@ -826,6 +908,7 @@ const HANDLERS = {
     }
     setRunning(false);
     document.querySelectorAll(".approval button").forEach((b) => (b.disabled = true));
+    hideAskBubble();
     updateGuard();
     room.thinking = false;
     room.subWorking = false;

@@ -171,6 +171,106 @@ def check_stop_mid(r: Room):
     r.until(POSE.format(sel="#robot", pose="idle") + " && document.querySelector('#toolbox').dataset.open === '0'", 2.0, "停止しても待機に戻らない")
 
 
+DIFF = "--- weather/index.html（今）\n+++ weather/index.html（書き込み後）\n@@ -1 +1,2 @@\n-<h1>お天気</h1>\n+<h1>きょうの天気</h1>\n+<p>東京</p>\n"
+BUBBLE_SHOWN = "(() => { const b = document.querySelector('#ask-bubble'); return !!b && !b.hidden && getComputedStyle(b).display !== 'none'; })()"
+
+
+def ask_later(r: Room, agent: str, kind: str, detail: dict) -> dict:
+    """別のスレッドで承認を求める（エージェントと同じ形）。答えは box["ok"] に入る。"""
+    box: dict = {}
+    threading.Thread(target=lambda: box.setdefault("ok", r.session.approvals.ask(agent, kind, detail)), daemon=True).start()
+    return box
+
+
+def wait_answer(box: dict, timeout: float = 3.0):
+    end = time.time() + timeout
+    while "ok" not in box and time.time() < end:
+        time.sleep(0.05)
+    assert "ok" in box, "承認の答えがサーバーに届かない"
+    return box["ok"]
+
+
+WRITE = {"path": "weather/index.html", "new_file": True, "diff": DIFF}
+
+
+@check
+def check_bubble(r: Room):
+    r.open()
+    ask_later(r, "main", "write_file", WRITE)
+    r.until(BUBBLE_SHOWN, 2.0, "承認の吹き出しが出ない")
+    text = r.page.inner_text("#ask-bubble")
+    assert "作っていい？" in text and "許可する" in text and "拒否する" in text, f"吹き出しの中身が足りない: {text!r}"
+    assert r.attr("#robot", "data-pose") == "ask", "ロボットが承認待ちのポーズになっていない"
+    r.shot()
+
+
+@check
+def check_answer_in_bubble(r: Room):
+    r.open()
+    box = ask_later(r, "main", "write_file", WRITE)
+    r.until(BUBBLE_SHOWN, 2.0, "承認の吹き出しが出ない")
+    r.page.click("#ask-bubble .ask-yes")
+    assert wait_answer(box) is True, "吹き出しで許可したのに、許可として届かない"
+    r.until("[...document.querySelectorAll('.approval button')].every((b) => b.disabled)", 1.0, "チャットのカードが押せるまま残っている")
+    r.until("!(" + BUBBLE_SHOWN + ")", 1.0, "吹き出しが消えない")
+
+
+@check
+def check_answer_in_chat(r: Room):
+    r.open()
+    box = ask_later(r, "main", "write_file", WRITE)
+    r.until(BUBBLE_SHOWN, 2.0, "承認の吹き出しが出ない")
+    r.page.click(".approval .row .btn:not(.primary)")
+    assert wait_answer(box) is False, "チャットで拒否したのに、拒否として届かない"
+    r.until("!(" + BUBBLE_SHOWN + ")", 1.0, "チャットで答えたのに、吹き出しが残っている")
+
+
+@check
+def check_diff_closed(r: Room):
+    r.open()
+    ask_later(r, "main", "write_file", WRITE)
+    r.until(BUBBLE_SHOWN, 2.0, "承認の吹き出しが出ない")
+    assert r.page.evaluate("document.querySelector('.approval details')?.open") is False, "チャットの差分が閉じていない"
+    summary = r.page.inner_text(".approval details summary")
+    assert "変更を見る（+2行 −1行）" in summary, f"差分の見出しが違う: {summary!r}"
+    r.page.click("#ask-bubble .ask-diff")
+    r.until("document.querySelector('.approval details').open", 1.0, "吹き出しの「変更を見る」で差分が開かない")
+    r.shot()
+
+
+@check
+def check_sub_approval(r: Room):
+    r.open()
+    ask_later(r, "sub", "run_command", {"command": "ls weather"})
+    r.until(BUBBLE_SHOWN, 2.0, "承認の吹き出しが出ない")
+    assert "同僚" in r.page.inner_text("#ask-bubble"), "同僚からの承認だと分からない"
+    x = r.page.evaluate("""(() => { const s = document.querySelector('#stage').getBoundingClientRect(), b = document.querySelector('#ask-bubble').getBoundingClientRect();
+        return (b.left + b.width / 2 - s.left) / s.width; })()""")
+    assert x > 0.6, f"吹き出しが同僚の近くに出ていない（横の位置 {x:.2f}）"
+    r.shot()
+
+
+@check
+def check_reload_pending(r: Room):
+    r.open()
+    ask_later(r, "main", "write_file", WRITE)
+    r.until(BUBBLE_SHOWN, 2.0, "承認の吹き出しが出ない")
+    r.page.reload()
+    r.page.wait_for_timeout(1500)
+    r.until(BUBBLE_SHOWN, 2.0, "再読み込みのあと、吹き出しが出直さない")
+
+
+@check
+def check_narrow(r: Room):
+    r.page.set_viewport_size({"width": 900, "height": 900})
+    r.open()
+    ask_later(r, "main", "write_file", WRITE)
+    r.until("document.querySelector('.approval') !== null", 2.0, "チャットの承認カードが出ない")
+    r.until("!!document.querySelector('#ask-bubble')?.dataset.id", 1.0, "吹き出しの中身が用意されていない")
+    assert not r.page.evaluate(BUBBLE_SHOWN), "狭い画面なのに、部屋の吹き出しが出ている"
+    r.shot()
+
+
 # ── 実行 ────────────────────────────────────────────────
 
 
