@@ -94,6 +94,83 @@ def check_static(r: Room):
     r.shot()
 
 
+POSE = "document.querySelector('{sel}').dataset.pose === '{pose}'"
+
+
+@check
+def check_think(r: Room):
+    r.open()
+    r.emit("thinking", model="gemini-3.8-flash")
+    r.until(POSE.format(sel="#robot", pose="think"), 1.0, "考え中のポーズにならない")
+    r.shot()
+
+
+@check
+def check_tool(r: Room):
+    r.open()
+    r.emit("tool_start", name="list_files", args={})
+    r.until("document.querySelector('#toolbox').dataset.open === '1'", 1.0, "道具箱が開かない")
+    r.until(POSE.format(sel="#robot", pose="tool"), 1.0, "道具を持つポーズにならない")
+    r.shot()
+    r.emit("tool_end", name="list_files", result="a.txt")
+    r.emit("usage", step=1, model="m", input=1, cached=0, output=1, thoughts=0, cost_usd=0.0, cost_jpy=0.0)
+    r.until(POSE.format(sel="#robot", pose="idle") + " && document.querySelector('#toolbox').dataset.open === '0'", 3.0, "道具のあと待機に戻らない")
+
+
+@check
+def check_done(r: Room):
+    r.open()
+    r.emit("done", text="できました")
+    r.emit("idle")
+    r.until(POSE.format(sel="#robot", pose="done"), 1.0, "完了のポーズにならない")
+    r.shot()
+    r.until(POSE.format(sel="#robot", pose="idle"), 3.0, "完了のあと待機に戻らない")
+
+
+@check
+def check_sub(r: Room):
+    r.open()
+    r.emit("sub_start", agent="sub", task="調べて")
+    r.until(POSE.format(sel="#sub", pose="work"), 1.0, "同僚が起きない")
+    r.shot()
+    r.emit("sub_end", agent="sub", result="報告です")
+    r.until(POSE.format(sel="#sub", pose="sleep"), 3.0, "同僚が寝ない")
+
+
+@check
+def check_blocked(r: Room):
+    r.open()
+    r.emit("sandbox_blocked", path="../.env")
+    r.until("document.querySelector('#guard').classList.contains('shake')", 1.0, "柵が揺れない")
+    r.shot()
+
+
+@check
+def check_burst(r: Room):
+    r.open()
+    r.page.evaluate("""window.__said = [];
+        new MutationObserver(() => document.querySelectorAll('.bubble').forEach((b) => window.__said.push(b.textContent)))
+          .observe(document.querySelector('#stage'), { subtree: true, childList: true, characterData: true });""")
+    for i in range(10):
+        r.emit("tool_start", name="read_file", args={"path": f"f{i}.txt"})
+        r.emit("tool_end", name="read_file", result="x")
+        time.sleep(0.005)
+    r.until(POSE.format(sel="#robot", pose="idle"), 3.0, "道具が続いたあと、3秒たっても待機に戻らない")
+    said = r.page.evaluate("window.__said")
+    assert any("×" in t for t in said), f"同じ道具がまとまっていない: {sorted(set(said))[:5]}"
+
+
+@check
+def check_stop_mid(r: Room):
+    r.open()
+    for name in ("list_files", "read_file", "write_file"):
+        r.emit("tool_start", name=name, args={})
+    r.until(POSE.format(sel="#robot", pose="tool"), 1.0, "停止の前に、道具を持つポーズになっていない")
+    r.emit("stopped")
+    r.emit("idle")
+    r.until(POSE.format(sel="#robot", pose="idle") + " && document.querySelector('#toolbox').dataset.open === '0'", 2.0, "停止しても待機に戻らない")
+
+
 # ── 実行 ────────────────────────────────────────────────
 
 

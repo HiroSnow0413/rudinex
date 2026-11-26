@@ -145,16 +145,20 @@
     z-index: 2;
   }
   .papers.empty { border: 0; }
-  .binder {
-    position: absolute;
-    width: 1.6%;
-    height: 6%;
-    background: var(--orange);
-    border: 2px solid var(--ink);
-    transition: left .9s steps(9), top .9s steps(9);
-    z-index: 6;
-    display: none;
-  }
+  .papers.glow { box-shadow: 0 0 0 3px var(--yellow); }
+  /* 部品の動き。コマ数の少ない steps() で、ドット絵らしくカクカク動かす */
+  #robot[data-pose="think"] { animation: bob 1s steps(2) infinite; }
+  #robot[data-pose="tool"] { animation: bob .5s steps(2) infinite; }
+  #robot[data-pose="done"] { animation: hop .5s steps(2) 3; }
+  #sub[data-pose="work"] { animation: bob .8s steps(2) infinite; }
+  #guard.shake { animation: shake .15s steps(2) 6; }
+  #stop.blink { animation: blink .5s steps(2) infinite; }
+  @keyframes bob { 50% { transform: translateY(-2%); } }
+  @keyframes hop { 50% { transform: translateY(-6%); } }
+  @keyframes shake { 50% { transform: translateX(4%); } }
+  @keyframes blink { 50% { filter: brightness(1.5) drop-shadow(0 0 6px #ff4d40); } }
+  /* 本棚から机へ、道具箱から手へ飛ぶ小物 */
+  .sprite.flying { z-index: 6; transform: translate(-50%, -50%); transition: left .7s steps(7), top .7s steps(7); }
   .loop-label {
     position: absolute;
     left: 50%;
@@ -263,7 +267,6 @@
       <img class="sprite" id="sub" data-pose="sleep" src="/img/room/sub_sleep.png" alt="">
       <img class="sprite" id="guard" src="/img/room/guard.png" alt="">
       <img class="sprite" id="stop" src="/img/room/stop.png" alt="">
-      <div class="binder" id="binder"></div>
       <div class="loop-label" id="loop-label">待機中</div>
     </div>
     <section class="inspector win" id="inspector" aria-live="polite"></section>
@@ -420,7 +423,7 @@ for (const [id, p] of Object.entries(PARTS)) {
   });
   stage.append(h("div", { class: "tag", style: `left:${p.tag[0]}%;top:${p.tag[1]}%` }, p.title.replace(/（.*）/, "")));
   const side = p.tag[0] > 80 ? " right" : p.tag[0] < 20 ? " left" : "";  // 端の部品は、吹き出しを内側に出す
-  const bub = h("div", { class: "bubble" + side, style: `left:${p.tag[0]}%;top:${p.tag[1] - 4}%` });
+  const bub = h("div", { class: "bubble" + side, style: `left:${p.tag[0]}%;top:${p.tag[1] - 5}%` });
   stage.append(bub);
   bubbles[id] = bub;
 }
@@ -432,7 +435,6 @@ function setPose(el, pose) {
 // ポーズを切り替えたときにちらつかないよう、絵を先に読んでおく
 ["robot_idle", "robot_think", "robot_tool", "robot_ask", "robot_done", "sub_sleep", "sub_work", "toolbox_open", "book", "wrench"]
   .forEach((n) => { new Image().src = `/img/room/${n}.png`; });
-function setPart(id, cls, on) { partEls[id].forEach((el) => el.classList.toggle(cls, on)); }
 function say(id, text, { think = false, ms = 0 } = {}) {
   const b = bubbles[id];
   b.textContent = text;
@@ -447,24 +449,81 @@ function setPapers(tokens) {
   el.style.height = height + "%";
   el.classList.toggle("empty", !tokens);
 }
-function flyBinder() {
-  const b = $("binder");
-  b.style.transition = "none";
-  b.style.display = "block";
-  b.style.left = "74%"; b.style.top = "30%";
-  requestAnimationFrame(() => requestAnimationFrame(() => {
-    b.style.transition = "";
-    b.style.left = "41%"; b.style.top = "48%";
-  }));
-  setTimeout(() => { b.style.display = "none"; }, 1300);
+function openToolbox(on) {
+  const t = $("toolbox");
+  t.dataset.open = on ? "1" : "0";
+  t.src = `/img/room/toolbox_${on ? "open" : "closed"}.png`;
 }
+// 小物（本や工具）を飛ばす。from と to は要素か、部屋の中の位置 [x%, y%]
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const ITEM_WIDTH = { book: 2.6, wrench: 4 };
+function fly(item, from, to) {
+  if (reduced) return;  // 動きを減らす設定のときは、飛ばさずポーズだけ変える
+  const at = (p) => {
+    if (Array.isArray(p)) return p;
+    const s = stage.getBoundingClientRect(), r = p.getBoundingClientRect();
+    return [((r.left + r.width / 2 - s.left) / s.width) * 100, ((r.top + r.height / 3 - s.top) / s.height) * 100];
+  };
+  const [x0, y0] = at(from), [x1, y1] = at(to);
+  const el = h("img", { class: "sprite flying", src: `/img/room/${item}.png`, alt: "", style: `left:${x0}%;top:${y0}%;width:${ITEM_WIDTH[item]}%` });
+  stage.append(el);
+  requestAnimationFrame(() => requestAnimationFrame(() => { el.style.left = x1 + "%"; el.style.top = y1 + "%"; }));
+  setTimeout(() => el.remove(), 900);
+}
+
+// ─────────────────────────────────────────────
+// 部屋の動き：知らせを「動き」に直して並べ、1つずつ見せる
+// 道具はほぼ一瞬で終わるので、そのままでは目で追えないため。チャットと説明パネルは待たずに更新する
+// ─────────────────────────────────────────────
+const room = { thinking: false, subWorking: false };  // 動きが一段落したときに、どの姿に落ち着くか
+const anim = {
+  queue: [], current: null, timer: null,
+  // 動きを並べる。直前の動きと key が同じなら、新しく並べずに回数を数える（update で吹き出しを書き直す）
+  push(key, run, ms = 900, update = null) {
+    const tail = this.queue.at(-1) || this.current;
+    if (key && tail?.key === key) {
+      tail.count++;
+      if (tail === this.current) tail.update?.(tail);
+      return;
+    }
+    this.queue.push({ key, run, ms, update, count: 1 });
+    if (!this.current) this.next();
+  },
+  next() {
+    clearTimeout(this.timer);
+    this.current = this.queue.shift() || null;
+    if (!this.current) return rest();
+    this.current.run(this.current);
+    this.timer = setTimeout(() => this.next(), reduced ? Math.min(this.current.ms, 300) : this.current.ms);
+  },
+  flush() {  // 待たずに、並んでいる動きを最後まで進める
+    clearTimeout(this.timer);
+    for (const it of this.queue.splice(0)) it.run(it);
+    this.current = null;
+  },
+  clear() {  // 並んでいる動きを捨てて、落ち着く先へ
+    clearTimeout(this.timer);
+    this.queue = [];
+    this.current = null;
+    rest();
+  },
+  busy() { return !!this.current || this.queue.length > 0; },
+};
+// 動きが一段落したときの姿
+function rest() {
+  setPose($("robot"), room.thinking ? "think" : "idle");
+  setPose($("sub"), room.subWorking ? "work" : "sleep");
+  openToolbox(false);
+  $("papers").classList.toggle("glow", room.thinking);
+  if (!room.thinking) say("model", "");
+}
+const count = (name, it) => (it.count > 1 ? `${name} ×${it.count}` : name);
 
 // ─────────────────────────────────────────────
 // 部品の説明パネル
 // ─────────────────────────────────────────────
 function select(id) {
   S.selected = id;
-  Object.keys(PARTS).forEach((pid) => setPart(pid, "selected", pid === id));
   renderInspector();
 }
 function contextView(ctx, who) {
@@ -567,7 +626,7 @@ function diffView(text) {
 // 答えていない承認カードが残っていなければ、柵の点滅を止める
 function updateGuard() {
   const waiting = [...document.querySelectorAll(".approval button")].some((b) => !b.disabled);
-  setPart("guard", "alert", waiting);
+  $("stop").classList.toggle("blink", waiting);
   if (!waiting) say("guard", "");
 }
 function approvalCard(req) {
@@ -616,7 +675,6 @@ function setRunning(on) {
   $("send").disabled = on;
   $("reset").disabled = on;
   if (!on) {
-    ["model", "tool", "sub"].forEach((id) => { setPart(id, "active", false); say(id, ""); });
     $("loop-label").textContent = "待機中";
     S.step = null;
   }
@@ -658,7 +716,8 @@ function renderState(st) {
   }
   if (!st.history.length) emptyHint();
   setRunning(st.running);
-  for (const req of st.pending_approvals) { approvalCard(req); setPart("guard", "alert", true); }
+  for (const req of st.pending_approvals) approvalCard(req);
+  updateGuard();
   renderInspector();
   return st.seq;
 }
@@ -666,16 +725,17 @@ function renderState(st) {
 // 知らせ（SSE）を受け取ったときの動き
 const HANDLERS = {
   step(d) {
-    if (d.agent === "main") { S.step = `Step ${d.step} / ${d.max_steps}`; $("loop-label").textContent = S.step; setPart("loop", "active", true); setTimeout(() => setPart("loop", "active", false), 700); }
+    if (d.agent === "main") { S.step = `Step ${d.step} / ${d.max_steps}`; $("loop-label").textContent = S.step; }
     else say("sub", `Step ${d.step} / ${d.max_steps}`, { think: true });
   },
   thinking(d) {
-    if (d.agent === "main") { setPart("model", "active", true); say("model", `${d.model} が考え中`, { think: true }); setPart("context", "active", true); }
-    else setPart("sub", "active", true);
+    if (d.agent !== "main") return;
+    room.thinking = true;
+    anim.push("think", () => { setPose($("robot"), "think"); $("papers").classList.add("glow"); say("model", `${d.model} が考え中`, { think: true }); });
   },
   usage(d) {
     S.usage.push(d);
-    if (d.agent === "main") { setPart("model", "active", false); setPart("context", "active", false); say("model", ""); }
+    if (d.agent === "main") { room.thinking = false; if (!anim.busy()) rest(); }
     if (S.selected === "model" || S.selected === "loop") renderInspector();
   },
   totals: setTotals,
@@ -689,59 +749,75 @@ const HANDLERS = {
   },
   tool_start(d) {
     S.tools.push({ agent: d.agent, name: d.name, args: d.args, result: null });
-    if (d.name === "delegate") return;
-    setPart("tool", "active", true);
-    say("tool", d.name);
-    note(`${d.agent === "sub" ? "同僚が" : ""}道具を使う：${d.name}${d.args.path ? "（" + d.args.path + "）" : ""}`);
     if (S.selected === "tool") renderInspector();
+    if (d.name === "delegate") return;  // 同僚の動きは sub_start で見せる
+    note(`${d.agent === "sub" ? "同僚が" : ""}道具を使う：${d.name}${d.args.path ? "（" + d.args.path + "）" : ""}`);
+    if (d.agent === "sub") {
+      anim.push(`subtool:${d.name}`, (it) => { setPose($("sub"), "work"); say("sub", count(d.name, it)); }, 900, (it) => say("sub", count(d.name, it)));
+      return;
+    }
+    anim.push(`tool:${d.name}`, (it) => {
+      openToolbox(true);
+      fly("wrench", $("toolbox"), [46, 47]);
+      setPose($("robot"), "tool");
+      say("model", count(d.name, it));
+    }, 900, (it) => say("model", count(d.name, it)));
   },
   tool_end(d) {
     const t = S.tools.slice().reverse().find((x) => x.name === d.name && x.result === null);
     if (t) t.result = d.result;
-    setPart("tool", "active", false);
-    say("tool", "");
     if (S.selected === "tool") renderInspector();
   },
   skill_loaded(d) {
     S.skillsLoaded.push(d);
-    flyBinder();
-    setPart("skills", "active", true);
-    setTimeout(() => setPart("skills", "active", false), 1500);
-    say("skills", `「${d.name}」を読み込み`, { ms: 2500 });
+    anim.push(null, () => { fly("book", [76, 30], [44, 50]); say("skills", `「${d.name}」を読み込み`, { ms: 1500 }); }, 1100);
     note(`スキル「${d.name}」を読み込みました（${fmt(d.chars)} 文字が資料の束に増えます）`);
   },
   sandbox_blocked(d) {
     S.guardLog.push(`workspace の外に出ようとしたので止めました：${d.path}`);
-    setPart("guard", "alert", true);
-    say("guard", "外には出られません", { ms: 2500 });
-    setTimeout(() => setPart("guard", "alert", false), 2500);
+    anim.push(null, () => {
+      const g = $("guard");
+      g.classList.remove("shake"); void g.offsetWidth; g.classList.add("shake");  // 続けて来ても、もう一度揺らす
+      setTimeout(() => g.classList.remove("shake"), 1000);
+      say("guard", "外には出られません", { ms: 1500 });
+    }, 1200);
     note(`柵が止めました：workspace の外（${d.path}）は触れません`, "warn");
   },
   approval_request(d) {
-    setPart("guard", "alert", true);
+    $("stop").classList.add("blink");
     say("guard", "承認を待っています");
     S.guardLog.push(`承認の依頼：${d.kind === "run_command" ? d.detail.command : d.detail.path}`);
     approvalCard(d);
   },
   sub_start(d) {
-    setPart("sub", "active", true);
-    say("sub", "引き受けました", { think: true });
+    room.subWorking = true;
+    anim.push(null, () => { setPose($("sub"), "work"); say("sub", "引き受けました", { think: true }); });
     S.subLog.push(`任された仕事：${d.task}`);
     note(`同僚（サブエージェント）に任せました：${d.task}`);
   },
   sub_end(d) {
-    setPart("sub", "active", false);
-    say("sub", "報告しました", { ms: 2500 });
+    room.subWorking = false;
+    anim.push(null, () => { setPose($("sub"), "sleep"); say("sub", "報告しました", { ms: 1500 }); });
     S.subLog.push(`報告：${d.result}`);
     note(`同僚からの報告：${d.result.slice(0, 300)}`);
     if (S.selected === "sub") renderInspector();
   },
-  done() {},
+  done(d) {
+    if (d.agent === "main") anim.push(null, () => { setPose($("robot"), "done"); say("model", ""); }, 1500);
+  },
   limit(d) {
     if (d.agent === "main") note("ステップの上限に達したので止めました。続けるときは「続けて」と送ってください。", "warn");
   },
-  stopped(d) { if (d.agent === "main") note("停止しました。", "warn"); },
-  error(d) { addMsg(h("div", { class: "note err" }, d.message)); },
+  stopped(d) {
+    if (d.agent !== "main") return;
+    note("停止しました。", "warn");
+    room.thinking = false;
+    anim.clear();
+  },
+  error(d) {
+    addMsg(h("div", { class: "note err" }, d.message));
+    if (d.agent === "main") { room.thinking = false; anim.clear(); }
+  },
   idle() {
     const turn = lastTurn();
     if (turn > S.reportedTurn) {  // 指示が終わったら、使った量をチャットにまとめる
@@ -751,6 +827,9 @@ const HANDLERS = {
     setRunning(false);
     document.querySelectorAll(".approval button").forEach((b) => (b.disabled = true));
     updateGuard();
+    room.thinking = false;
+    room.subWorking = false;
+    if (!anim.busy()) rest();  // 「完了」の動きが残っていれば、見せ終わってから待機に戻る
   },
   reset() {
     S.context = null; S.subContext = null; S.lastPrompt = "";
@@ -779,8 +858,6 @@ async function send() {
   if (!text || S.running) return;
   S.lastPrompt = text;
   addMsg(h("div", { class: "msg user" }, text));
-  setPart("prompt", "active", true);
-  setTimeout(() => setPart("prompt", "active", false), 1200);
   say("prompt", text.length > 18 ? text.slice(0, 18) + "…" : text, { ms: 2500 });
   $("input").value = "";
   setRunning(true);
