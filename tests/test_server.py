@@ -81,3 +81,11 @@ def test_chat_needs_text(srv):
 def test_settings_toggle(srv):
     assert request(srv, "POST", "/settings", {"confirm_write": False}).status == 200
     assert srv.session.settings["confirm_write"] is False
+
+
+def test_model_switch(srv):
+    state = json.loads(request(srv, "GET", "/state").read())
+    assert "gemini-3.5-flash-lite" in state["models"]
+    assert request(srv, "POST", "/settings", {"model": "gemini-3.5-flash-lite"}).status == 200
+    assert srv.session.settings["model"] == "gemini-3.5-flash-lite"
+    assert request(srv, "POST", "/settings", {"model": "evil-model"}).status == 400

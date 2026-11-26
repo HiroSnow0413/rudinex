@@ -1,7 +1,9 @@
+from datetime import date
+
 import pytest
 from google.genai import types
 
-from rudinex.brain import PRICES, build_system_prompt, cost_usd, model_name, to_contents
+from rudinex.brain import PRICES, available_models, build_system_prompt, cost_usd, model_name, to_contents
 
 
 def test_to_contents_groups_tool_results_and_keeps_raw():
@@ -50,3 +52,20 @@ def test_system_prompt_without_agents_md(tmp_path):
 def test_model_name_default(monkeypatch):
     monkeypatch.delenv("RUDINEX_MODEL", raising=False)
     assert model_name() == "gemini-3.8-flash"
+
+
+def test_two_models_to_compare(monkeypatch):
+    monkeypatch.delenv("RUDINEX_MODEL", raising=False)
+    assert available_models() == ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+    assert PRICES["gemini-3.5-flash-lite"] == (0.30, 0.03, 2.50)
+
+
+def test_unknown_env_model_is_still_selectable(monkeypatch):
+    monkeypatch.setenv("RUDINEX_MODEL", "my-model")
+    assert available_models()[0] == "my-model"
+
+
+def test_price_rises_on_2027_01_01():
+    usage = {"input": 1_000_000, "cached": 0, "output": 0, "thoughts": 0}
+    assert cost_usd(usage, "gemini-3.8-flash", today=date(2026, 12, 31)) == pytest.approx(0.75)
+    assert cost_usd(usage, "gemini-3.8-flash", today=date(2027, 1, 1)) == pytest.approx(1.50)

@@ -29,7 +29,7 @@ from dotenv import load_dotenv
 
 from rudinex import __version__
 from rudinex.agent import run_agent
-from rudinex.brain import model_name
+from rudinex.brain import available_models, model_name
 from rudinex.safety import Approvals, SandboxError, resolve_in_workspace
 
 WEB = Path(__file__).parent / "web"
@@ -43,7 +43,7 @@ class Session:
         self.workspace = workspace
         self.history: list[dict] = []
         self.totals = {"input": 0, "cached": 0, "output": 0, "thoughts": 0, "cost_usd": 0.0, "cost_known": True}
-        self.settings = {"confirm_write": True}
+        self.settings = {"confirm_write": True, "model": model_name()}
         self.stop = threading.Event()
         self.running = False
         self.last_context: dict | None = None
@@ -120,7 +120,7 @@ class Session:
             "running": self.running,
             "pending_approvals": self.approvals.pending(),
             "context": self.last_context,
-            "model": model_name(),
+            "models": available_models(),
             "version": __version__,
         }
 
@@ -244,6 +244,10 @@ class Handler(BaseHTTPRequestHandler):
             session.emit("reset", {"agent": "main"})
             return self._json({"ok": True})
         if path == "/settings":
+            if "model" in body:
+                if body["model"] not in available_models():  # 決めたモデル以外は受け付けない
+                    return self._send(HTTPStatus.BAD_REQUEST, "そのモデルは選べません".encode())
+                session.settings["model"] = body["model"]
             if "confirm_write" in body:
                 session.settings["confirm_write"] = bool(body["confirm_write"])
             return self._json({"ok": True, "settings": session.settings})

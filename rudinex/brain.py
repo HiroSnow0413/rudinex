@@ -12,6 +12,7 @@ Gemini に関係するコードは、このファイルだけにまとめてい�
 
 import os
 import platform
+from datetime import date
 from pathlib import Path
 
 from google import genai
@@ -19,10 +20,19 @@ from google.genai import errors, types
 
 from rudinex.tools import load_skills
 
+# 画面で選べるモデル。性能と料金の違う2つを並べて、トークン数と値段を比べられるようにしています。
+MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+
 # 料金表：100 万トークンあたりのドル（入力, キャッシュされた入力, 出力）。思考トークンは出力の単価で計算します。
-# None は「公式の単価を確かめられていない」という意味で、画面には「料金未設定」と出ます。
+# Vertex AI の公式料金ページ（global エンドポイント、200K トークン以下）で 2026-11-26 に確かめた値です。
+# 表にないモデルは、画面に「料金未設定」と出ます。
 PRICES: dict[str, tuple[float, float, float] | None] = {
-    "gemini-3.8-flash": None,
+    "gemini-3.8-flash": (0.75, 0.075, 3.75),  # 2026-12-31 までの導入価格
+    "gemini-3.5-flash-lite": (0.30, 0.03, 2.50),
+}
+# 公式ページに書かれている値上げ：この日から、この単価になる
+PRICE_CHANGES: dict[str, tuple[date, tuple[float, float, float]]] = {
+    "gemini-3.8-flash": (date(2027, 1, 1), (1.50, 0.15, 7.50)),
 }
 USD_TO_JPY = 150.0  # 為替（1 ドル何円か）。授業の前に更新してください。
 
@@ -32,7 +42,14 @@ class BrainError(Exception):
 
 
 def model_name() -> str:
-    return os.getenv("RUDINEX_MODEL") or "gemini-3.8-flash"
+    """既定のモデル（.env の RUDINEX_MODEL。なければ gemini-3.8-flash）。"""
+    return os.getenv("RUDINEX_MODEL") or MODELS[0]
+
+
+def available_models() -> list[str]:
+    """画面で選べるモデル。.env で表にないモデルを指定したときは、それも先頭に入れる。"""
+    default = model_name()
+    return MODELS if default in MODELS else [default, *MODELS]
 
 
 # ── システムプロンプト（AI への台本） ─────────────────────
@@ -134,7 +151,7 @@ def _explain(e: Exception) -> str:
     return f"AI の呼び出しに失敗しました: {type(e).__name__}: {e}"
 
 
-def call_model(system: list[dict], history: list[dict], tools: list[dict]) -> dict:
+def call_model(system: list[dict], history: list[dict], tools: list[dict], model: str | None = None) -> dict:
     """AI に台本（system）と履歴を送り、返事を受け取る。
 
     返り値：{"text": 返事の文章, "tool_calls": 使いたい道具, "raw": Gemini の返事そのもの, "usage": トークン数}
@@ -154,7 +171,7 @@ def call_model(system: list[dict], history: list[dict], tools: list[dict]) -> di
         automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
     )
     try:
-        response = _get_client().models.generate_content(model=model_name(), contents=to_contents(history), config=config)
+        response = _get_client().models.generate_content(model=model or model_name(), contents=to_contents(history), config=config)
     except Exception as e:
         raise BrainError(_explain(e)) from e
 
@@ -177,9 +194,12 @@ def call_model(system: list[dict], history: list[dict], tools: list[dict]) -> di
     return {"text": text, "tool_calls": tool_calls, "raw": raw, "usage": usage}
 
 
-def cost_usd(usage: dict, model: str) -> float | None:
+def cost_usd(usage: dict, model: str, today: date | None = None) -> float | None:
     """トークン数から概算の料金（ドル）を出す。単価が分からないモデルは None。"""
     price = PRICES.get(model)
+    change = PRICE_CHANGES.get(model)
+    if change and (today or date.today()) >= change[0]:
+        price = change[1]
     if price is None:
         return None
     per_input, per_cached, per_output = price

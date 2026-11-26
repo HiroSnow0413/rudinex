@@ -92,16 +92,17 @@ def run_agent(
             return ""
         say("step", step=step, max_steps=max_steps)
 
-        # ① 頭脳に問い合わせる
-        say("thinking")
+        # ① 頭脳に問い合わせる（モデルは画面で選んだもの。途中で切り替えたら次のステップから変わる）
+        model = settings.get("model") or brain.model_name()
+        say("thinking", model=model)
         try:
-            reply = call(system, history, tools)
+            reply = call(system, history, tools, model)
         except brain.BrainError as e:
             say("error", message=str(e))
             return ""
         usage = reply["usage"]
-        cost = brain.cost_usd(usage, brain.model_name())
-        say("usage", step=step, **usage, cost_usd=cost, cost_jpy=None if cost is None else cost * brain.USD_TO_JPY)
+        cost = brain.cost_usd(usage, model)
+        say("usage", step=step, model=model, **usage, cost_usd=cost, cost_jpy=None if cost is None else cost * brain.USD_TO_JPY)
         say("context", **context_breakdown(system, tools, history, usage["input"]))
         history.append({"role": "assistant", "text": reply["text"], "tool_calls": reply["tool_calls"], "raw": reply["raw"]})
         if reply["text"]:

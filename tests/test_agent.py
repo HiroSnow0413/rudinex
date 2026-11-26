@@ -31,7 +31,7 @@ def deps(tmp_path, events=None):
 def test_tool_then_answer(tmp_path):
     replies = iter([reply(tool_calls=[{"name": "list_files", "args": {}}]), reply(text="できました")])
     h = []
-    out = run_agent("やって", h, **deps(tmp_path), call=lambda s, hist, t: next(replies))
+    out = run_agent("やって", h, **deps(tmp_path), call=lambda s, hist, t, m: next(replies))
     assert out == "できました"
     assert [x["role"] for x in h] == ["user", "assistant", "tool", "assistant"]
 
@@ -39,7 +39,7 @@ def test_tool_then_answer(tmp_path):
 def test_events_for_ui(tmp_path):
     events = []
     replies = iter([reply(tool_calls=[{"name": "list_files", "args": {}}]), reply(text="できました")])
-    run_agent("やって", [], **deps(tmp_path, events), call=lambda s, hist, t: next(replies))
+    run_agent("やって", [], **deps(tmp_path, events), call=lambda s, hist, t, m: next(replies))
     names = [e[0] for e in events]
     for expected in ["step", "thinking", "usage", "context", "tool_start", "tool_end", "done"]:
         assert expected in names
@@ -49,7 +49,7 @@ def test_events_for_ui(tmp_path):
 
 def test_step_limit(tmp_path):
     events = []
-    always_tool = lambda s, h, t: reply(tool_calls=[{"name": "list_files", "args": {}}])  # noqa: E731
+    always_tool = lambda s, h, t, m: reply(tool_calls=[{"name": "list_files", "args": {}}])  # noqa: E731
     run_agent("x", [], **deps(tmp_path, events), call=always_tool, max_steps=3)
     assert [e for e in events if e[0] == "step"][-1][1]["step"] == 3
     assert events[-1][0] == "limit"
@@ -76,7 +76,7 @@ def test_brain_error_is_reported(tmp_path):
 def test_delegate_runs_child_with_fresh_history(tmp_path):
     seen = []
 
-    def call(s, hist, tools):
+    def call(s, hist, tools, model):
         seen.append((len(hist), [t["name"] for t in tools]))
         if len(seen) == 1:
             return reply(tool_calls=[{"name": "delegate", "args": {"task": "調べて"}}])
@@ -90,3 +90,14 @@ def test_delegate_runs_child_with_fresh_history(tmp_path):
     assert seen[1][0] == 1 and "delegate" not in seen[1][1]  # 子は空の履歴に task だけ。孫は作れない
     assert h[2]["role"] == "tool" and h[2]["name"] == "delegate" and h[2]["result"] == "子の報告"
     assert ("sub_start", {"agent": "sub", "task": "調べて"}) in events
+
+
+def test_model_from_settings_is_used_and_reported(tmp_path):
+    events = []
+    d = deps(tmp_path, events)
+    d["settings"]["model"] = "gemini-3.5-flash-lite"
+    used = []
+    run_agent("x", [], **d, call=lambda s, h, t, m: used.append(m) or reply(text="ok"))
+    assert used == ["gemini-3.5-flash-lite"]
+    usage = next(e[1] for e in events if e[0] == "usage")
+    assert usage["model"] == "gemini-3.5-flash-lite" and usage["cost_usd"] is not None
