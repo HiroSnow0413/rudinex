@@ -1,9 +1,10 @@
 from datetime import date
 
 import pytest
-from google.genai import types
+from google.auth.exceptions import RefreshError
+from google.genai import errors, types
 
-from rudinex.brain import PRICES, available_models, build_system_prompt, cost_usd, model_name, to_contents
+from rudinex.brain import PRICES, _explain, available_models, build_system_prompt, cost_usd, model_name, to_contents
 
 
 def test_to_contents_groups_tool_results_and_keeps_raw():
@@ -69,3 +70,22 @@ def test_price_rises_on_2027_01_01():
     usage = {"input": 1_000_000, "cached": 0, "output": 0, "thoughts": 0}
     assert cost_usd(usage, "gemini-3.8-flash", today=date(2026, 12, 31)) == pytest.approx(0.75)
     assert cost_usd(usage, "gemini-3.8-flash", today=date(2027, 1, 1)) == pytest.approx(1.50)
+
+
+def test_explain_missing_api_key():
+    msg = _explain(ValueError("No API key was provided. Please pass a valid API key."))
+    assert ".env" in msg and "GEMINI_API_KEY" in msg
+
+
+def test_explain_invalid_api_key():
+    e = errors.ClientError(400, {"error": {"code": 400, "message": "API key not valid. Please pass a valid API key.", "status": "INVALID_ARGUMENT"}})
+    assert "API キー" in _explain(e)
+
+
+def test_explain_expired_login():
+    assert "gcloud auth application-default login" in _explain(RefreshError("Reauthentication is needed"))
+
+
+def test_os_hint_for_windows(tmp_path, monkeypatch):
+    monkeypatch.setattr("platform.system", lambda: "Windows")
+    assert "cmd.exe" in build_system_prompt(tmp_path)[0]["text"]

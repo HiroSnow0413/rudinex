@@ -33,6 +33,10 @@ from rudinex.brain import available_models, model_name
 from rudinex.safety import Approvals, SandboxError, resolve_in_workspace
 
 WEB = Path(__file__).parent / "web"
+FORBIDDEN_TEXT = (
+    "合言葉（トークン）が違います。Rudinex を起動し直した場合は、"
+    "ターミナルに出た新しい URL（?token= で終わるもの）から開き直してください。"
+).encode()
 CONTENT_TYPES = {".png": "image/png", ".gif": "image/gif", ".svg": "image/svg+xml", ".webp": "image/webp"}
 
 
@@ -172,11 +176,11 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/events":
             # EventSource は独自ヘッダーを付けられないので、SSE だけはトークンをクエリで受け取る
             if not self._token_ok(parse_qs(url.query).get("token", [None])[0]):
-                return self._send(HTTPStatus.FORBIDDEN)
+                return self._send(HTTPStatus.FORBIDDEN, FORBIDDEN_TEXT)
             return self._events()
         if url.path == "/state":
             if not self._token_ok(self.headers.get("X-Rudinex-Token")):
-                return self._send(HTTPStatus.FORBIDDEN)
+                return self._send(HTTPStatus.FORBIDDEN, FORBIDDEN_TEXT)
             return self._json(session.state())
         self._send(HTTPStatus.NOT_FOUND)
 
@@ -214,8 +218,10 @@ class Handler(BaseHTTPRequestHandler):
     # ── POST ──
 
     def do_POST(self) -> None:
-        if not self._host_ok() or not self._token_ok(self.headers.get("X-Rudinex-Token")):
-            return self._send(HTTPStatus.FORBIDDEN)
+        if not self._host_ok():
+            return self._send(HTTPStatus.FORBIDDEN, "Host が正しくありません".encode())
+        if not self._token_ok(self.headers.get("X-Rudinex-Token")):
+            return self._send(HTTPStatus.FORBIDDEN, FORBIDDEN_TEXT)
         body = self._body()
         if body is None:
             return self._send(HTTPStatus.BAD_REQUEST, "JSON が読めません".encode())

@@ -89,3 +89,8 @@ def test_model_switch(srv):
     assert request(srv, "POST", "/settings", {"model": "gemini-3.5-flash-lite"}).status == 200
     assert srv.session.settings["model"] == "gemini-3.5-flash-lite"
     assert request(srv, "POST", "/settings", {"model": "evil-model"}).status == 400
+
+
+def test_forbidden_explains_how_to_open(srv):
+    body = request(srv, "POST", "/chat", {"text": "x"}, token="wrong").read().decode()
+    assert "URL" in body  # 再起動後の古いタブでも、何をすればよいかが分かる

@@ -108,12 +108,18 @@ def run_agent(
         if reply["text"]:
             say("assistant_text", text=reply["text"])
 
-        # ② 道具を使わない返事なら、それが最終回答
+        # ② 文章も道具の呼び出しもない返事（安全のために止められた、など）は、理由を画面に出して終わる
+        if not reply["text"] and not reply["tool_calls"]:
+            reason = reply.get("finish_reason") or "不明"
+            say("error", message=f"AI から空の返事が届きました（理由: {reason}）。言い方を変えて、もう一度送ってください。")
+            return ""
+
+        # ③ 道具を使わない返事なら、それが最終回答
         if not reply["tool_calls"]:
             say("done", text=reply["text"])
             return reply["text"]
 
-        # ③ 手足（道具）を動かし、結果を履歴に足す
+        # ④ 手足（道具）を動かし、結果を履歴に足す
         for c in reply["tool_calls"]:
             say("tool_start", name=c["name"], args=c["args"])
             if stop.is_set():

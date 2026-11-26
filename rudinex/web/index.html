@@ -233,7 +233,7 @@
     </label>
     <div class="meter win" title="この起動からの合計。料金は有料枠の単価で計算した概算です">
       <span>合計</span><b id="tot-tokens">0</b><span>トークン</span>
-      <b id="tot-yen">¥0</b><span id="tot-usd">($0)</span>
+      <span>概算</span><b id="tot-yen">¥0</b><span id="tot-usd">($0)</span>
     </div>
     <div class="spacer"></div>
     <label class="switch" title="オフにすると、AI はファイルを確認なしで書き込みます（コマンドの実行は、いつも確認します）">
@@ -461,7 +461,7 @@ function renderInspector() {
     el.append(h("p", {}, "今のモデル：", h("b", {}, $("model").value || "")));
     if (!S.usage.length) el.append(h("p", { class: "hint" }, "ステップごとのトークン数と料金が、ここに並びます。"));
     else {
-      const t = h("table", {}, h("tr", {}, ...["", "モデル", "入力", "うちキャッシュ", "出力", "思考", "料金"].map((x) => h("th", {}, x))));
+      const t = h("table", {}, h("tr", {}, ...["", "モデル", "入力", "うちキャッシュ", "出力", "思考", "料金（概算）"].map((x) => h("th", {}, x))));
       for (const u of S.usage) {
         t.append(h("tr", {}, h("td", {}, whoTag(u.agent), `Step ${u.step}`), h("td", {}, u.model), h("td", {}, fmt(u.input)),
           h("td", {}, fmt(u.cached)), h("td", {}, fmt(u.output)), h("td", {}, fmt(u.thoughts)), h("td", {}, yen(u.cost_jpy))));
@@ -547,9 +547,16 @@ function approvalCard(req) {
 // ─────────────────────────────────────────────
 // サーバーとのやりとり
 // ─────────────────────────────────────────────
+// 合言葉が古い（Rudinex を起動し直した）ときなどに、画面の上に案内を出す
+function showBanner(text) {
+  document.querySelector(".banner")?.remove();
+  document.querySelector(".app").prepend(h("div", { class: "banner win" }, text));
+  $("send").disabled = true;
+}
 async function api(path, body) {
   const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Rudinex-Token": token }, body: JSON.stringify(body || {}) });
-  if (!res.ok) note(await res.text(), "warn");
+  if (res.status === 403) showBanner(await res.text());
+  else if (!res.ok) note(await res.text(), "warn");
   return res;
 }
 function setRunning(on) {
@@ -683,6 +690,10 @@ const HANDLERS = {
 function connect() {
   const es = new EventSource(`/events?token=${encodeURIComponent(token)}`);
   es.onopen = () => loadState().catch(() => {});  // つながり直したら、今の状態を描き直す
+  es.onerror = () => {
+    // サーバーが合言葉を受け付けないと、EventSource はつなぎ直しをやめて CLOSED になる
+    if (es.readyState === EventSource.CLOSED) showBanner("Rudinex とつながりません。ターミナルで Rudinex が動いているか確かめ、ターミナルに出た URL から開き直してください。");
+  };
   es.onmessage = (e) => {
     const { event, data } = JSON.parse(e.data);
     HANDLERS[event]?.(data);
@@ -716,8 +727,7 @@ $("model").addEventListener("change", (e) => { api("/settings", { model: e.targe
 $("confirm-write").addEventListener("change", (e) => api("/settings", { confirm_write: e.target.checked }));
 
 if (!token) {
-  document.querySelector(".app").prepend(h("div", { class: "banner win" }, "この画面は、ターミナルに表示された URL（?token= で終わるもの）から開いてください。"));
-  $("send").disabled = true;
+  showBanner("この画面は、ターミナルに表示された URL（?token= で終わるもの）から開いてください。");
 } else {
   emptyHint();
   select("context");

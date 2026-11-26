@@ -8,6 +8,7 @@ Function Calling の仕組み：
 delegate（サブエージェント）だけは、ループそのものを使うので agent.py が処理します。
 """
 
+import locale
 import os
 import signal
 import subprocess
@@ -137,6 +138,18 @@ def write_file(env: ToolEnv, path: str, content: str) -> str:
     return f"{path} に書き込みました（{len(content)} 文字）。"
 
 
+def _decode(data: bytes, fallback: str | None = None) -> str:
+    """コマンドの出力を文字に直す。まず UTF-8 で読み、読めなければ OS の文字コードで読み直す。
+
+    日本語版 Windows の cmd.exe は、エラーメッセージなどを cp932（Shift_JIS の仲間）で出力するため。
+    """
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        encoding = fallback or ("oem" if os.name == "nt" else locale.getpreferredencoding(False))
+        return data.decode(encoding, errors="replace")
+
+
 def _kill_tree(proc: subprocess.Popen) -> None:
     """コマンドと、そこから起動されたプロセスをまとめて止める。"""
     if os.name == "nt":
@@ -158,9 +171,7 @@ def run_command(env: ToolEnv, command: str) -> str:
         stdin=subprocess.DEVNULL,  # 入力待ちで止まらないように、入力は渡さない
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
-        errors="replace",  # Windows の cp932 の出力でも落ちないように
+        env={**os.environ, "PYTHONUTF8": "1"},  # 中で動く Python には UTF-8 で出力させる
         **group,
     ) as proc:
         try:
@@ -172,7 +183,7 @@ def run_command(env: ToolEnv, command: str) -> str:
                 f"エラー: {COMMAND_TIMEOUT} 秒たっても終わらないので止めました。"
                 "サーバーのように動き続けるプログラムは、人に実行を任せてください。"
             )
-    return f"終了コード: {proc.returncode}\n--- 出力 ---\n{out}\n--- エラー出力 ---\n{err}"
+    return f"終了コード: {proc.returncode}\n--- 出力 ---\n{_decode(out)}\n--- エラー出力 ---\n{_decode(err)}"
 
 
 def use_skill(env: ToolEnv, name: str) -> str:

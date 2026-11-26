@@ -92,3 +92,14 @@ def test_timeout_kills_child_processes(tmp_path, monkeypatch):
     start = time.time()
     out = run_tool("run_command", {"command": "sleep 5; echo done"}, env(tmp_path))
     assert "止めました" in out and time.time() - start < 4  # 孫の sleep が出力をつかんだまま固まらない
+
+
+def test_decode_falls_back_for_cp932_output():
+    # 日本語版 Windows の cmd.exe は cp932 で出力する。UTF-8 で読めなければ OS の文字コードで読み直す
+    assert tools._decode("こんにちは".encode("cp932"), fallback="cp932") == "こんにちは"
+    assert tools._decode("日本語".encode("utf-8"), fallback="cp932") == "日本語"
+
+
+def test_child_python_writes_utf8(tmp_path):
+    out = run_tool("run_command", {"command": f'"{sys.executable}" -c "import sys; print(sys.flags.utf8_mode)"'}, env(tmp_path))
+    assert "--- 出力 ---\n1" in out

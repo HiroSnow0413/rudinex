@@ -24,7 +24,9 @@ from rudinex.tools import load_skills
 MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
 
 # 料金表：100 万トークンあたりのドル（入力, キャッシュされた入力, 出力）。思考トークンは出力の単価で計算します。
-# Vertex AI の公式料金ページ（global エンドポイント、200K トークン以下）で 2026-11-26 に確かめた値です。
+# 2026-11-26 に、Gemini（Antigravity CLI）に Vertex AI の公式料金ページ（global エンドポイント、200K トークン以下）を
+# 読ませて得た値です。人の目ではまだ確かめていません。授業の前に、公式ページで確かめてください。
+#   https://cloud.google.com/vertex-ai/generative-ai/pricing
 # 表にないモデルは、画面に「料金未設定」と出ます。
 PRICES: dict[str, tuple[float, float, float] | None] = {
     "gemini-3.8-flash": (0.75, 0.075, 3.75),  # 2026-12-31 までの導入価格
@@ -57,7 +59,7 @@ def available_models() -> list[str]:
 BASE_RULES = """あなたは Rudinex（ルディネックス）です。プログラミングを学ぶ人と一緒にアプリを作る AI エージェントです。
 - 日本語で、短く分かりやすく答えてください。
 - ファイルを触れるのは workspace の中だけです。パスは workspace からの相対パスで書いてください。
-- この PC の OS は {os} です。コマンドはこの OS で動く書き方にしてください。
+- この PC の OS は {os} です。コマンドはこの書き方に合わせてください。
 - 作り始める前に、list_files や read_file で、すでにあるファイルを確かめてください。
 - Web アプリは HTML・CSS・JavaScript で作り、ブラウザでファイルを開けば動くようにしてください。
 - Python のアプリは入力を待たないものにしてください。入力が必要なものは、作ったあと「ターミナルで python ファイル名 と打ってください」と案内し、実行は人に任せてください。
@@ -66,9 +68,16 @@ BASE_RULES = """あなたは Rudinex（ルディネックス）です。プロ�
 - 終わったら、何を作ったか、どうやって確かめればよいかを伝えてください。"""
 
 
+OS_NAMES = {
+    "Windows": "Windows（コマンドは cmd.exe で実行されます）",
+    "Darwin": "macOS（コマンドは sh で実行されます）",
+    "Linux": "Linux（コマンドは sh で実行されます）",
+}
+
+
 def build_system_prompt(workspace: Path) -> list[dict]:
     """システムプロンプトを部分ごとに組み立てる（画面で内訳を見せるため、分けたまま返す）。"""
-    sections = [{"kind": "rules", "label": "基本ルール", "text": BASE_RULES.format(os=platform.system())}]
+    sections = [{"kind": "rules", "label": "基本ルール", "text": BASE_RULES.format(os=OS_NAMES.get(platform.system(), platform.system()))}]
     agents_md = workspace / "AGENTS.md"
     if agents_md.is_file():
         sections.append({"kind": "agents_md", "label": "AGENTS.md", "text": agents_md.read_text(encoding="utf-8")})
@@ -132,8 +141,16 @@ def _explain(e: Exception) -> str:
         "Vertex AI 方式なら、ターミナルで「gcloud auth application-default login」を実行してください。"
         "API キー方式なら、.env の GEMINI_API_KEY を確かめてください。"
     )
+    env_help = (
+        ".env の設定が足りません。.env.example をコピーして .env を作り、"
+        "方式A なら GOOGLE_CLOUD_PROJECT、方式B なら GEMINI_API_KEY を書いてから、Rudinex を起動し直してください。"
+    )
     if type(e).__name__ == "DefaultCredentialsError":
         return "Google Cloud にログインしていません。" + login
+    if type(e).__name__ == "RefreshError":
+        return "Google Cloud のログインの期限が切れています。" + login
+    if isinstance(e, errors.ClientError) and e.code == 400 and "api key" in (e.message or "").lower():
+        return "API キーが正しくありません（400）。.env の GEMINI_API_KEY を確かめてください。"
     if isinstance(e, errors.ClientError):
         if e.code in (401, 403):
             return f"AI を使う権限がありません（{e.code}）。" + login + "プロジェクトで Vertex AI の API が有効かも確かめてください。"
@@ -146,8 +163,8 @@ def _explain(e: Exception) -> str:
             return "AI の利用の上限に達しました（429）。少し待ってから、もう一度試してください。"
     if isinstance(e, errors.ServerError):
         return f"AI のサーバー側で一時的な問題が起きています（{e.code}）。少し待ってから、もう一度試してください。"
-    if isinstance(e, ValueError) and "project" in str(e).lower():
-        return ".env の設定が足りません。.env.example をまねて、GOOGLE_CLOUD_PROJECT などを書いてください。"
+    if isinstance(e, ValueError) and ("project" in str(e).lower() or "api key" in str(e).lower()):
+        return env_help
     return f"AI の呼び出しに失敗しました: {type(e).__name__}: {e}"
 
 
@@ -191,7 +208,9 @@ def call_model(system: list[dict], history: list[dict], tools: list[dict], model
         "output": (u.candidates_token_count or 0) if u else 0,
         "thoughts": (u.thoughts_token_count or 0) if u else 0,
     }
-    return {"text": text, "tool_calls": tool_calls, "raw": raw, "usage": usage}
+    reason = getattr(candidate, "finish_reason", None) if candidate else None
+    finish_reason = getattr(reason, "value", reason) or ("BLOCKED" if candidate is None else None)
+    return {"text": text, "tool_calls": tool_calls, "raw": raw, "usage": usage, "finish_reason": finish_reason}
 
 
 def cost_usd(usage: dict, model: str, today: date | None = None) -> float | None:

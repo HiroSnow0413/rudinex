@@ -101,3 +101,10 @@ def test_model_from_settings_is_used_and_reported(tmp_path):
     assert used == ["gemini-3.5-flash-lite"]
     usage = next(e[1] for e in events if e[0] == "usage")
     assert usage["model"] == "gemini-3.5-flash-lite" and usage["cost_usd"] is not None
+
+
+def test_empty_reply_is_reported(tmp_path):
+    events = []
+    empty = {**reply(text=""), "finish_reason": "SAFETY"}
+    run_agent("x", [], **deps(tmp_path, events), call=lambda s, h, t, m: empty)
+    assert events[-1][0] == "error" and "SAFETY" in events[-1][1]["message"]
