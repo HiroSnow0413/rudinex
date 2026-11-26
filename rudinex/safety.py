@@ -54,8 +54,9 @@ class Approvals:
     人がボタンを押して answer() が呼ばれるまで止まって待ちます。
     """
 
-    def __init__(self, emit: Callable[[str, dict], None]):
+    def __init__(self, emit: Callable[[str, dict], None], stop: threading.Event | None = None):
         self._emit = emit
+        self._stop = stop  # 停止ボタンの合図。押されたあとの承認は、待たずに「拒否」にする
         self._lock = threading.Lock()
         self._waiting: dict[str, dict] = {}  # id → {"event", "ok", "request"}
 
@@ -64,6 +65,11 @@ class Approvals:
         slot = {"event": threading.Event(), "ok": False, "request": request}
         with self._lock:
             self._waiting[request["id"]] = slot
+        # 登録してから停止を確かめる。停止と同時でも、cancel_all() かここのどちらかで必ず解ける
+        if self._stop is not None and self._stop.is_set():
+            with self._lock:
+                self._waiting.pop(request["id"], None)
+            return False
         self._emit("approval_request", request)
         slot["event"].wait()  # ここで人の答えを待つ
         with self._lock:

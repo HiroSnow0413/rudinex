@@ -1,7 +1,8 @@
+"""安全装置のテスト。pytest でも、素の python（python tests/test_safety.py）でも動きます。"""
+
 import threading
 import time
-
-import pytest
+from contextlib import contextmanager
 
 from rudinex.safety import Approvals, SandboxError, make_diff, resolve_in_workspace
 
@@ -15,19 +16,29 @@ def wait_until(cond, timeout=2.0):
     raise AssertionError("条件が満たされないまま時間切れ")
 
 
+@contextmanager
+def raises(error):
+    """pytest.raises の代わり（pytest がなくても動くように）。"""
+    try:
+        yield
+    except error:
+        return
+    raise AssertionError(f"{error.__name__} が起きませんでした")
+
+
 def test_inside_ok(tmp_path):
     assert resolve_in_workspace(tmp_path, "a/b.txt") == (tmp_path / "a/b.txt").resolve()
 
 
-@pytest.mark.parametrize("bad", ["../x", "/etc/passwd", "a/../../x"])
-def test_outside_rejected(tmp_path, bad):
-    with pytest.raises(SandboxError):
-        resolve_in_workspace(tmp_path, bad)
+def test_outside_rejected(tmp_path):
+    for bad in ["../x", "/etc/passwd", "a/../../x"]:
+        with raises(SandboxError):
+            resolve_in_workspace(tmp_path, bad)
 
 
 def test_symlink_escape_rejected(tmp_path):
     (tmp_path / "link").symlink_to(tmp_path.parent)
-    with pytest.raises(SandboxError):
+    with raises(SandboxError):
         resolve_in_workspace(tmp_path, "link/x")
 
 
@@ -54,3 +65,29 @@ def test_approvals_answer_and_cancel():
     ap.cancel_all()
     t.join(2)
     assert events[-1] is False and ap.pending() == []
+
+
+def test_ask_after_stop_does_not_wait():
+    # 停止のすぐ後に始まった承認は、待たずに「拒否」で返す
+    events = []
+    stop = threading.Event()
+    stop.set()
+    ap = Approvals(lambda name, data: events.append(data), stop)
+    result = []
+    t = threading.Thread(target=lambda: result.append(ap.ask("main", "run_command", {"command": "ls"})), daemon=True)
+    t.start()
+    t.join(2)
+    assert result == [False] and events == [] and ap.pending() == []
+
+
+if __name__ == "__main__":  # 素の python で実行したとき：test_ で始まる関数を順に動かす
+    import inspect
+    import tempfile
+    from pathlib import Path
+
+    for name, test in list(globals().items()):
+        if name.startswith("test_"):
+            with tempfile.TemporaryDirectory() as tmp:
+                test(*([Path(tmp)] if "tmp_path" in inspect.signature(test).parameters else []))
+            print("OK", name)
+    print("すべて通りました")

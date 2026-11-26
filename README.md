@@ -151,7 +151,7 @@ uv run rudinex                   # pip の場合は rudinex
 | 窓口 | `rudinex/server.py` | ブラウザとのやりとり（標準ライブラリの `http.server`） |
 | 画面 | `rudinex/web/index.html` | 部屋の動きと、チャット |
 
-テストは `uv run pytest` で実行できます。
+テストは `uv run pytest` で実行できます。安全装置のテストだけは、pytest を使わずに `uv run python tests/test_safety.py` でも動きます。
 
 ## 改造してみよう
 

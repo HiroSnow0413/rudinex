@@ -81,7 +81,7 @@ def build_system_prompt(workspace: Path) -> list[dict]:
     sections = [{"kind": "rules", "label": "基本ルール", "text": BASE_RULES.format(os=OS_NAMES.get(platform.system(), platform.system()))}]
     agents_md = workspace / "AGENTS.md"
     if agents_md.is_file():
-        sections.append({"kind": "agents_md", "label": "AGENTS.md", "text": agents_md.read_text(encoding="utf-8")})
+        sections.append({"kind": "agents_md", "label": "AGENTS.md", "text": agents_md.read_text(encoding="utf-8-sig")})
     skills = load_skills(workspace)
     if skills:
         lines = [f"- {name}: {skill['description']}" for name, skill in skills.items()]

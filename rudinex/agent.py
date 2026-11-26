@@ -82,7 +82,7 @@ def run_agent(
 
     # サブエージェントには delegate を渡さない（子がさらに子を作れないように）
     tools = DECLARATIONS if agent == "main" else [d for d in DECLARATIONS if d["name"] != "delegate"]
-    env = ToolEnv(workspace, ask=lambda kind, detail: approvals.ask(agent, kind, detail), settings=settings, emit=emit, agent=agent)
+    env = ToolEnv(workspace, ask=lambda kind, detail: approvals.ask(agent, kind, detail), settings=settings, emit=emit, agent=agent, stop=stop)
     system = brain.build_system_prompt(workspace)
     history.append({"role": "user", "text": instruction})
 
@@ -121,10 +121,11 @@ def run_agent(
 
         # ④ 手足（道具）を動かし、結果を履歴に足す
         for c in reply["tool_calls"]:
+            if stop.is_set():  # 停止が押されたら、残りの道具は動かさない（結果だけは AI に返す決まり）
+                history.append({"role": "tool", "name": c["name"], "result": "停止ボタンが押されたので、実行しませんでした。", "id": c.get("id")})
+                continue
             say("tool_start", name=c["name"], args=c["args"])
-            if stop.is_set():
-                result = "停止ボタンが押されたので、実行しませんでした。"
-            elif c["name"] == "delegate" and agent == "main":
+            if c["name"] == "delegate" and agent == "main":
                 result = _delegate(str(c["args"].get("task", "")), emit=emit, approvals=approvals, settings=settings, stop=stop, workspace=workspace, call=call)
             else:
                 result = run_tool(c["name"], c["args"], env)
@@ -132,11 +133,15 @@ def run_agent(
             history.append({"role": "tool", "name": c["name"], "result": result, "id": c.get("id")})
 
     say("limit")
-    return ""
+    # 上限で止まっても、最後に書いた文章は返す（サブエージェントの報告が途中まででも親に届くように）
+    last = next((h["text"] for h in reversed(history) if h["role"] == "assistant" and h["text"]), "")
+    return f"{last}\n（ステップの上限に達したので、ここまでの報告です）" if last else ""
 
 
 def _delegate(task: str, *, emit, approvals, settings, stop, workspace, call) -> str:
     """サブエージェント：まっさらな履歴で同じループを回し、最後の報告だけを親に返す。"""
+    if not task.strip():
+        return "エラー: delegate には task（任せる仕事の内容）が必要です。"
     emit("sub_start", {"agent": "sub", "task": task})
     result = run_agent(
         task, [], emit=emit, approvals=approvals, settings=settings, stop=stop, workspace=workspace,

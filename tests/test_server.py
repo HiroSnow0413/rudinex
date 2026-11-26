@@ -5,6 +5,7 @@ import time
 
 import pytest
 
+from rudinex import server
 from rudinex.server import make_server
 
 TOKEN = "t0ken"
@@ -66,7 +67,8 @@ def test_events_stream_delivers(srv):
         time.sleep(0.01)
     srv.session.emit("hello", {"agent": "main", "x": 1})
     line = resp.fp.readline().decode()
-    assert line.startswith("data: ") and json.loads(line[6:]) == {"event": "hello", "data": {"agent": "main", "x": 1}}
+    msg = json.loads(line[6:])
+    assert line.startswith("data: ") and msg["event"] == "hello" and msg["data"] == {"agent": "main", "x": 1}
 
 
 def test_chat_while_running_is_conflict(srv):
@@ -94,3 +96,36 @@ def test_model_switch(srv):
 def test_forbidden_explains_how_to_open(srv):
     body = request(srv, "POST", "/chat", {"text": "x"}, token="wrong").read().decode()
     assert "URL" in body  # 再起動後の古いタブでも、何をすればよいかが分かる
+
+
+def wait_for(cond, timeout=2.0):
+    end = time.time() + timeout
+    while not cond() and time.time() < end:
+        time.sleep(0.01)
+    assert cond()
+
+
+def test_non_ascii_token_is_rejected(srv):
+    assert request(srv, "GET", "/events?token=%E3%81%82", token=None).status == 403
+    assert request(srv, "GET", "/state", token="é").status == 403
+
+
+def test_events_carry_seq_and_state_knows_it(srv):
+    # 再読み込みのとき、/state より前の知らせと後の知らせを見分けるための通し番号
+    resp = request(srv, "GET", f"/events?token={TOKEN}", token=None)
+    wait_for(lambda: srv.session.subscribers)
+    srv.session.emit("hello", {"agent": "main"})
+    msg = json.loads(resp.fp.readline().decode()[6:])
+    state = json.loads(request(srv, "GET", "/state").read())
+    assert msg["seq"] >= 1 and state["seq"] == msg["seq"]
+
+
+def test_usage_log_survives_reload(srv, monkeypatch):
+    monkeypatch.setattr(server, "run_agent", lambda *a, **k: None)
+    assert srv.session.start("x")  # 1つ目の指示
+    wait_for(lambda: not srv.session.running)
+    usage = {"agent": "main", "step": 1, "model": "m", "input": 10, "cached": 0, "output": 1, "thoughts": 0, "cost_usd": 0.001, "cost_jpy": 0.15}
+    srv.session.emit("usage", usage)
+    state = json.loads(request(srv, "GET", "/state").read())
+    assert state["usage"] == [{**usage, "turn": 1}]
+    assert state["turn"] == 1  # 画面は、動いている途中の指示かどうかをこれで知る

@@ -51,13 +51,18 @@ class Session:
         self.stop = threading.Event()
         self.running = False
         self.last_context: dict | None = None
+        self.usage_log: list[dict] = []  # ステップごとのトークンと料金（画面を再読み込みしても表を描き直せるように）
+        self.turn = 0  # 何番目の指示か（指示ごとの料金の合計を出すため）
+        self.seq = 0  # 知らせの通し番号（再読み込みのとき、/state より前の知らせを見分けるため）
         self.subscribers: list[queue.Queue] = []
         self._lock = threading.Lock()
-        self.approvals = Approvals(self.emit)
+        self.approvals = Approvals(self.emit, self.stop)
 
     def emit(self, event: str, data: dict) -> None:
         """知らせを、つながっている画面すべてに配る。"""
         if event == "usage":
+            data = {**data, "turn": self.turn}
+            self.usage_log.append(data)
             for key in ("input", "cached", "output", "thoughts"):
                 self.totals[key] += data[key]
             if data["cost_usd"] is None:
@@ -71,11 +76,11 @@ class Session:
             self._broadcast("totals", self.totals_view())
 
     def _broadcast(self, event: str, data: dict) -> None:
-        message = json.dumps({"event": event, "data": data}, ensure_ascii=False, default=str)
-        with self._lock:
-            subscribers = list(self.subscribers)
-        for q in subscribers:
-            q.put(message)
+        with self._lock:  # 番号を振る順と、画面に届く順をそろえる
+            self.seq += 1
+            message = json.dumps({"event": event, "data": data, "seq": self.seq}, ensure_ascii=False, default=str)
+            for q in self.subscribers:
+                q.put(message)
 
     def subscribe(self, q: queue.Queue) -> None:
         with self._lock:
@@ -98,6 +103,7 @@ class Session:
             if self.running:
                 return False
             self.running = True
+            self.turn += 1
         self.stop.clear()
         threading.Thread(target=self._run, args=(text,), daemon=True).start()
         return True
@@ -116,6 +122,8 @@ class Session:
 
     def state(self) -> dict:
         """画面を描き直すための、今の状態のすべて。"""
+        with self._lock:
+            seq = self.seq  # 最初に読む。これより後の番号の知らせは、画面がこのあと足し込む
         history = [{k: v for k, v in h.items() if k != "raw"} for h in self.history]
         return {
             "history": history,
@@ -124,6 +132,9 @@ class Session:
             "running": self.running,
             "pending_approvals": self.approvals.pending(),
             "context": self.last_context,
+            "usage": self.usage_log,
+            "turn": self.turn,
+            "seq": seq,
             "models": available_models(),
             "version": __version__,
         }
@@ -141,7 +152,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.headers.get("Host", "") in self.server.allowed_hosts
 
     def _token_ok(self, token: str | None) -> bool:
-        return token is not None and hmac.compare_digest(token, self.server.token)
+        # バイト列で比べる（文字列のままだと、英数字以外が来たときに compare_digest がエラーになる）
+        return token is not None and hmac.compare_digest(token.encode(), self.server.token.encode())
 
     def _send(self, status: int, body: bytes = b"", content_type: str = "text/plain; charset=utf-8") -> None:
         self.send_response(status)

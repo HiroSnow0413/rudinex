@@ -1,5 +1,6 @@
 import os
 import sys
+import threading
 import time
 
 import pytest
@@ -103,3 +104,27 @@ def test_decode_falls_back_for_cp932_output():
 def test_child_python_writes_utf8(tmp_path):
     out = run_tool("run_command", {"command": f'"{sys.executable}" -c "import sys; print(sys.flags.utf8_mode)"'}, env(tmp_path))
     assert "--- 出力 ---\n1" in out
+
+
+def test_skill_file_with_bom(tmp_path):
+    # Windows のメモ帳などは、ファイルの先頭に BOM を付けることがある
+    (tmp_path / "skills").mkdir()
+    (tmp_path / "skills/w.md").write_text("---\nname: w\ndescription: d\n---\n本文\n", encoding="utf-8-sig")
+    assert load_skills(tmp_path)["w"]["description"] == "d"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX のシェルで確認")
+def test_stop_interrupts_running_command(tmp_path):
+    e = env(tmp_path)
+    e.stop = threading.Event()
+    threading.Timer(0.5, e.stop.set).start()
+    start = time.time()
+    out = run_tool("run_command", {"command": "echo partial; sleep 5"}, e)
+    assert "停止" in out and "partial" in out and time.time() - start < 4
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX のシェルで確認")
+def test_timeout_keeps_partial_output(tmp_path, monkeypatch):
+    monkeypatch.setattr(tools, "COMMAND_TIMEOUT", 1)
+    out = run_tool("run_command", {"command": "echo partial; sleep 5"}, env(tmp_path))
+    assert "止めました" in out and "partial" in out

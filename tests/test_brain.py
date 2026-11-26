@@ -101,3 +101,8 @@ def test_explain_403_points_to_project_id(monkeypatch):
 def test_rules_ask_for_plain_text(tmp_path):
     # 画面は Markdown を表示しないので、** や ### を使わないよう頼む
     assert "Markdown" in build_system_prompt(tmp_path)[0]["text"]
+
+
+def test_agents_md_with_bom(tmp_path):
+    (tmp_path / "AGENTS.md").write_text("ルール", encoding="utf-8-sig")
+    assert build_system_prompt(tmp_path)[1]["text"] == "ルール"

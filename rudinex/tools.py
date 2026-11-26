@@ -12,6 +12,8 @@ import locale
 import os
 import signal
 import subprocess
+import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -78,6 +80,7 @@ class ToolEnv:
     settings: dict  # {"confirm_write": bool}
     emit: Callable[[str, dict], None]  # 画面に知らせる
     agent: str = "main"  # "main"（親）か "sub"（サブエージェント）
+    stop: threading.Event | None = None  # 停止ボタンの合図。動いているコマンドを止めるのに使う
 
 
 # ── スキル ──────────────────────────────────────────────
@@ -105,7 +108,7 @@ def load_skills(workspace: Path) -> dict[str, dict]:
     if not folder.is_dir():
         return skills
     for file in sorted(folder.glob("*.md")):
-        meta, body = _split_frontmatter(file.read_text(encoding="utf-8"))
+        meta, body = _split_frontmatter(file.read_text(encoding="utf-8-sig"))  # -sig：先頭の BOM を読み飛ばす
         skills[meta.get("name") or file.stem] = {"description": meta.get("description", ""), "body": body}
     return skills
 
@@ -155,7 +158,10 @@ def _kill_tree(proc: subprocess.Popen) -> None:
     if os.name == "nt":
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
     else:
-        os.killpg(proc.pid, signal.SIGKILL)
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass  # ちょうど終わったところだった
 
 
 def run_command(env: ToolEnv, command: str) -> str:
@@ -174,15 +180,24 @@ def run_command(env: ToolEnv, command: str) -> str:
         env={**os.environ, "PYTHONUTF8": "1"},  # 中で動く Python には UTF-8 で出力させる
         **group,
     ) as proc:
-        try:
-            out, err = proc.communicate(timeout=COMMAND_TIMEOUT)
-        except subprocess.TimeoutExpired:
-            _kill_tree(proc)
-            proc.communicate()
-            return (
-                f"エラー: {COMMAND_TIMEOUT} 秒たっても終わらないので止めました。"
-                "サーバーのように動き続けるプログラムは、人に実行を任せてください。"
-            )
+        # 少しずつ待ちながら、停止ボタンと時間切れを確かめる
+        deadline = time.monotonic() + COMMAND_TIMEOUT
+        while True:
+            try:
+                out, err = proc.communicate(timeout=0.2)
+                break
+            except subprocess.TimeoutExpired:
+                stopped = env.stop is not None and env.stop.is_set()
+                if stopped or time.monotonic() > deadline:
+                    _kill_tree(proc)
+                    out, err = proc.communicate()  # 止めるまでに出ていた出力は受け取る
+                    reason = (
+                        "停止ボタンが押されたので、コマンドを止めました。"
+                        if stopped
+                        else f"エラー: {COMMAND_TIMEOUT} 秒たっても終わらないので止めました。"
+                        "サーバーのように動き続けるプログラムは、人に実行を任せてください。"
+                    )
+                    return f"{reason}\n--- 止めるまでの出力 ---\n{_decode(out)}\n--- エラー出力 ---\n{_decode(err)}"
     return f"終了コード: {proc.returncode}\n--- 出力 ---\n{_decode(out)}\n--- エラー出力 ---\n{_decode(err)}"
 
 

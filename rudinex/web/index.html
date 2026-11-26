@@ -353,6 +353,7 @@ const S = {
   lastPrompt: "",
   running: false,
   step: null,
+  reportedTurn: 0,        // 料金のまとめをチャットに出し終えた指示の番号
 };
 
 const $ = (id) => document.getElementById(id);
@@ -370,6 +371,22 @@ const fmt = (n) => Number(n || 0).toLocaleString("ja-JP");
 const k = (n) => (n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n));
 const yen = (v) => (v == null ? "料金未設定" : "¥" + (v < 1 ? v.toFixed(2) : v.toFixed(1)));
 const usd = (v) => (v == null ? "" : "$" + v.toFixed(4));
+// 1つの指示で使った量。同僚（サブエージェント）の分も足し込み、別にも数える
+function turnCost(turn) {
+  const rows = S.usage.filter((u) => u.turn === turn);
+  const sum = (list, f) => list.reduce((a, u) => a + f(u), 0);
+  const known = rows.every((u) => u.cost_usd != null);
+  const sub = rows.filter((u) => u.agent === "sub");
+  const tokens = (list) => sum(list, (u) => u.input + u.output + u.thoughts);
+  return {
+    steps: rows.length, tokens: tokens(rows), subTokens: tokens(sub), hasSub: sub.length > 0,
+    jpy: known ? sum(rows, (u) => u.cost_jpy) : null, usd: known ? sum(rows, (u) => u.cost_usd) : null,
+    subJpy: known ? sum(sub, (u) => u.cost_jpy) : null,
+  };
+}
+const costText = (c) => `${fmt(c.tokens)} トークン、概算 ${yen(c.jpy)}${c.usd == null ? "" : `（${usd(c.usd)}）`}`
+  + (c.hasSub ? `。うち同僚 ${fmt(c.subTokens)} トークン、${yen(c.subJpy)}` : "");
+const lastTurn = () => S.usage.reduce((a, u) => Math.max(a, u.turn || 0), 0);
 const whoTag = (agent) => h("span", { class: "who" + (agent === "sub" ? " sub" : "") }, agent === "sub" ? "同僚" : "Rudinex");
 
 // ─────────────────────────────────────────────
@@ -461,10 +478,14 @@ function renderInspector() {
     el.append(h("p", {}, "今のモデル：", h("b", {}, $("model").value || "")));
     if (!S.usage.length) el.append(h("p", { class: "hint" }, "ステップごとのトークン数と料金が、ここに並びます。"));
     else {
+      el.append(h("b", {}, "指示ごとの合計"));
+      for (let turn = lastTurn(); turn >= 1; turn--) {
+        if (S.usage.some((u) => u.turn === turn)) el.append(h("div", { class: "log-item" }, `指示 ${turn}：${costText(turnCost(turn))}`));
+      }
       const t = h("table", {}, h("tr", {}, ...["", "モデル", "入力", "うちキャッシュ", "出力", "思考", "料金（概算）"].map((x) => h("th", {}, x))));
       for (const u of S.usage) {
-        t.append(h("tr", {}, h("td", {}, whoTag(u.agent), `Step ${u.step}`), h("td", {}, u.model), h("td", {}, fmt(u.input)),
-          h("td", {}, fmt(u.cached)), h("td", {}, fmt(u.output)), h("td", {}, fmt(u.thoughts)), h("td", {}, yen(u.cost_jpy))));
+        t.append(h("tr", {}, h("td", {}, whoTag(u.agent), `指示 ${u.turn}・Step ${u.step}`), h("td", {}, u.model), h("td", {}, fmt(u.input)),
+          h("td", {}, fmt(u.cached)), h("td", {}, fmt(u.output)), h("td", {}, fmt(u.thoughts)), h("td", {}, `${yen(u.cost_jpy)} ${usd(u.cost_usd)}`)));
       }
       el.append(h("div", { class: "scroll-x" }, t), h("p", { class: "hint" }, "思考トークンは、答えを出す前にモデルが考えた分です。出力と同じ単価で課金されます。"));
     }
@@ -487,8 +508,13 @@ function renderInspector() {
     for (const g of S.guardLog.slice().reverse()) el.append(h("div", { class: "log-item" }, g));
   } else if (id === "loop") {
     el.append(h("p", {}, S.step ? `今：${S.step}` : "待機中"));
-    const steps = S.usage.map((u) => h("div", { class: "log-item" }, whoTag(u.agent), `Step ${u.step}：入力 ${fmt(u.input)} / 出力 ${fmt(u.output + u.thoughts)} トークン`));
-    el.append(...steps);
+    const turn = lastTurn();
+    if (turn) {
+      el.append(h("b", {}, `指示 ${turn} のくり返し（合計 ${costText(turnCost(turn))}）`));
+      const steps = S.usage.filter((u) => u.turn === turn).map((u) => h("div", { class: "log-item" }, whoTag(u.agent),
+        `Step ${u.step}：入力 ${fmt(u.input)} / 出力 ${fmt(u.output + u.thoughts)} トークン、${yen(u.cost_jpy)}`));
+      el.append(...steps);
+    }
   }
 }
 
@@ -521,6 +547,7 @@ function updateGuard() {
   if (!waiting) say("guard", "");
 }
 function approvalCard(req) {
+  if (messages.querySelector(`.approval[data-id="${CSS.escape(req.id)}"]`)) return;  // 同じ承認を二重に出さない
   const who = req.agent === "sub" ? "同僚（サブエージェント）" : "Rudinex";
   const isCmd = req.kind === "run_command";
   const title = isCmd ? "このコマンドを実行していい？" : (req.detail.new_file ? "このファイルを作っていい？" : "このファイルを書き換えていい？");
@@ -575,14 +602,27 @@ function setTotals(t) {
   $("tot-yen").textContent = t.cost_jpy == null ? "料金未設定" : yen(t.cost_jpy);
   $("tot-usd").textContent = t.cost_jpy == null ? "" : `(${usd(t.cost_usd)})`;
 }
+// /state を読み込んでいる間に届いた知らせは、ここにためておき、描き直したあとで足し込む
+let buffered = null;
 async function loadState() {
-  const res = await fetch("/state", { headers: { "X-Rudinex-Token": token } });
-  const st = await res.json();
+  buffered = [];
+  let seq = -1;
+  try {
+    seq = renderState(await (await fetch("/state", { headers: { "X-Rudinex-Token": token } })).json());
+  } finally {
+    const queued = buffered;
+    buffered = null;
+    for (const m of queued) if (m.seq > seq) HANDLERS[m.event]?.(m.data);  // /state に入っていない、後の知らせだけ
+  }
+}
+function renderState(st) {
   const sel = $("model");
   sel.replaceChildren(...st.models.map((m) => h("option", { value: m }, m)));
   sel.value = st.settings.model;
   $("confirm-write").checked = st.settings.confirm_write;
   setTotals(st.totals);
+  S.usage = st.usage;
+  S.reportedTurn = st.running ? st.turn - 1 : st.turn;  // 動いている途中の指示は、終わったときにまとめる
   S.context = st.context;
   setPapers(st.context?.total || 0);
   // 会話を描き直す
@@ -596,6 +636,7 @@ async function loadState() {
   setRunning(st.running);
   for (const req of st.pending_approvals) { approvalCard(req); setPart("guard", "alert", true); }
   renderInspector();
+  return st.seq;
 }
 
 // 知らせ（SSE）を受け取ったときの動き
@@ -678,6 +719,11 @@ const HANDLERS = {
   stopped(d) { if (d.agent === "main") note("停止しました。", "warn"); },
   error(d) { addMsg(h("div", { class: "note err" }, d.message)); },
   idle() {
+    const turn = lastTurn();
+    if (turn > S.reportedTurn) {  // 指示が終わったら、使った量をチャットにまとめる
+      S.reportedTurn = turn;
+      note(`この指示で使った量：${costText(turnCost(turn))}`);
+    }
     setRunning(false);
     document.querySelectorAll(".approval button").forEach((b) => (b.disabled = true));
     updateGuard();
@@ -695,8 +741,9 @@ function connect() {
     if (es.readyState === EventSource.CLOSED) showBanner("Rudinex とつながりません。ターミナルで Rudinex が動いているか確かめ、ターミナルに出た URL から開き直してください。");
   };
   es.onmessage = (e) => {
-    const { event, data } = JSON.parse(e.data);
-    HANDLERS[event]?.(data);
+    const m = JSON.parse(e.data);
+    if (buffered) buffered.push(m);
+    else HANDLERS[m.event]?.(m.data);
   };
 }
 

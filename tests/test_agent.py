@@ -108,3 +108,41 @@ def test_empty_reply_is_reported(tmp_path):
     empty = {**reply(text=""), "finish_reason": "SAFETY"}
     run_agent("x", [], **deps(tmp_path, events), call=lambda s, h, t, m: empty)
     assert events[-1][0] == "error" and "SAFETY" in events[-1][1]["message"]
+
+
+def test_delegate_without_task_does_not_start_child(tmp_path):
+    events = []
+    replies = iter([reply(tool_calls=[{"name": "delegate", "args": {}}]), reply(text="ok")])
+    h = []
+    run_agent("x", h, **deps(tmp_path, events), call=lambda s, hist, t, m: next(replies))
+    assert "sub_start" not in [e[0] for e in events]
+    assert h[2]["result"].startswith("エラー")
+
+
+def test_tools_skipped_after_stop_are_not_announced(tmp_path):
+    events = []
+    d = deps(tmp_path, events)
+
+    def emit(name, data):
+        events.append((name, data))
+        if name == "tool_end":
+            d["stop"].set()  # 1つ目の道具が終わったところで停止が押された
+
+    d["emit"] = emit
+    two = reply(tool_calls=[{"name": "list_files", "args": {}}, {"name": "list_files", "args": {}}])
+    h = []
+    run_agent("x", h, **d, call=lambda s, hist, t, m: two)
+    assert [e[0] for e in events].count("tool_start") == 1
+    assert [x["role"] for x in h].count("tool") == 2  # 呼び出しの数だけ結果を返す（Gemini の決まり）
+    assert events[-1][0] == "stopped"
+
+
+def test_sub_reports_last_text_at_step_limit(tmp_path):
+    def call(s, hist, tools, model):
+        if hist[0]["text"] == "x":  # 親
+            return reply(tool_calls=[{"name": "delegate", "args": {"task": "調べて"}}]) if len(hist) == 1 else reply(text="親の答え")
+        return reply(text=f"途中の報告{len(hist)}", tool_calls=[{"name": "list_files", "args": {}}])  # 子は道具を使い続ける
+
+    h = []
+    run_agent("x", h, **deps(tmp_path), call=call)
+    assert "途中の報告9" in h[2]["result"] and "上限" in h[2]["result"]
