@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from rudinex import server
+from rudinex.limits import LIMITS
 from rudinex.server import make_server
 
 TOKEN = "t0ken"
@@ -19,6 +20,8 @@ def srv(tmp_path, monkeypatch):
     monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", "true")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("RUDINEX_LANG", raising=False)
+    for limit in LIMITS.values():  # 上限の保存も os.environ を変えるので、次のテストに漏らさない
+        monkeypatch.delenv(limit.env, raising=False)
     s = make_server(0, tmp_path, TOKEN, env_path=tmp_path / ".env")
     threading.Thread(target=s.serve_forever, daemon=True).start()
     yield s
@@ -489,3 +492,43 @@ def test_parts_agents_marks_disabled_tools(srv, tmp_path):
     (tmp_path / "agents/r.md").write_text("---\nname: r\ndescription: d\ntools: Bash, WebFetch\n---\n", encoding="utf-8")
     item = get_json(srv, "/parts/agents")["items"][0]
     assert (item["unknown_tools"], item["off_tools"]) == (["WebFetch"], ["Bash"])
+
+
+# ── 上限（［設定］の「エージェントの上限」） ──
+
+def test_state_has_limits(srv):
+    state = json.loads(request(srv, "GET", "/state").read())
+    assert state["settings"]["limits"]["max_steps"] == 10 and len(state["limits_table"]) == 8
+
+
+def test_settings_limits_saved(srv, tmp_path):
+    res = request(srv, "POST", "/settings", {"limits": {"max_steps": 20, "command_seconds": 30}})
+    assert res.status == 200 and json.loads(res.read())["settings"]["limits"]["max_steps"] == 20
+    assert srv.session.settings["limits"]["sub_max_steps"] == 5
+    env = (tmp_path / ".env").read_text()
+    assert "RUDINEX_MAX_STEPS=20" in env and "RUDINEX_COMMAND_SECONDS=30" in env and "RUDINEX_SUB_MAX_STEPS" not in env
+
+
+@pytest.mark.parametrize("body", [{"limits": {"max_steps": 20, "list_files": 0}}, {"limits": {"max_steps": True}},
+                                  {"limits": "abc"}, {"limits": {"foo": 1}}])
+def test_settings_limits_bad_changes_nothing(srv, tmp_path, body):
+    assert request(srv, "POST", "/settings", body).status == 400
+    assert srv.session.settings["limits"]["max_steps"] == 10 and not (tmp_path / ".env").exists()
+
+
+def test_settings_limits_message_names_the_item(srv):
+    res = request(srv, "POST", "/settings", {"limits": {"list_files": 0}})
+    assert "一覧に出すファイルの数は 10〜5000 件で入れてください" in res.read().decode()
+
+
+def test_settings_limits_while_running(srv):
+    srv.session.running = True
+    assert request(srv, "POST", "/settings", {"limits": {"max_steps": 20}}).status == 409
+    assert srv.session.settings["limits"]["max_steps"] == 10
+
+
+def test_session_reads_limits_from_env(tmp_path, monkeypatch):
+    monkeypatch.setenv("RUDINEX_MAX_STEPS", "7")
+    monkeypatch.setenv("RUDINEX_LIST_FILES", "abc")
+    session = server.Session(tmp_path)
+    assert session.settings["limits"]["max_steps"] == 7 and session.settings["limits"]["list_files"] == 200

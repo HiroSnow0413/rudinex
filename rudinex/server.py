@@ -32,7 +32,7 @@ from urllib.parse import parse_qs, urlparse
 
 from dotenv import load_dotenv, set_key
 
-from rudinex import __version__
+from rudinex import __version__, limits
 from rudinex.agent import run_agent, sub_tools
 from rudinex.brain import auth_method, available_models, key_hint, model_name, price_page, reset_client
 from rudinex.parts import (
@@ -105,7 +105,10 @@ class Session:
         self.history: list[dict] = []
         self.totals = {"input": 0, "cached": 0, "output": 0, "thoughts": 0, "cost_usd": 0.0, "cost_known": True}
         lang = os.getenv("RUDINEX_LANG")
-        self.settings = {"confirm_write": True, "model": model_name(), "lang": lang if lang in LANGS else "ja"}
+        self.settings = {
+            "confirm_write": True, "model": model_name(), "lang": lang if lang in LANGS else "ja",
+            "limits": limits.from_env(),  # エージェントの上限（.env にあれば、その値）
+        }
         self.stop = threading.Event()
         self.running = False
         self.last_context: dict | None = None
@@ -201,6 +204,7 @@ class Session:
             "history": history,
             "totals": self.totals_view(),
             "settings": self.settings,
+            "limits_table": limits.table(),  # 上限の入力欄を作るための、名前・単位・範囲
             "running": self.running,
             "pending_approvals": self.approvals.pending(),
             "context": self.last_context,
@@ -514,6 +518,14 @@ class Handler(BaseHTTPRequestHandler):
         lang, key, auth = body.get("lang"), body.get("api_key"), body.get("auth")
         if lang is not None and lang not in LANGS:
             return bad("その言語は選べません")
+        new_limits = None
+        if "limits" in body:
+            if session.running:  # 動いている途中で変わると、どこから効いたのかが分からなくなる
+                return self._send(HTTPStatus.CONFLICT, "AI が動いている間は、上限を変えられません".encode())
+            try:
+                new_limits = limits.check(body["limits"])
+            except ValueError as e:
+                return bad(str(e))
         if key is not None or auth is not None:
             if session.running:
                 return self._send(HTTPStatus.CONFLICT, "AI が動いている間は、つなぎ方を変えられません".encode())
@@ -533,6 +545,9 @@ class Handler(BaseHTTPRequestHandler):
         if lang is not None:
             session.settings["lang"] = lang
             save_env(env_path, RUDINEX_LANG=lang)
+        if new_limits:
+            session.settings["limits"] = {**session.settings["limits"], **new_limits}
+            save_env(env_path, **{limits.LIMITS[name].env: str(value) for name, value in new_limits.items()})
         if key is not None:  # キーを入れたら、そのキーで動かす
             save_env(env_path, GEMINI_API_KEY=key, GOOGLE_GENAI_USE_VERTEXAI="false")
             reset_client()
