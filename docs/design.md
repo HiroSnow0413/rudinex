@@ -94,7 +94,8 @@ rudinex/
 │   ├── __main__.py         # python -m rudinex の入口
 │   ├── server.py           # 窓口。HTTP、SSE、承認の受け渡し、起動時にブラウザを開く
 │   ├── agent.py            # 制御ループ。親と子のエージェントで共通。ステップ上限、停止、delegate の処理
-│   ├── brain.py            # 頭脳。Gemini の呼び出し、履歴の変換、システムプロンプトの組み立て、料金表
+│   ├── brain.py            # 頭脳。Gemini の呼び出し、履歴の変換、システムプロンプトの組み立て、料金表、会社ごとの振り分け
+│   ├── brain_openai.py     # 頭脳（OpenAI）。Responses API の呼び出しと、履歴の変換（2026-11-27 に追加）
 │   ├── tools.py            # 手足。各ツールの本体と、Gemini に渡すツール定義
 │   ├── safety.py           # 安全装置。パスの検査、承認待ち、差分の作成
 │   └── web/
@@ -160,6 +161,7 @@ for step in 1..上限:
   - そのため assistant の要素には、モデルが返した元のデータを `raw` として持たせ、Gemini に送るときは `raw` をそのまま使う。
   - SDK 3.x での正確な扱い方は、実装するときに入れた SDK で確かめる。
 - 他社のモデル用のコードは今は書かない。インターフェースや抽象クラスも作らない。考慮するのは「Gemini に関係するのは brain.py だけ」という境目を守ることまで。
+  - 2026-11-27 に OpenAI を足した（`brain_openai.py`、`docs/design-models.md`）。`call_model` がモデルの名前で振り分け、返事の形はそろえてある。抽象クラスは今も作っていない。`raw` は会社ごとの形（Gemini は `types.Content`、OpenAI は `{"model", "output"}`）で、型で見分けて、違う会社やモデルに送るときは作り直す。
 - **料金表**
   - `brain.py` に `PRICES = {"gemini-3.8-flash": (入力の単価, キャッシュされた入力の単価, 出力の単価)}` の形で持つ。単価は 100 万トークンあたりのドル。
   - キャッシュの分も入れて計算する。Gemini 3 系は、同じ入力が続くと自動でキャッシュが効く（implicit caching）。キャッシュされた入力のトークン数は `cached_content_token_count` から取り、画面にも出す。割引を無視すると、長い会話ほど金額を高く出しすぎるため。
