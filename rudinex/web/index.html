@@ -81,7 +81,13 @@
   .settings .key-row { display: flex; gap: 8px; flex-wrap: wrap; }
   .settings input[type=password] { flex: 1; min-width: 12rem; border: 2px solid var(--ink); padding: 4px 6px; font: inherit; }
   .settings .msg-line { min-height: 1.4em; margin: 12px 0 0; font-weight: 700; }
+  /* 案内が出ている間は、下に貼り付けて見えるようにする（上限の欄は、案内の行から離れているため） */
+  .settings .msg-line:not(:empty) { position: sticky; bottom: -18px; padding: 8px 0 12px; background: var(--paper); border-top: 2px solid var(--ink); }
   .settings .close-row { display: flex; justify-content: flex-end; margin-top: 10px; }
+  .settings .limit-row { display: grid; grid-template-columns: minmax(0, 1fr) 6.5rem 2.5rem; align-items: center; gap: 8px; }
+  .settings input[type=number] { border: 2px solid var(--ink); padding: 2px 6px; font: inherit; text-align: right; }
+  .settings details { display: grid; gap: 8px; }
+  .settings summary { cursor: pointer; font-weight: 700; margin-bottom: 6px; }
   /* ── 部品の編集画面 ── */
   dialog.editor { width: min(64rem, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 16px 20px; border: 3px solid var(--ink); background: var(--paper); color: var(--ink); }
   dialog.editor::backdrop { background: rgba(0, 0, 0, .35); }
@@ -361,6 +367,13 @@
         <label><input type="checkbox" id="confirm-write" checked> 書き込みを毎回確認する</label>
         <p class="hint">オフにすると、AI はファイルを確認なしで書き込みます。コマンドの実行は、［全て許可］を選ばない限り、いつも確認します。</p>
       </fieldset>
+      <fieldset id="limits">
+        <legend>エージェントの上限</legend>
+        <div id="step-limits"></div>
+        <details id="tool-limits"><summary>道具の上限</summary></details>
+        <div><button type="button" class="btn" id="limits-reset">最初の値に戻す</button></div>
+        <p class="hint">大きくすると、1つの指示の料金が上がります。AI が動いている間は変えられません。</p>
+      </fieldset>
       <fieldset>
         <legend>AI へのつなぎ方</legend>
         <label><input type="radio" name="auth" value="vertex"> Google Cloud にログイン（Vertex AI）</label>
@@ -503,7 +516,7 @@ const PARTS = {
   },
   loop: {
     title: "Agent Loop（段取り）",
-    desc: "「考える → 道具を使う → 結果を見る」のくり返しです。1つの指示につき最大10回まで回ります（暴走を防ぐため）。",
+    desc: "「考える → 道具を使う → 結果を見る」のくり返しです。1つの指示につき、上限の回数まで回ります（暴走と、料金の上がりすぎを防ぐため）。",
     spots: [[29.8, 67.0, 40.3, 22.0]], tag: [38.0, 72.0],
   },
   skills: {
@@ -556,6 +569,7 @@ const S = {
   rootName: "workspace", folder: "", folders: [],  // 作業フォルダ（folder が空なら workspace そのもの）
   allowAll: false,        // 全て許可（承認を待たずに通す）
   confirmWrite: true,     // 書き込みを毎回確認する（［設定］で変える）
+  limits: {}, limitsTable: [],  // エージェントの上限と、その表（名前・単位・範囲。サーバーの rudinex/limits.py から）
   pricePages: {},         // モデルごとの料金表の URL
   totals: { input: 0, output: 0, thoughts: 0, cost_usd: 0, cost_jpy: 0 },
   context: null,          // 親が最後に送った中身
@@ -796,6 +810,8 @@ function renderInspector() {
     if (S.skillsLoaded.length) el.append(h("b", {}, "読み込んだスキル"), ...S.skillsLoaded.map((s) => h("div", { class: "log-item" }, whoTag(s.agent), `${s.name}${s.file ? " の " + s.file : ""}（${fmt(s.chars)} 文字）`)));
   } else if (id === "tool") {
     el.append(h("p", {}, h("button", { class: "btn edit-part", type: "button", onclick: () => openEditor("tools") }, "道具を編集する")));
+    const toolLimits = S.limitsTable.filter((L) => !STEP_LIMITS.includes(L.name));
+    el.append(h("b", {}, "道具の上限"), ...toolLimits.map((L) => h("div", { class: "log-item" }, `${L.label}：${fmt(S.limits[L.name])} ${L.unit}`)), limitsButton());
     if (!S.tools.length) el.append(h("p", { class: "hint" }, "道具を使うと、ここに記録が並びます。"));
     for (const t of S.tools.slice().reverse()) {
       el.append(h("details", {}, h("summary", {}, whoTag(t.agent), `${t.name}(${JSON.stringify(t.args).slice(0, 80)})`), h("pre", {}, t.result ?? "（実行中）")));
@@ -814,6 +830,7 @@ function renderInspector() {
     for (const g of S.guardLog.slice().reverse()) el.append(h("div", { class: "log-item" }, g));
   } else if (id === "loop") {
     el.append(h("p", {}, S.step ? `今：${S.step}` : "待機中"));
+    el.append(h("p", {}, `1つの指示で AI に問い合わせるのは、最大 ${S.limits.max_steps} 回です（同僚は ${S.limits.sub_max_steps} 回）。`), limitsButton());
     const turn = lastTurn();
     if (turn) {
       el.append(h("b", {}, `指示 ${turn} のくり返し（合計 ${costText(turnCost(turn))}）`));
@@ -1050,6 +1067,8 @@ function renderState(st) {
   $("confirm-write").checked = st.settings.confirm_write;
   S.confirmWrite = st.settings.confirm_write;
   S.lang = st.settings.lang;
+  S.limits = st.settings.limits;
+  if (!S.limitsTable.length) buildLimits(st.limits_table);  // 入力欄は1度だけ作る（開いている間に作り直さない）
   S.auth = st.auth;
   S.pricePages = st.price_pages;
   Object.assign(S, { rootName: st.root_name, folder: st.folder, folders: st.folders });
@@ -1079,7 +1098,9 @@ function renderState(st) {
 
 // 会話のメモに出す、道具を何に使ったか（読んだ行の範囲、探した文字、書き換えたファイル）
 function toolWhat(name, a) {
-  if (name === "read_file" && (a.start_line || a.end_line)) return `${a.path} の ${a.start_line || 1}〜${a.end_line || "最後の"} 行目`;
+  if (name === "read_file" && (a.start_line || a.end_line)) {
+    return a.end_line ? `${a.path} の ${a.start_line || 1}〜${a.end_line} 行目` : `${a.path} の ${a.start_line} 行目から最後まで`;
+  }
   if (name === "search_files") return `「${a.pattern}」を検索${a.glob ? `（${a.glob}）` : ""}${a.path && a.path !== "." ? ` ${a.path} の中` : ""}`;
   if (name === "edit_file") return `${a.path} の一部`;
   return a.path || "";
@@ -1190,7 +1211,9 @@ const HANDLERS = {
     if (d.agent === "main") anim.push("done", () => { setPose($("robot"), "done"); say("model", ""); }, 1500);
   },
   limit(d) {
-    if (d.agent === "main") note("ステップの上限に達したので止めました。続けるときは「続けて」と送ってください。", "warn");
+    if (d.agent === "main") {
+      note(`ステップの上限（${d.max_steps} 回）に達したので止めました。続けるときは「続けて」と送ってください。上限は［設定］で変えられます。`, "warn");
+    }
   },
   stopped(d) {
     if (d.agent !== "main") return;
@@ -1516,6 +1539,7 @@ $("open-agents").addEventListener("click", () => openEditor("agents"));
 // ── 設定の画面 ──
 function syncSettings() {
   $("lang").value = S.lang;
+  for (const L of S.limitsTable) $(`limit-${L.name}`).value = S.limits[L.name];
   for (const r of document.querySelectorAll("input[name=auth]")) r.checked = r.value === S.auth.method;
   $("key-hint").textContent = S.auth.key_hint ? `保存してあるキー：${S.auth.key_hint}` : "キーはまだ保存していません。";
 }
@@ -1524,10 +1548,43 @@ async function saveSetting(body, done) {
   $("settings-msg").textContent = res.ok ? done : res.message || "保存できませんでした。";
   if (!res.ok) return syncSettings();  // 選んだものを、保存されている値に戻す
   if ("lang" in body) { S.lang = body.lang; setTotals(S.totals); renderInspector(); return; }
+  if ("limits" in body) { S.limits = (await res.json()).settings.limits; syncSettings(); renderInspector(); return; }
   $("api-key").value = "";
   await loadState();  // つなぎ方が変わった（AI が止まっているときだけ受け付ける）。リンク先も描き直す
 }
 $("open-settings").addEventListener("click", () => { $("settings-msg").textContent = ""; $("settings").showModal(); });
+
+// エージェントの上限。表（rudinex/limits.py）から入力欄を作る
+const STEP_LIMITS = ["max_steps", "sub_max_steps"];  // いつも見せる上限。道具の上限は、たたんでおく
+function buildLimits(table) {
+  S.limitsTable = table;
+  for (const L of table) {
+    const input = h("input", { type: "number", id: `limit-${L.name}`, min: L.low, max: L.high, step: 1 });
+    input.addEventListener("change", () => saveLimit(L, input));
+    // Enter で［設定］が閉じないようにする（値は、欄から出たときの change で保存する）
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); input.blur(); } });
+    const row = h("label", { class: "limit-row" }, h("span", {}, L.label), input, h("span", {}, L.unit));
+    $(STEP_LIMITS.includes(L.name) ? "step-limits" : "tool-limits").append(row);
+  }
+}
+function saveLimit(L, input) {
+  const v = Number(input.value);
+  if (!Number.isInteger(v)) {  // 小数などは送らずに断る（範囲はサーバーが確かめる）
+    $("settings-msg").textContent = `${L.label}は ${L.low}〜${L.high} ${L.unit}で入れてください。`;
+    return syncSettings();
+  }
+  saveSetting({ limits: { [L.name]: v } }, `${L.label}を ${v} ${L.unit}にしました。次の指示から使います。`);
+}
+function openLimits() {
+  $("settings-msg").textContent = "";
+  $("settings").showModal();
+  $("limit-max_steps").focus();
+}
+const limitsButton = () => h("p", {}, h("button", { class: "btn open-limits", type: "button", onclick: openLimits }, "上限を変える"));
+$("limits-reset").addEventListener("click", () => {
+  const defaults = Object.fromEntries(S.limitsTable.map((L) => [L.name, L.default]));
+  saveSetting({ limits: defaults }, "上限を最初の値に戻しました。次の指示から使います。");
+});
 $("lang").addEventListener("change", (e) => saveSetting({ lang: e.target.value }, "言語を変えました。"));
 for (const r of document.querySelectorAll("input[name=auth]")) {
   r.addEventListener("change", (e) => saveSetting({ auth: e.target.value }, "つなぎ方を切り替えました。次の指示から使います。"));

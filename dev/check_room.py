@@ -1059,6 +1059,8 @@ def check_tool_note_shows_range(r: Room):
     r.until(CHAT_HAS.format("「fetch」を検索（*.js）"), why="探した文字が出ない")
     r.emit("tool_start", name="edit_file", args={"path": "app.js", "old_text": "a", "new_text": "b"}, icon="scissors")
     r.until(CHAT_HAS.format("app.js の一部"), why="一部を書き換えたことが出ない")
+    r.emit("tool_start", name="read_file", args={"path": "index.html", "start_line": 120}, icon="scroll")
+    r.until(CHAT_HAS.format("index.html の 120 行目から最後まで"), why="end_line がないときの範囲の書き方がおかしい")
     r.shot()
 
 
@@ -1100,6 +1102,65 @@ def check_tools_editor_lists_new(r: Room):
     r.page.click('#editor-items [data-name="edit_file"]')
     assert r.page.is_disabled("#ed-name") and r.page.is_hidden("#ed-delete"), "edit_file を消せる"
     r.until("document.querySelector('#ed-preview').textContent.includes('old_text')", why="AI に届く説明書が出ない")
+
+
+
+def change_limit(r: Room, name: str, value: str) -> None:
+    """上限の入力欄に値を入れて、決める（change を起こす）。"""
+    r.page.fill(f"#limit-{name}", value)
+    r.page.press(f"#limit-{name}", "Enter")
+
+
+@check
+def check_limits_in_settings(r: Room):
+    # ［設定］で上限を変えると、次の指示から使われ、.env に残る。範囲の外は断って、入力欄を戻す
+    r.open()
+    r.page.click("#open-settings")
+    assert r.page.locator("#limits input[type=number]").count() == 8, "上限の入力欄が8つない"
+    assert r.page.locator("#tool-limits input[type=number]").count() == 6, "道具の上限が、たたむ所に入っていない"
+    assert r.page.input_value("#limit-max_steps") == "10", "今の値が入っていない"
+    change_limit(r, "max_steps", "20")
+    wait_for(lambda: r.session.settings["limits"]["max_steps"] == 20, "回数が変わらない")
+    r.until("document.querySelector('#settings-msg').textContent.includes('次の指示から')", why="次の指示から使う、と出ない")
+    box, dialog = r.page.locator("#settings-msg").bounding_box(), r.page.locator("#settings").bounding_box()
+    assert box["y"] + box["height"] <= dialog["y"] + dialog["height"] + 1, "案内が［設定］の見える所の外にある"
+    assert "RUDINEX_MAX_STEPS=20" in r.env_path.read_text(), ".env に残っていない"
+    change_limit(r, "max_steps", "0")
+    r.until("document.querySelector('#settings-msg').textContent.includes('1〜100 回で入れてください')", why="範囲の外の案内が出ない")
+    r.until("document.querySelector('#limit-max_steps').value === '20'", why="断ったのに、入力欄が元の値に戻らない")
+    assert not r.page.locator("#messages .note.warn").count(), "設定の失敗が、チャットにも出ている"
+    r.errors[:] = [e for e in r.errors if "status of 400" not in e]  # 400 はわざと起こしたもの
+    r.shot()
+    r.page.click("#limits-reset")
+    wait_for(lambda: r.session.settings["limits"]["max_steps"] == 10, "最初の値に戻らない")
+    r.until("document.querySelector('#limit-max_steps').value === '10'", why="入力欄が最初の値に戻らない")
+
+
+@check
+def check_limits_in_room(r: Room):
+    # くり返しと道具箱の説明に、今の上限と［設定］へのボタンが出る
+    r.session.settings["limits"]["max_steps"] = 20
+    r.open()
+    r.page.evaluate("select('loop')")
+    r.until("document.querySelector('#inspector').textContent.includes('最大 20 回')", why="くり返しの説明に回数が出ない")
+    assert "同僚は 5 回" in r.page.text_content("#inspector"), "同僚の回数が出ない"
+    r.page.click("#inspector .open-limits")
+    r.until("document.querySelector('#settings').open && document.activeElement.id === 'limit-max_steps'",
+            why="ボタンで［設定］の上限の欄に移らない")
+    r.page.click("#settings button[value=close]")
+    r.page.evaluate("select('tool')")
+    r.until("document.querySelector('#inspector').textContent.includes('道具の結果の長さ：10,000 文字')", why="道具箱の説明に上限が出ない")
+    assert r.page.locator("#inspector .open-limits").count() == 1, "道具箱の説明に［設定］へのボタンがない"
+    r.shot()
+
+
+@check
+def check_limit_note(r: Room):
+    # 上限で止まったら、回数と、［設定］で変えられることが会話に出る
+    r.open()
+    r.emit("limit", max_steps=3)
+    r.until(CHAT_HAS.format("ステップの上限（3 回）に達したので止めました"), why="止まったメモに回数が出ない")
+    r.until(CHAT_HAS.format("上限は［設定］で変えられます"), why="［設定］で変えられることが出ない")
 
 
 # ── 実行 ────────────────────────────────────────────────
