@@ -810,12 +810,12 @@ def check_agents_editor(r: Room):
 @check
 def check_agents_editor_claude_code(r: Room):
     # Claude Code から持ち込んだファイル：読み替えた道具に印が付き、使えない道具とモデルを知らせる。保存しても消さない
-    path = put_agent(r, "reviewer", "tools: Read, Grep, Bash(git:*)\nmodel: sonnet\ncolor: blue\n")
+    path = put_agent(r, "reviewer", "tools: Read, WebFetch, Bash(git:*)\nmodel: sonnet\ncolor: blue\n")
     r.open()
     open_agents(r)
     r.until(ITEM.format("reviewer") + " !== null", why="一覧に reviewer が出ない")
     assert r.page.evaluate(CHECKED_TOOLS) == ["read_file", "run_command"], f"読み替わっていない: {r.page.evaluate(CHECKED_TOOLS)}"
-    r.until("document.querySelector('#ed-tools-note').textContent.includes('Grep')", why="Rudinex にない道具を知らせない")
+    r.until("document.querySelector('#ed-tools-note').textContent.includes('WebFetch')", why="Rudinex にない道具を知らせない")
     r.until("document.querySelector('#ed-tools-note').textContent.includes('Bash(git:*) は run_command')", why="括弧の中の制限を使わないことを知らせない")
     r.until("document.querySelector('#ed-model-note').textContent.includes('sonnet')", why="選べないモデルを知らせない")
     assert r.page.input_value("#ed-model") == "sonnet", "選べないモデルが、選んだままになっていない"
@@ -825,11 +825,11 @@ def check_agents_editor_claude_code(r: Room):
     r.until("document.querySelector('#ed-msg').textContent.includes('保存しました')", why="保存できない")
     text = path.read_text(encoding="utf-8")
     # Claude Code に持ち帰れるように、もとの名前（Read、Bash(git:*)）のまま残す
-    assert 'tools: "Read, Grep, Bash(git:*)"\n' in text and "model: sonnet" in text and "color: blue" in text, text
+    assert 'tools: "Read, WebFetch, Bash(git:*)"\n' in text and "model: sonnet" in text and "color: blue" in text, text
     r.page.uncheck("input[name=ed-tool][value=read_file]")
     r.page.check("input[name=ed-tool][value=list_files]")
     r.page.click("#ed-save")
-    wait_for(lambda: 'tools: "Grep, Bash(git:*), list_files"\n' in path.read_text(encoding="utf-8"),
+    wait_for(lambda: 'tools: "WebFetch, Bash(git:*), list_files"\n' in path.read_text(encoding="utf-8"),
              f"印を外した Read が消えない、または足した道具が入らない: {path.read_text(encoding='utf-8')}")
 
 
@@ -1027,6 +1027,79 @@ def check_agents_editor_off_tool(r: Room):
     r.until(ITEM.format("runner") + " !== null", why="一覧に runner が出ない")
     r.until("document.querySelector('#ed-tools-note').textContent.includes('Bash は、［ツール］でオフ')", why="オフになっていることが出ない")
     assert "Rudinex にない" not in r.page.inner_text("#ed-tools-note"), "オフの道具を、Rudinex にないと言っている"
+
+
+FLOWN = """() => {
+  window.__flown = [];
+  new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => n.classList?.contains('flying') && __flown.push(n.getAttribute('src')))))
+    .observe(document.querySelector('#stage'), { childList: true });
+}"""
+CHAT_HAS = "document.querySelector('#messages').textContent.includes({!r})"
+
+
+@check
+def check_tool_icons_v2(r: Room):
+    # 探す道具は虫めがね、一部を書き換える道具ははさみ、一覧はフォルダの絵が、道具箱から飛ぶ
+    r.open()
+    r.page.evaluate(FLOWN)
+    for name, icon, args in [("search_files", "magnifier", {"pattern": "fetch"}), ("edit_file", "scissors", {"path": "a.js"}),
+                             ("list_files", "folder", {})]:
+        r.emit("tool_start", name=name, args=args, icon=icon)
+        r.until(f"__flown.includes('/img/icons/{icon}.png')", 4.0, f"{name} のアイコン {icon} が飛ばない")
+    assert r.page.evaluate("fetch('/img/icons/folder.png').then((x) => x.ok)"), "folder.png が読めない"
+
+
+@check
+def check_tool_note_shows_range(r: Room):
+    # 会話のメモに、読んだ行の範囲、探した文字、書き換えたファイルが出る
+    r.open()
+    r.emit("tool_start", name="read_file", args={"path": "index.html", "start_line": 120, "end_line": 160}, icon="scroll")
+    r.until(CHAT_HAS.format("index.html の 120〜160 行目"), why="読んだ範囲が出ない")
+    r.emit("tool_start", name="search_files", args={"pattern": "fetch", "glob": "*.js"}, icon="magnifier")
+    r.until(CHAT_HAS.format("「fetch」を検索（*.js）"), why="探した文字が出ない")
+    r.emit("tool_start", name="edit_file", args={"path": "app.js", "old_text": "a", "new_text": "b"}, icon="scissors")
+    r.until(CHAT_HAS.format("app.js の一部"), why="一部を書き換えたことが出ない")
+    r.shot()
+
+
+@check
+def check_file_written_diff(r: Room):
+    # ファイルを書いたメモに「変更を見る」があり、開くと差分が出る。差分のない知らせでも［開く］は出る
+    r.open()
+    r.emit("file_written", path="app.js", diff="--- app.js（今）\n+++ app.js（書き込み後）\n@@ -1 +1 @@\n-let a\n+const a\n")
+    r.until("[...document.querySelectorAll('#messages .note details summary')].some((s) => s.textContent.includes('変更を見る（+1行 −1行）'))",
+            why="書いたファイルのメモに差分がない")
+    r.page.click("#messages .note details summary")
+    r.until("document.querySelector('#messages .note details').open && document.querySelector('#messages .note pre.diff').textContent.includes('+const a')",
+            why="差分が開かない")
+    r.emit("file_written", path="old.txt")
+    r.until("[...document.querySelectorAll('#messages .note')].some((n) => n.textContent.includes('old.txt') && n.querySelector('button'))",
+            why="差分のない知らせで［開く］が出ない")
+    r.shot()
+
+
+@check
+def check_edit_file_approval(r: Room):
+    # edit_file の承認：write_file と同じカードに、差分と道具の名前が出る
+    r.open()
+    box = ask_later(r, "main", "write_file", {"path": "app.js", "new_file": False, "tool": "edit_file", "diff": DIFF})
+    r.until(BUBBLE_SHOWN, 2.0, "承認の吹き出しが出ない")
+    text = r.page.inner_text(".approval")
+    assert "edit_file" in text and "変更を見る" in text, f"カードに道具の名前か差分がない: {text}"
+    r.page.click(".approval .btn:not(.primary):not(.allow-all)")
+    assert wait_answer(box) is False
+
+
+@check
+def check_tools_editor_lists_new(r: Room):
+    # ツールの編集画面に、新しい2つが最初からある道具として出る（消せない）
+    r.open()
+    open_tools(r)
+    for name in ("edit_file", "search_files"):
+        r.until(ITEM.format(name) + " !== null", why=f"一覧に {name} が出ない")
+    r.page.click('#editor-items [data-name="edit_file"]')
+    assert r.page.is_disabled("#ed-name") and r.page.is_hidden("#ed-delete"), "edit_file を消せる"
+    r.until("document.querySelector('#ed-preview').textContent.includes('old_text')", why="AI に届く説明書が出ない")
 
 
 # ── 実行 ────────────────────────────────────────────────

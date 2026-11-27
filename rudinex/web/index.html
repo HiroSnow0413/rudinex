@@ -1077,6 +1077,14 @@ function renderState(st) {
   return st.seq;
 }
 
+// 会話のメモに出す、道具を何に使ったか（読んだ行の範囲、探した文字、書き換えたファイル）
+function toolWhat(name, a) {
+  if (name === "read_file" && (a.start_line || a.end_line)) return `${a.path} の ${a.start_line || 1}〜${a.end_line || "最後の"} 行目`;
+  if (name === "search_files") return `「${a.pattern}」を検索${a.glob ? `（${a.glob}）` : ""}${a.path && a.path !== "." ? ` ${a.path} の中` : ""}`;
+  if (name === "edit_file") return `${a.path} の一部`;
+  return a.path || "";
+}
+
 // 知らせ（SSE）を受け取ったときの動き
 const HANDLERS = {
   step(d) {
@@ -1107,7 +1115,8 @@ const HANDLERS = {
     if (S.selected === "tool") renderInspector();
     if (d.name === "delegate") return;  // 同僚の動きは sub_start で見せる
     if (d.agent === "main") room.tool = d.name;
-    note(`${d.agent === "sub" ? "同僚が" : ""}道具を使う：${d.name}${d.args.path ? "（" + d.args.path + "）" : ""}`);
+    const what = toolWhat(d.name, d.args || {});
+    note(`${d.agent === "sub" ? "同僚が" : ""}道具を使う：${d.name}${what ? "（" + what + "）" : ""}`);
     if (d.agent === "sub") {
       anim.push(`subtool:${d.name}`, (it) => { setPose($("sub"), "work"); say("sub", count(d.name, it)); }, 900, (it) => say("sub", count(d.name, it)));
       return;
@@ -1127,8 +1136,10 @@ const HANDLERS = {
   },
   file_written(d) {
     const html = /\.html?$/i.test(d.path);
+    // 差分は閉じておく（「書き込みを毎回確認」がオフでも、何が変わったかを後から見られるように）
+    const diff = d.diff ? h("details", {}, h("summary", {}, `変更を見る（${diffStat(d.diff)}）`), diffView(d.diff)) : null;
     addMsg(h("div", { class: "note" }, `${d.agent === "sub" ? "同僚が" : ""}ファイルを書きました：${folderLabel(S.folder)}/${d.path}`,
-      h("button", { class: "btn", type: "button", title: html ? "ブラウザで開きます" : "Finder やエクスプローラーで、ファイルの場所を開きます", onclick: () => api("/open", { path: d.path }) }, "開く")));
+      h("button", { class: "btn", type: "button", title: html ? "ブラウザで開きます" : "Finder やエクスプローラーで、ファイルの場所を開きます", onclick: () => api("/open", { path: d.path }) }, "開く"), diff));
   },
   skill_loaded(d) {
     S.skillsLoaded.push(d);
