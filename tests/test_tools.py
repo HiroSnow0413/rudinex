@@ -719,3 +719,12 @@ def test_declarations_have_no_limit_numbers():
     for d in DECLARATIONS:
         if d["name"] in ("list_files", "search_files"):
             assert not re.search(r"\d+ 件", d["description"]), d["description"]
+
+
+def test_search_first_hit_kept_with_long_path(tmp_path):
+    # 結果の長さが一番小さく、パスも長いとき、1件目が入らずに「見つかりませんでした」と返さない（切り詰めてでも入れる）
+    deep = "/".join(["d" * 50] * 6)  # 約 300 文字
+    put(tmp_path, f"{deep}/a.txt", "hit" + "y" * 600 + "\n")
+    out = run_tool("search_files", {"pattern": "hit"}, env(tmp_path, limits={"result_chars": 1000, "line_chars": 500}))
+    assert not out.startswith("見つかりませんでした"), out
+    assert f"{deep}/a.txt:1: hit" in out and "1 件で止めました" in out and len(out) <= 1000

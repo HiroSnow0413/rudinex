@@ -283,6 +283,8 @@ def search_files(env: ToolEnv, pattern: str, path: str = ".", glob: str = "") ->
                 continue
             hit = f"{rel}:{number}: {line[:line_chars]}"
             if len(hits) == most or size + len(hit) + 1 > budget:
+                if not hits:  # パスも行も長くて1件目から入らないときは、切り詰めてでも入れる（「見つからない」と思わせない）
+                    hits.append(hit[:budget])
                 stopped = True
                 break
             hits.append(hit)
