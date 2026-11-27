@@ -12,8 +12,8 @@ workspace/*
 !workspace/AGENTS.md
 !workspace/skills/
 workspace/skills/*
-!workspace/skills/weather-app.md
-!workspace/skills/todo-app.md
+!workspace/skills/weather-app/
+!workspace/skills/todo-app/
 
 # 開発用
 _spike/

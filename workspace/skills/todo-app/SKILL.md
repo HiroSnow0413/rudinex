@@ -1,6 +1,8 @@
 ---
 name: todo-app
-description: ToDo アプリ（HTML・CSS・JS。ブラウザの localStorage に保存）の作り方
+description: "ToDo アプリ（HTML・CSS・JS。ブラウザの localStorage に保存）の作り方"
+metadata:
+  icon: book-green
 ---
 # ToDo アプリの作り方
 

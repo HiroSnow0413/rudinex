@@ -1,6 +1,8 @@
 ---
 name: weather-app
-description: お天気アプリ（HTML・CSS・JS。Open-Meteo の API を使い、API キーは不要）の作り方
+description: "お天気アプリ（HTML・CSS・JS。Open-Meteo の API を使い、API キーは不要）の作り方"
+metadata:
+  icon: book-yellow
 ---
 # お天気アプリの作り方
 

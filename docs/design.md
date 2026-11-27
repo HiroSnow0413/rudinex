@@ -104,8 +104,8 @@ rudinex/
 └── workspace/              # エージェントの作業場
     ├── AGENTS.md           # ルールファイルのサンプル（git で管理する）
     └── skills/
-        ├── weather-app.md  # サンプルのスキル（git で管理する）
-        └── todo-app.md
+        ├── weather-app/SKILL.md  # サンプルのスキル（git で管理する）
+        └── todo-app/SKILL.md
 ```
 
 ハーネスの部品とファイルが1対1で対応するようにしている。頭脳は `brain.py`、手足は `tools.py`、ループは `agent.py`、安全装置は `safety.py`、窓口は `server.py`。授業では「どの部品がどのファイルにあるか」から説明できる。
@@ -177,8 +177,8 @@ for step in 1..上限:
 
 ### 6.4 スキル
 
-- `workspace/skills/*.md` の1ファイルが、スキル1つ。
-- ファイルの先頭に `---` で囲んだ `name:` と `description:` を書く。読み取りは自前の数行で行う（PyYAML は使わない）。
+- 形は Agent Skills。`workspace/skills/<name>/SKILL.md` の1フォルダが、スキル1つ（2026-11-27 に1ファイルの形から移した。前の形も読める。詳しくは `docs/design-editors.md` §5）。
+- ファイルの先頭に `---` で囲んだ `name:` と `description:` を書く。読み取りは自前の小さな読み取りで行う（PyYAML は使わない。`rudinex/parts.py`）。
 - ふだんシステムプロンプトに入るのは、名前と説明だけ。
 - AI が `use_skill(name)` を呼んだときに、本文がツールの結果として履歴に入る。
 - 画面では「スキル『お天気アプリ』を読み込んだ（+0.8k トークン）」と見せ、コンテキストの内訳にも出す。
