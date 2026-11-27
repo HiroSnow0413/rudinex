@@ -187,3 +187,120 @@ def test_use_skill_file_on_legacy(tmp_path):
     (tmp_path / "skills/w.md").write_text("---\nname: w\ndescription: d\n---\n本文\n", encoding="utf-8")
     out = run_tool("use_skill", {"name": "w", "file": "a.md"}, env(tmp_path))
     assert out.startswith("エラー") and "1つのファイル" in out
+
+
+# ── 道具の設定と、新しい道具 ──
+
+import json  # noqa: E402
+import shlex  # noqa: E402
+
+from rudinex.parts import save_builtin, save_custom_tool  # noqa: E402
+from rudinex.tools import declarations  # noqa: E402
+
+BUILTIN_NAMES = [d["name"] for d in DECLARATIONS]
+ARGV = f"{shlex.quote(sys.executable)} -c 'import json,sys; print(json.dumps(sys.argv[1:], ensure_ascii=False))'"
+
+
+def make_tool(root, name="echo-it", params=None, command=None, icon=""):
+    params = {"text": "言葉"} if params is None else params
+    save_custom_tool(root, name=name, description="d", parameters=params, command=command or f"{ARGV} {{text}}",
+                     icon=icon, create=True, reserved=BUILTIN_NAMES)
+
+
+def ask_env(root, approve=True):
+    asked = []
+    e = ToolEnv(root, ask=lambda kind, detail: asked.append((kind, detail)) or approve, settings={}, emit=lambda n, d: None)
+    return e, asked
+
+
+def test_declarations_apply_overrides(tmp_path):
+    save_builtin(tmp_path, name="read_file", description="短い説明", enabled=True, builtin_names=BUILTIN_NAMES)
+    save_builtin(tmp_path, name="run_command", description="", enabled=False, builtin_names=BUILTIN_NAMES)
+    make_tool(tmp_path)
+    decl = {d["name"]: d for d in declarations(tmp_path)}
+    assert "run_command" not in decl and decl["read_file"]["description"] == "短い説明"
+    assert decl["echo-it"] == {"name": "echo-it", "description": "d", "parameters": {
+        "type": "object", "properties": {"text": {"type": "string", "description": "言葉"}}, "required": ["text"]}}
+    assert DECLARATIONS[1]["description"] != "短い説明"  # 元の説明書は書き換えない
+
+
+def test_custom_tool_runs_with_approval(tmp_path):
+    make_tool(tmp_path)
+    e, asked = ask_env(tmp_path)
+    out = run_tool("echo-it", {"text": "こんにちは"}, e)
+    assert '["こんにちは"]' in out and "終了コード: 0" in out
+    # 承認のカードには、置き換えたあとのコマンドを、1つの引数だと分かる形（引用符つき）で出す
+    assert asked == [("run_command", {"command": f"{ARGV} 'こんにちは'", "tool": "echo-it"})]
+
+
+def test_custom_tool_value_is_one_argument(tmp_path):
+    # 値にスペースや ; や $(…) があっても、1つの引数のまま渡る（シェルを通さないので、ほかのコマンドは動かない）
+    make_tool(tmp_path)
+    value = "a b; touch hacked && $(touch hacked2) | cat"
+    out = run_tool("echo-it", {"text": value}, ask_env(tmp_path)[0])
+    assert json.dumps([value], ensure_ascii=False) in out
+    assert not (tmp_path / "hacked").exists() and not (tmp_path / "hacked2").exists()
+
+
+def test_custom_tool_refuses_dash_value(tmp_path):
+    make_tool(tmp_path)
+    e, asked = ask_env(tmp_path)
+    out = run_tool("echo-it", {"text": "--output=../x"}, e)
+    assert out.startswith("エラー") and asked == []
+
+
+def test_custom_tool_tools_placeholder(tmp_path):
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools/show.py").write_text("import sys\nprint('show', sys.argv[1])\n", encoding="utf-8")
+    make_tool(tmp_path, command=f"{shlex.quote(sys.executable)} {{tools}}/show.py {{text}}")
+    e, asked = ask_env(tmp_path)
+    assert "show hi" in run_tool("echo-it", {"text": "hi"}, e)
+    assert str(tmp_path.resolve() / "tools" / "show.py") in asked[0][1]["command"]
+
+
+def test_custom_tool_rejected_by_user(tmp_path):
+    make_tool(tmp_path)
+    assert "拒否" in run_tool("echo-it", {"text": "hi"}, ask_env(tmp_path, approve=False)[0])
+
+
+@pytest.mark.parametrize("args", [{}, {"text": "a", "x": "b"}, {"text": 3}])
+def test_custom_tool_missing_or_extra_args(tmp_path, args):
+    make_tool(tmp_path)
+    e, asked = ask_env(tmp_path)
+    assert run_tool("echo-it", args, e).startswith("エラー") and asked == []
+
+
+def test_custom_tool_refuses_bat_on_windows(tmp_path, monkeypatch):
+    # Windows の .bat と .cmd は cmd.exe が引数を読むので、値の中の & で別のコマンドが動いてしまう
+    make_tool(tmp_path, command="npm run {text}")
+    monkeypatch.setattr(tools, "_windows", lambda: True)
+    monkeypatch.setattr(tools.shutil, "which", lambda name, *a, **k: "C:/Program Files/nodejs/npm.CMD")
+    e, asked = ask_env(tmp_path)
+    out = run_tool("echo-it", {"text": "build"}, e)
+    assert out.startswith("エラー") and ".cmd" in out and asked == []
+
+
+def test_custom_tool_program_not_found(tmp_path):
+    make_tool(tmp_path, command="no-such-program-xyz {text}")
+    e, asked = ask_env(tmp_path)
+    assert run_tool("echo-it", {"text": "a"}, e).startswith("エラー") and asked == []
+
+
+def test_write_file_cannot_touch_tools_folder(tmp_path):
+    # AI が builtin.json を書き換えて、オフにした run_command を戻したり、道具を作ったりできないように
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools/a.json").write_text("{}", encoding="utf-8")
+    events = []
+    for path in ["tools/builtin.json", "Tools/x.json", "./tools/../tools/a.json", "TOOLS/y.json"]:
+        out = run_tool("write_file", {"path": path, "content": "{}"}, env(tmp_path, confirm=False, events=events))
+        assert out.startswith("エラー"), path
+    assert sorted(p.name for p in (tmp_path / "tools").iterdir()) == ["a.json"]
+    assert [e for e in events if e[0] == "sandbox_blocked"]  # 部屋の柵が止める
+    assert run_tool("read_file", {"path": "tools/a.json"}, env(tmp_path)) == "{}"  # 読むことはできる
+
+
+def test_app_folder_named_tools_is_writable(tmp_path):
+    # 作業フォルダの中の tools/ は、アプリのフォルダなので書ける
+    (tmp_path / "app").mkdir()
+    e = ToolEnv(tmp_path / "app", ask=lambda k, d: True, settings={"confirm_write": False}, emit=lambda n, d: None, rules=tmp_path)
+    assert "書き込みました" in run_tool("write_file", {"path": "tools/x.js", "content": "x"}, e)

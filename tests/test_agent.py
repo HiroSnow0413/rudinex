@@ -259,3 +259,42 @@ def test_skill_list_only_when_use_skill_is_given(tmp_path):
         run_agent("x", [], **deps(tmp_path), call=call)
         assert ("skills_index" in [s["kind"] for s in seen[1][0]]) is expected
         assert "skills_index" in [s["kind"] for s in seen[0][0]]  # 親には送る
+
+
+def test_disabled_tool_not_given_to_anyone(tmp_path):
+    from rudinex.parts import save_builtin
+    from rudinex.tools import DECLARATIONS
+
+    save_builtin(tmp_path, name="run_command", description="", enabled=False, builtin_names=[d["name"] for d in DECLARATIONS])
+    write_agent(tmp_path, "checker", "tools: run_command, read_file\n")
+    seen, call = delegating("checker")
+    run_agent("x", [], **deps(tmp_path), call=call)
+    assert "run_command" not in seen[0][1] and seen[1][1] == ["read_file"]
+    seen, call = delegating("")  # 名前のない同僚にも渡らない
+    run_agent("x", [], **deps(tmp_path), call=call)
+    assert "run_command" not in seen[1][1]
+
+
+def test_custom_tool_given_to_parent_and_sub(tmp_path):
+    from rudinex.parts import save_custom_tool
+    from rudinex.tools import DECLARATIONS
+
+    save_custom_tool(tmp_path, name="show", description="d", parameters={}, command="date", icon="", create=True,
+                     reserved=[d["name"] for d in DECLARATIONS])
+    seen, call = delegating("")
+    run_agent("x", [], **deps(tmp_path), call=call)
+    assert "show" in seen[0][1] and "show" in seen[1][1]
+
+
+def test_tool_start_has_icon(tmp_path):
+    from rudinex.parts import save_custom_tool
+    from rudinex.tools import DECLARATIONS
+
+    save_custom_tool(tmp_path, name="show", description="d", parameters={}, command="date", icon="gear", create=True,
+                     reserved=[d["name"] for d in DECLARATIONS])
+    replies = iter([reply(tool_calls=[{"name": "list_files", "args": {}}, {"name": "show", "args": {}}]), reply(text="ok")])
+    events = []
+    d = deps(tmp_path, events)
+    d["approvals"].allow_all(True)
+    run_agent("x", [], **d, call=lambda s, h, t, m: next(replies))
+    assert [e[1]["icon"] for e in events if e[0] == "tool_start"] == ["magnifier", "gear"]

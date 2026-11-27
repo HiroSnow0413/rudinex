@@ -15,9 +15,12 @@ from typing import Callable
 from rudinex import brain
 from rudinex.parts import load_agents, map_tools
 from rudinex.safety import Approvals
-from rudinex.tools import DECLARATIONS, ToolEnv, run_tool
+from rudinex.tools import ToolEnv, declarations, run_tool, tool_icon
 
-SUB_TOOLS = [d for d in DECLARATIONS if d["name"] != "delegate"]  # サブエージェントには delegate を渡さない（子がさらに子を作れないように）
+
+def sub_tools(root: Path) -> list[dict]:
+    """サブエージェントに渡せる道具。delegate は渡さない（子がさらに子を作れないように）。"""
+    return [d for d in declarations(root) if d["name"] != "delegate"]
 
 MAX_STEPS = 10  # 1つの指示で AI に問い合わせる回数の上限（親）
 SUB_MAX_STEPS = 5  # サブエージェントの上限
@@ -92,7 +95,7 @@ def run_agent(
     def say(event: str, **data) -> None:  # 画面への知らせ。どのエージェントのものかを必ず付ける
         emit(event, {"agent": agent, **data})
 
-    tools = DECLARATIONS if agent == "main" else SUB_TOOLS
+    tools = declarations(rules) if agent == "main" else sub_tools(rules)  # 画面の［ツール］の設定を重ねた説明書
     if profile and profile["tools"] is not None:  # 名前のあるサブエージェントは、選んだ道具だけ
         tools = [d for d in tools if d["name"] in profile["tools"]]
     given = {t["name"] for t in tools}
@@ -141,7 +144,7 @@ def run_agent(
             if stop.is_set():  # 停止が押されたら、残りの道具は動かさない（結果だけは AI に返す決まり）
                 history.append({"role": "tool", "name": c["name"], "result": "停止ボタンが押されたので、実行しませんでした。", "id": c.get("id")})
                 continue
-            say("tool_start", name=c["name"], args=c["args"])
+            say("tool_start", name=c["name"], args=c["args"], icon=tool_icon(rules, c["name"]))
             if c["name"] not in given:  # 渡していない道具は動かさない（説明書にない道具を、AI が呼ぶこともあるため）
                 result = f"エラー: {c['name']} は、渡されていない道具なので使えません。"
             elif c["name"] == "delegate":
@@ -172,7 +175,7 @@ def _delegate(task: str, name: str, *, emit, approvals, settings, stop, workspac
         found = agents.get(name)
         if found is None:
             return f"エラー: {name} というサブエージェントはありません。あるのは: {', '.join(agents) or 'なし'}（agent を省くと、名前のない同僚に任せます）"
-        mapped, _ = map_tools(found["tools"], [d["name"] for d in SUB_TOOLS])  # Claude Code の名前（Read など）も読み替える
+        mapped, _ = map_tools(found["tools"], [d["name"] for d in sub_tools(rules)])  # Claude Code の名前（Read など）も読み替える
         profile = {
             "name": name,
             "body": found["body"],

@@ -33,7 +33,7 @@ from urllib.parse import parse_qs, urlparse
 from dotenv import load_dotenv, set_key
 
 from rudinex import __version__
-from rudinex.agent import SUB_TOOLS, run_agent
+from rudinex.agent import run_agent, sub_tools
 from rudinex.brain import auth_method, available_models, key_hint, model_name, price_page, reset_client
 from rudinex.parts import PartError, delete_agent, delete_skill, load_agents, load_skills, map_tools, save_agent, save_skill
 from rudinex.safety import Approvals, SandboxError, resolve_in_workspace
@@ -282,7 +282,8 @@ class Handler(BaseHTTPRequestHandler):
             items = [{k: s[k] for k in ("name", "description", "body", "icon", "files", "legacy")} for s in skills]
             return self._json({"items": items, "icons": icon_names()})
         if kind == "agents":
-            known, models = [d["name"] for d in SUB_TOOLS], available_models()
+            subs = sub_tools(root)
+            known, models = [d["name"] for d in subs], available_models()
             items = []
             for name, a in load_agents(root).items():
                 mapped, unknown = map_tools(a["tools"], known)
@@ -294,7 +295,7 @@ class Handler(BaseHTTPRequestHandler):
                     "tool_map": {t: (map_tools([t], known)[0] or [None])[0] for t in a["tools"]},
                     "model_ok": not a["model"] or a["model"] in models,  # 選べないモデルなら、親と同じモデルで動く
                 })
-            tools = [{"name": d["name"], "description": d["description"]} for d in SUB_TOOLS]
+            tools = [{"name": d["name"], "description": d["description"]} for d in subs]
             return self._json({"items": items, "icons": icon_names(), "tools": tools, "models": models})
         return self._send(HTTPStatus.NOT_FOUND)
 

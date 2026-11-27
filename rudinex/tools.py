@@ -6,10 +6,15 @@ Function Calling の仕組み：
   3. Rudinex（このプログラム）が run_tool() で実際に実行し、結果を AI に返す
 
 delegate（サブエージェント）だけは、ループそのものを使うので agent.py が処理します。
+
+画面の［ツール］で、最初からある道具の説明を書き換えたり、オフにしたりできます（declarations）。
+コマンドのひな形で、新しい道具も作れます（run_custom_tool）。
 """
 
 import locale
 import os
+import shlex
+import shutil
 import signal
 import subprocess
 import threading
@@ -18,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from rudinex.parts import load_skills
+from rudinex.parts import check_template, load_builtin, load_custom_tools, load_skills
 from rudinex.safety import SandboxError, make_diff, resolve_in_workspace
 
 MAX_RESULT_CHARS = 10_000  # これより長い結果は切り詰める（トークンの節約）
@@ -82,6 +87,40 @@ DECLARATIONS = [
 ]
 
 
+# 部屋で飛ばす、道具のアイコン（rudinex/web/img/icons/ の名前）。新しい道具は、選んだアイコン（なければ工具）
+BUILTIN_ICONS = {"list_files": "magnifier", "read_file": "scroll", "write_file": "pencil", "run_command": "terminal",
+                 "use_skill": "book-blue", "delegate": "robot-blue"}
+DEFAULT_TOOL_ICON = "wrench"
+
+
+def declarations(root: Path) -> list[dict]:
+    """AI に渡す道具の説明書。最初からある道具（オフにしたものを除き、書き換えた説明を重ねる）と、新しい道具。
+
+    root は tools/ があるフォルダ（workspace の直下）。設定は指示ごとに読み直すので、変えると次の指示から効きます。
+    """
+    overrides = load_builtin(root)
+    out = []
+    for d in DECLARATIONS:
+        change = overrides.get(d["name"], {})
+        if change.get("enabled") is not False:
+            out.append({**d, "description": change.get("description", d["description"])})
+    for name, tool in load_custom_tools(root).items():
+        props = {k: _text(v) for k, v in tool["parameters"].items()}
+        out.append({"name": name, "description": tool["description"], "parameters": _params(props, list(props))})
+    return out
+
+
+def tool_icon(root: Path, name: str) -> str:
+    if name in BUILTIN_ICONS:
+        return BUILTIN_ICONS[name]
+    tool = load_custom_tools(root).get(name)
+    return (tool and tool["icon"]) or DEFAULT_TOOL_ICON
+
+
+def _windows() -> bool:
+    return os.name == "nt"
+
+
 @dataclass
 class ToolEnv:
     """道具が使う環境。"""
@@ -111,8 +150,18 @@ def read_file(env: ToolEnv, path: str) -> str:
     return resolve_in_workspace(env.workspace, path).read_text(encoding="utf-8", errors="replace")
 
 
+def _in_tools_folder(env: ToolEnv, target: Path) -> bool:
+    """target が workspace/tools/（道具の設定の置き場）の中か。大文字と小文字だけが違う書き方も同じとみなす。"""
+    root = (env.rules or env.workspace).resolve()
+    parts = target.relative_to(root).parts if target.is_relative_to(root) else ()
+    return bool(parts) and parts[0].lower() == "tools"
+
+
 def write_file(env: ToolEnv, path: str, content: str) -> str:
     target = resolve_in_workspace(env.workspace, path)
+    if _in_tools_folder(env, target):
+        # AI が builtin.json を書き換えて、オフにした道具を戻したり、新しい道具を作ったりできないように
+        raise SandboxError(f"workspace/tools/ には書けません（道具の設定は、画面の［ツール］で人が変えます）: {path}")
     old = target.read_text(encoding="utf-8", errors="replace") if target.exists() else ""
     if env.settings.get("confirm_write", True):
         detail = {"path": path, "diff": make_diff(path, old, content), "new_file": not target.exists()}
@@ -151,11 +200,46 @@ def run_command(env: ToolEnv, command: str) -> str:
     # コマンドは毎回かならず人が承認する（この確認は設定で外せません）
     if not env.ask("run_command", {"command": command}):
         return "ユーザーがコマンドの実行を拒否しました。"
+    return _execute(env, command, shell=True)
+
+
+def run_custom_tool(env: ToolEnv, name: str, tool: dict, args: dict) -> str:
+    """コマンドのひな形の道具を動かす。{引数名} の語を AI が渡した値に丸ごと置き換え、シェルを通さずに実行する。
+
+    値にスペースや ; や && があっても、1つの引数のまま渡るので、ひな形にないコマンドは動きません。
+    """
+    params = tool["parameters"]
+    if set(args) != set(params) or not all(isinstance(v, str) for v in args.values()):
+        return f"エラー: 引数が正しくありません。この道具の引数は {', '.join(params) or 'なし'} です（どれも文字）。"
+    for key, value in args.items():
+        if value.startswith("-"):
+            return f"エラー: 引数 {key} の値を「-」で始めることはできません（オプションとして読まれないように）。"
+    tools_dir = str((env.rules or env.workspace).resolve() / "tools")
+    argv = [args[w[1:-1]] if w[1:-1] in params and w == f"{{{w[1:-1]}}}" else w.replace("{tools}", tools_dir)
+            for w in check_template(tool["command"], params)]
+    program = argv[0]
+    if "/" in program or "\\" in program:  # パスで書いたプログラムは、作業フォルダからの場所で探す
+        found = Path(env.workspace, program)
+        exe = str(found) if found.is_file() else None
+    else:
+        exe = shutil.which(program)
+    if exe is None:
+        return f"エラー: {program} というプログラムが見つかりません。"
+    if _windows() and exe.lower().endswith((".bat", ".cmd")):
+        return ("エラー: .bat と .cmd のプログラムは、新しい道具からは動かせません"
+                "（引数を cmd.exe が読むので、値の中の & などで、別のコマンドが動いてしまうため）。")
+    if not env.ask("run_command", {"command": shlex.join(argv), "tool": name}):  # 毎回、置き換えたあとのコマンドを人が承認する
+        return "ユーザーがコマンドの実行を拒否しました。"
+    return _execute(env, [exe, *argv[1:]], shell=False)
+
+
+def _execute(env: ToolEnv, command: str | list[str], shell: bool) -> str:
+    """コマンドを作業フォルダで動かし、出力を返す。60 秒で打ち切り、停止ボタンで止まる。"""
     # 新しいプロセスグループで起動しておくと、時間切れのときに子プロセスまでまとめて止められる
     group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
     with subprocess.Popen(
         command,
-        shell=True,
+        shell=shell,
         cwd=env.workspace,
         stdin=subprocess.DEVNULL,  # 入力待ちで止まらないように、入力は渡さない
         stdout=subprocess.PIPE,
@@ -213,10 +297,11 @@ def run_tool(name: str, args: dict, env: ToolEnv) -> str:
     エラーを文章で返すと、AI はそれを読んで別のやり方を考えられます。
     """
     func = _TOOLS.get(name)
-    if func is None:
+    custom = None if func else load_custom_tools(env.rules or env.workspace).get(name)
+    if func is None and custom is None:
         return f"エラー: {name} という道具はありません。"
     try:
-        result = func(env, **args)
+        result = func(env, **args) if func else run_custom_tool(env, name, custom, args)
     except SandboxError as e:
         env.emit("sandbox_blocked", {"agent": env.agent, "path": str(args.get("path") or args.get("file") or "")})
         return f"エラー: {e}"
