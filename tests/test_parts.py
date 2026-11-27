@@ -273,7 +273,7 @@ def test_file_list_is_capped_and_skips_hidden_folders(tmp_path):
 
 from rudinex.parts import delete_agent, load_agents, map_tools, save_agent  # noqa: E402
 
-KNOWN = ["list_files", "read_file", "write_file", "run_command", "use_skill"]
+KNOWN = ["list_files", "search_files", "read_file", "edit_file", "write_file", "run_command", "use_skill"]
 
 
 def test_agent_round_trip(tmp_path):
@@ -325,8 +325,9 @@ def test_agent_tools_value_quoted(tmp_path):
 
 
 def test_map_tools():
-    names = ["Read", "Write", "Edit", "Bash(git:*)", "Glob", "LS", "Grep", "read_file", "use_skill", "delegate"]
-    assert map_tools(names, KNOWN) == (["read_file", "write_file", "run_command", "list_files", "use_skill"], ["Grep", "delegate"])
+    names = ["Read", "Write", "Edit", "MultiEdit", "Bash(git:*)", "Glob", "LS", "Grep", "WebFetch", "read_file", "use_skill", "delegate"]
+    assert map_tools(names, KNOWN) == (["read_file", "write_file", "edit_file", "run_command", "list_files", "search_files", "use_skill"],
+                                       ["WebFetch", "delegate"])
 
 
 def test_agent_create_refuses_case_collision(tmp_path):

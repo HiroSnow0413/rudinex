@@ -209,7 +209,7 @@ def test_delegate_to_named_agent(tmp_path):
 
 
 def test_delegate_maps_claude_code_tools(tmp_path):
-    write_agent(tmp_path, "reviewer", "tools: Read, Grep, Bash(git:*)\n")
+    write_agent(tmp_path, "reviewer", "tools: Read, WebFetch, Bash(git:*)\n")
     seen, call = delegating("reviewer")
     run_agent("x", [], **deps(tmp_path), call=call)
     assert seen[1][1] == ["read_file", "run_command"]
@@ -219,7 +219,7 @@ def test_delegate_without_tools_field_gets_all_but_delegate(tmp_path):
     write_agent(tmp_path, "helper", "")
     seen, call = delegating("helper")
     run_agent("x", [], **deps(tmp_path), call=call)
-    assert seen[1][1] == ["list_files", "search_files", "read_file", "write_file", "run_command", "use_skill"]
+    assert seen[1][1] == ["list_files", "search_files", "read_file", "edit_file", "write_file", "run_command", "use_skill"]
 
 
 def test_delegate_unknown_model_uses_parent(tmp_path):
@@ -317,3 +317,12 @@ def test_tool_end_sends_whole_result(tmp_path):
     replies = iter([reply(tool_calls=[{"name": "read_file", "args": {"path": "a.txt"}}]), reply(text="ok")])
     run_agent("x", [], **deps(tmp_path, events), call=lambda s, h, t, m: next(replies))
     assert next(e[1]["result"] for e in events if e[0] == "tool_end") == "z" * 3000
+
+
+def test_checker_gets_no_edit_line(tmp_path):
+    write_agent(tmp_path, "checker", "tools: list_files, read_file, search_files\n")
+    seen, call = delegating("checker")
+    run_agent("x", [], **deps(tmp_path), call=call)
+    parent, child = seen[0][0][0]["text"], seen[1][0][0]["text"]
+    assert "edit_file" in parent and "search_files" in parent
+    assert "edit_file" not in child and "search_files" in child

@@ -21,7 +21,7 @@ def env(tmp_path, approve=True, confirm=True, events=None):
 
 def test_declarations_order():
     names = [d["name"] for d in DECLARATIONS]
-    assert names == ["list_files", "search_files", "read_file", "write_file", "run_command", "use_skill", "delegate"]
+    assert names == ["list_files", "search_files", "read_file", "edit_file", "write_file", "run_command", "use_skill", "delegate"]
 
 
 def test_write_then_read(tmp_path):
@@ -135,7 +135,8 @@ def test_write_file_tells_screen_where_it_wrote(tmp_path):
     # 画面が［開く］を出せるように、書いた場所を知らせる（./ などは付けずに）
     events = []
     run_tool("write_file", {"path": "./app/index.html", "content": "<p>hi</p>"}, env(tmp_path, confirm=False, events=events))
-    assert ("file_written", {"agent": "main", "path": "app/index.html"}) in events
+    written = next(d for name, d in events if name == "file_written")
+    assert (written["agent"], written["path"]) == ("main", "app/index.html")
 
 
 def test_skills_come_from_rules_folder(tmp_path):
@@ -525,3 +526,78 @@ def test_search_outside_path_blocked(tmp_path):
     events = []
     out = run_tool("search_files", {"pattern": "x", "path": "../"}, env(tmp_path, events=events))
     assert out.startswith("エラー:") and events[0][0] == "sandbox_blocked"
+
+
+# ── edit_file ─────────────────────────────────────
+
+
+def edit(root, path="a.txt", old="b", new="B", e=None):
+    return run_tool("edit_file", {"path": path, "old_text": old, "new_text": new}, e or env(root))
+
+
+def test_edit_file_once(tmp_path):
+    (tmp_path / "a.txt").write_text("a\nb\nc\n")
+    out = edit(tmp_path, old="b", new="B1\nB2")
+    assert (tmp_path / "a.txt").read_text() == "a\nB1\nB2\nc\n"
+    assert "1 か所" in out and "−1 行 +2 行" in out
+
+
+def test_edit_file_not_found(tmp_path):
+    (tmp_path / "a.txt").write_text("a\n")
+    out = edit(tmp_path, old="zzz")
+    assert out.startswith("エラー:") and "見つかりません" in out and (tmp_path / "a.txt").read_text() == "a\n"
+
+
+def test_edit_file_ambiguous(tmp_path):
+    (tmp_path / "a.txt").write_text("b\nb\n")
+    out = edit(tmp_path)
+    assert out.startswith("エラー:") and "2 か所" in out and (tmp_path / "a.txt").read_text() == "b\nb\n"
+
+
+@pytest.mark.parametrize("path,old,new", [("a.txt", "", "x"), ("a.txt", "b", "b"), ("none.txt", "b", "B")])
+def test_edit_file_bad_args(tmp_path, path, old, new):
+    (tmp_path / "a.txt").write_text("b\n")
+    assert edit(tmp_path, path=path, old=old, new=new).startswith("エラー:")
+    assert (tmp_path / "a.txt").read_text() == "b\n"
+
+
+def test_edit_file_keeps_crlf(tmp_path):
+    (tmp_path / "a.txt").write_bytes(b"a\r\nb\r\nc\r\n")
+    assert "書き換えました" in edit(tmp_path, old="a\nb", new="A\nB")
+    assert (tmp_path / "a.txt").read_bytes() == b"A\r\nB\r\nc\r\n"
+
+
+@pytest.mark.parametrize("data", [b"a\r\nb\nc\r\n", "あいう\nb\n".encode("cp932")])
+def test_edit_file_refuses_mixed_newlines_and_non_utf8(tmp_path, data):
+    (tmp_path / "a.txt").write_bytes(data)
+    assert edit(tmp_path).startswith("エラー:")
+    assert (tmp_path / "a.txt").read_bytes() == data
+
+
+def test_edit_file_approval(tmp_path):
+    (tmp_path / "a.txt").write_text("b\n")
+    e, asked = ask_env(tmp_path, approve=False)
+    e.settings["confirm_write"] = True
+    assert "拒否" in edit(tmp_path, e=e) and (tmp_path / "a.txt").read_text() == "b\n"
+    kind, detail = asked[0]
+    assert kind == "write_file" and detail["tool"] == "edit_file" and detail["new_file"] is False and detail["path"] == "a.txt"
+    assert "-b" in detail["diff"] and "+B" in detail["diff"]
+    e, asked = ask_env(tmp_path, approve=False)
+    e.settings["confirm_write"] = False
+    assert "書き換えました" in edit(tmp_path, e=e) and not asked
+
+
+@pytest.mark.parametrize("path", ["tools/x.json", "Tools/x.json"])
+def test_edit_file_cannot_touch_tools_folder(tmp_path, path):
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools/x.json").write_text('{"b": 1}')
+    out = edit(tmp_path, path=path, old="1", new="2")
+    assert out.startswith("エラー:") and "tools/" in out and (tmp_path / "tools/x.json").read_text() == '{"b": 1}'
+
+
+def test_file_written_has_diff(tmp_path):
+    events = []
+    run_tool("write_file", {"path": "a.txt", "content": "b\n"}, env(tmp_path, confirm=False, events=events))
+    edit(tmp_path, e=env(tmp_path, confirm=False, events=events))
+    diffs = [d["diff"] for name, d in events if name == "file_written"]
+    assert len(diffs) == 2 and "+b" in diffs[0] and "-b" in diffs[1] and "+B" in diffs[1]

@@ -41,8 +41,8 @@ YAML_WORDS = {"y", "n", "yes", "no", "on", "off", "true", "false", "null"}  # �
 LINKED = "workspace の外（リンクの先）にあるので、ここでは書き換えも削除もできません。"
 AGENT_KEYS = ("name", "description", "tools", "model", "icon")  # サブエージェントで Rudinex が読み書きする項目
 # Claude Code の道具の名前 → Rudinex の道具の名前（Claude Code から持ち込んだサブエージェントのため）
-CLAUDE_TOOLS = {"Read": "read_file", "Write": "write_file", "Edit": "write_file", "MultiEdit": "write_file",
-                "Bash": "run_command", "Glob": "list_files", "LS": "list_files"}
+CLAUDE_TOOLS = {"Read": "read_file", "Write": "write_file", "Edit": "edit_file", "MultiEdit": "edit_file",
+                "Bash": "run_command", "Glob": "list_files", "LS": "list_files", "Grep": "search_files"}
 TOOLS_PLAIN = re.compile(r"[A-Za-z][\w.()*-]*(?:, [A-Za-z][\w.()*-]*)*")  # 引用符なしで YAML に書ける tools: の値
 
 

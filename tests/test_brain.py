@@ -184,3 +184,10 @@ def test_no_tools_sends_no_declarations(monkeypatch):
     monkeypatch.setattr(brain, "_get_client", lambda: type("Client", (), {"models": Models()})())
     out = brain.call_model([{"kind": "rules", "label": "基本ルール", "text": "r"}], [{"role": "user", "text": "hi"}], [], "m")
     assert out["text"] == "ok" and not seen["config"].tools
+
+
+def test_prompt_edit_and_search_lines(tmp_path):
+    plain = build_system_prompt(tmp_path)[0]["text"]
+    assert "edit_file" not in plain and "search_files" not in plain
+    both = build_system_prompt(tmp_path, with_edit=True, with_search=True)[0]["text"]
+    assert "edit_file" in both and "search_files" in both

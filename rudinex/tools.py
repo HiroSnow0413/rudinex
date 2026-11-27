@@ -84,8 +84,21 @@ DECLARATIONS = [
         ),
     },
     {
+        "name": "edit_file",
+        "description": "workspace の中のファイルの一部を書き換える。old_text（今の文字）を new_text に置き換える。"
+        "old_text は空白や改行も今の中身と同じに書き、ファイルの中でちょうど1か所に当たるようにする（read_file で確かめてから使う）。",
+        "parameters": _params(
+            {
+                "path": _text("書き換えるファイルのパス（workspace からの相対パス）"),
+                "old_text": _text("置き換える前の文字（今のファイルの中身と同じに書く）"),
+                "new_text": _text("置き換えたあとの文字。空にすると old_text を消す。"),
+            },
+            ["path", "old_text", "new_text"],
+        ),
+    },
+    {
         "name": "write_file",
-        "description": "workspace の中にファイルを作る。すでにあれば中身を全部置き換える。",
+        "description": "workspace の中にファイルを作る。すでにあれば中身を全部置き換える。一部だけ直すときは edit_file を使う。",
         "parameters": _params(
             {"path": _text("書くファイルのパス（workspace からの相対パス）"), "content": _text("ファイルの中身の全文")},
             ["path", "content"],
@@ -121,7 +134,7 @@ DECLARATIONS = [
 
 
 # 部屋で飛ばす、道具のアイコン（rudinex/web/img/icons/ の名前）。新しい道具は、選んだアイコン（なければ工具）
-BUILTIN_ICONS = {"list_files": "folder", "search_files": "magnifier", "read_file": "scroll", "write_file": "pencil", "run_command": "terminal",
+BUILTIN_ICONS = {"list_files": "folder", "search_files": "magnifier", "read_file": "scroll", "edit_file": "scissors", "write_file": "pencil", "run_command": "terminal",
                  "use_skill": "book-blue", "delegate": "robot-blue"}
 DEFAULT_TOOL_ICON = "wrench"
 
@@ -330,20 +343,69 @@ def _in_tools_folder(env: ToolEnv, target: Path) -> bool:
     return bool(parts) and parts[0].casefold() == "tools"
 
 
-def write_file(env: ToolEnv, path: str, content: str) -> str:
+def _writable(env: ToolEnv, path: str) -> Path:
+    """書いてよい場所に直す。workspace の外と workspace/tools/ は SandboxError。"""
     target = resolve_in_workspace(env.workspace, path)
     if _in_tools_folder(env, target):
         # AI が builtin.json を書き換えて、オフにした道具を戻したり、新しい道具を作ったりできないように
         raise SandboxError(f"workspace/tools/ には書けません（道具の設定は、画面の［ツール］で人が変えます）: {path}")
+    return target
+
+
+def _written(env: ToolEnv, target: Path, diff: str) -> None:
+    """画面に［開く］と差分を出す。"""
+    env.emit("file_written", {"agent": env.agent, "path": target.relative_to(env.workspace.resolve()).as_posix(), "diff": diff})
+
+
+def write_file(env: ToolEnv, path: str, content: str) -> str:
+    target = _writable(env, path)
     old = target.read_text(encoding="utf-8", errors="replace") if target.exists() else ""
+    diff = make_diff(path, old, content)
     if env.settings.get("confirm_write", True):
-        detail = {"path": path, "diff": make_diff(path, old, content), "new_file": not target.exists()}
-        if not env.ask("write_file", detail):
+        if not env.ask("write_file", {"path": path, "diff": diff, "new_file": not target.exists()}):
             return "ユーザーが書き込みを拒否しました。"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(content, encoding="utf-8")
-    env.emit("file_written", {"agent": env.agent, "path": target.relative_to(env.workspace.resolve()).as_posix()})  # 画面に［開く］を出す
+    _written(env, target, diff)
     return f"{path} に書き込みました（{len(content)} 文字）。"
+
+
+def edit_file(env: ToolEnv, path: str, old_text: str, new_text: str) -> str:
+    """old_text をファイルの中で1か所だけ探して、new_text に置き換える。"""
+    target = _writable(env, path)
+    if not old_text:
+        return "エラー: old_text が空です。新しいファイルは write_file で作ってください。"
+    if old_text == new_text:
+        return "エラー: old_text と new_text が同じなので、何も変わりません。"
+    if not target.is_file():
+        return f"エラー: ファイルがありません: {path}（新しいファイルは write_file で作ってください）"
+    try:
+        with open(target, encoding="utf-8", newline="") as f:  # newline="" で、改行の形（LF か CRLF）をそのまま読む
+            old = f.read()
+    except UnicodeDecodeError:
+        return f"エラー: {path} は UTF-8 で読めないので、書き換えません（書き戻すと文字化けで壊れるため）。"
+    crlf = old.count("\r\n")
+    if crlf and old.count("\n") > crlf:
+        return f"エラー: {path} は改行に LF と CRLF が混ざっているので、書き換えません。write_file で全体を書き直してください。"
+    if crlf:  # AI は LF で書いてくるので、ファイルに合わせて CRLF に直してから探す
+        old_text, new_text = (s.replace("\r\n", "\n").replace("\n", "\r\n") for s in (old_text, new_text))
+    count = old.count(old_text)
+    if count == 0:
+        return "エラー: old_text が見つかりません。read_file で今の中身を確かめて、空白や改行も同じに書いてください。"
+    if count > 1:
+        return f"エラー: old_text が {count} か所にあります。前後の行も含めて、1か所に決まるように書いてください。"
+    content = old.replace(old_text, new_text, 1)
+    diff = make_diff(path, old.replace("\r\n", "\n"), content.replace("\r\n", "\n"))
+    if env.settings.get("confirm_write", True):
+        if not env.ask("write_file", {"path": path, "diff": diff, "new_file": False, "tool": "edit_file"}):
+            return "ユーザーが書き込みを拒否しました。"
+    with open(target, "w", encoding="utf-8", newline="") as f:  # 改行の形を変えずに書き戻す
+        f.write(content)
+    _written(env, target, diff)
+    body = diff.splitlines()[2:]  # 頭の2行（--- と +++）は、ファイルの名前
+    removed = sum(line.startswith("-") for line in body)
+    added = sum(line.startswith("+") for line in body)
+    return f"{path} の 1 か所を書き換えました（−{removed} 行 +{added} 行）。"
 
 
 def _decode(data: bytes, fallback: str | None = None) -> str:
@@ -465,7 +527,7 @@ def use_skill(env: ToolEnv, name: str, file: str = "") -> str:
     return text
 
 
-_TOOLS = {f.__name__: f for f in (list_files, search_files, read_file, write_file, run_command, use_skill)}
+_TOOLS = {f.__name__: f for f in (list_files, search_files, read_file, edit_file, write_file, run_command, use_skill)}
 
 
 def run_tool(name: str, args: dict, env: ToolEnv) -> str:

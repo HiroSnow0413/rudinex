@@ -352,7 +352,7 @@ AGENT = {"name": "checker", "description": "確かめる", "body": "あなたは
 def test_parts_agents_crud(srv, tmp_path):
     listed = get_json(srv, "/parts/agents")
     assert listed["items"] == [] and "robot-green" in listed["icons"]
-    assert [t["name"] for t in listed["tools"]] == ["list_files", "search_files", "read_file", "write_file", "run_command", "use_skill"]
+    assert [t["name"] for t in listed["tools"]] == ["list_files", "search_files", "read_file", "edit_file", "write_file", "run_command", "use_skill"]
     assert "gemini-3.5-flash-lite" in listed["models"]
     assert request(srv, "POST", "/parts/agents", AGENT).status == 200
     assert request(srv, "POST", "/parts/agents", AGENT).status == 409
@@ -363,16 +363,16 @@ def test_parts_agents_crud(srv, tmp_path):
                     "tool_map": {"list_files": "list_files", "read_file": "read_file"}, "off_tools": []}
     assert request(srv, "POST", "/parts/agents", {**AGENT, "tools": [], "model": "", "create": False}).status == 200
     item = get_json(srv, "/parts/agents")["items"][0]
-    assert (item["mapped"], item["model_ok"]) == (["list_files", "search_files", "read_file", "write_file", "run_command", "use_skill"], True)
+    assert (item["mapped"], item["model_ok"]) == (["list_files", "search_files", "read_file", "edit_file", "write_file", "run_command", "use_skill"], True)
     assert request(srv, "POST", "/parts/agents/delete", {"name": "checker"}).status == 200
     assert not (tmp_path / "agents/checker.md").exists()
 
 
 def test_parts_agents_claude_code_file(srv, tmp_path):
     (tmp_path / "agents").mkdir()
-    (tmp_path / "agents/reviewer.md").write_text("---\nname: reviewer\ndescription: d\ntools: Read, Grep\nmodel: sonnet\n---\n", encoding="utf-8")
+    (tmp_path / "agents/reviewer.md").write_text("---\nname: reviewer\ndescription: d\ntools: Read, WebFetch\nmodel: sonnet\n---\n", encoding="utf-8")
     item = get_json(srv, "/parts/agents")["items"][0]
-    assert (item["mapped"], item["unknown_tools"], item["model_ok"]) == (["read_file"], ["Grep"], False)
+    assert (item["mapped"], item["unknown_tools"], item["model_ok"]) == (["read_file"], ["WebFetch"], False)
 
 
 @pytest.mark.parametrize("change", [
@@ -398,9 +398,9 @@ def test_parts_agents_changed_event(srv):
 def test_parts_agents_tool_map(srv, tmp_path):
     # 画面が、もとの名前（Read など）のまま保存できるように、名前ごとの読み替えを返す
     (tmp_path / "agents").mkdir()
-    (tmp_path / "agents/r.md").write_text("---\nname: r\ndescription: d\ntools: Read, Grep, Bash(git:*)\n---\n", encoding="utf-8")
+    (tmp_path / "agents/r.md").write_text("---\nname: r\ndescription: d\ntools: Read, WebFetch, Bash(git:*)\n---\n", encoding="utf-8")
     item = get_json(srv, "/parts/agents")["items"][0]
-    assert item["tool_map"] == {"Read": "read_file", "Grep": None, "Bash(git:*)": "run_command"}
+    assert item["tool_map"] == {"Read": "read_file", "WebFetch": None, "Bash(git:*)": "run_command"}
 
 
 @pytest.mark.parametrize("change, status", [
@@ -422,7 +422,7 @@ TOOL = {"name": "count-lines", "kind": "custom", "description": "行を数える
 
 def test_parts_tools_list(srv):
     items = get_json(srv, "/parts/tools")["items"]
-    assert [i["name"] for i in items] == ["list_files", "search_files", "read_file", "write_file", "run_command", "use_skill", "delegate"]
+    assert [i["name"] for i in items] == ["list_files", "search_files", "read_file", "edit_file", "write_file", "run_command", "use_skill", "delegate"]
     rc = next(i for i in items if i["name"] == "run_command")
     assert (rc["kind"], rc["enabled"], rc["icon"], rc["description"], rc["parameters"]) == (
         "builtin", True, "terminal", "", {"command": "実行するコマンド"})
@@ -486,6 +486,6 @@ def test_folder_named_like_tools_is_refused(srv, tmp_path):
 def test_parts_agents_marks_disabled_tools(srv, tmp_path):
     request(srv, "POST", "/parts/tools", {"name": "run_command", "kind": "builtin", "description": "", "enabled": False}).read()
     (tmp_path / "agents").mkdir()
-    (tmp_path / "agents/r.md").write_text("---\nname: r\ndescription: d\ntools: Bash, Grep\n---\n", encoding="utf-8")
+    (tmp_path / "agents/r.md").write_text("---\nname: r\ndescription: d\ntools: Bash, WebFetch\n---\n", encoding="utf-8")
     item = get_json(srv, "/parts/agents")["items"][0]
-    assert (item["unknown_tools"], item["off_tools"]) == (["Grep"], ["Bash"])
+    assert (item["unknown_tools"], item["off_tools"]) == (["WebFetch"], ["Bash"])

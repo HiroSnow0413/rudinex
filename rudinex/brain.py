@@ -107,18 +107,25 @@ OS_NAMES = {
 }
 
 
+EDIT_RULE = "\n- ファイルの一部を直すときは edit_file を使い、全部を作り直すときだけ write_file を使ってください。"
+SEARCH_RULE = "\n- どこに書いてあるか分からないときは、search_files で探してください。"
+
+
 FOLDER_RULE = """
 - いまの作業フォルダは {path} です。ここがアプリのフォルダなので、ファイルは index.html のように、このフォルダの直下に作ってください。AGENTS.md やスキルに「weather/ に作る」のように書いてあっても、フォルダは作らないでください。"""
 
 
-def build_system_prompt(workspace: Path, folder: str = "", with_agents: bool = False, with_skills: bool = True) -> list[dict]:
+def build_system_prompt(workspace: Path, folder: str = "", with_agents: bool = False, with_skills: bool = True,
+                        with_edit: bool = False, with_search: bool = False) -> list[dict]:
     """システムプロンプトを部分ごとに組み立てる（画面で内訳を見せるため、分けたまま返す）。
 
     workspace は AGENTS.md と skills/ と agents/ があるフォルダ。folder は、その中で選んだ作業フォルダの名前（空なら workspace そのもの）。
     with_agents なら、任せられるサブエージェントの一覧も入れる（親だけ。サブエージェントは、さらに任せられないため）。
     with_skills が False なら、スキルの一覧を入れない（use_skill を渡さないときは、読めない一覧になるため）。
+    with_edit と with_search は、edit_file と search_files を渡すときだけ、その使い方の行を入れる。
     """
     rules = BASE_RULES.format(os=OS_NAMES.get(platform.system(), platform.system()))
+    rules += (EDIT_RULE if with_edit else "") + (SEARCH_RULE if with_search else "")
     if folder:
         rules += FOLDER_RULE.format(path=f"{workspace.name}/{folder}")
     sections = [{"kind": "rules", "label": "基本ルール", "text": rules}]
