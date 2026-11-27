@@ -404,3 +404,119 @@ def test_hidden_files_are_not_parts(tmp_path):
 def test_agent_tools_yaml_words_quoted(tmp_path):
     save_agent(tmp_path, name="a", description="d", body="", icon="", tools=["True"], model="", create=True)
     assert 'tools: "True"\n' in (tmp_path / "agents/a.md").read_text(encoding="utf-8")
+
+
+# ── 道具 ──
+
+import json  # noqa: E402
+
+from rudinex.parts import (  # noqa: E402
+    check_template, delete_custom_tool, load_builtin, load_custom_tools, save_builtin, save_custom_tool,
+)
+
+BUILTIN = ["list_files", "read_file", "write_file", "run_command", "use_skill", "delegate"]
+
+
+def custom(tmp_path, **kw):
+    args = {"name": "count-lines", "description": "行を数える", "parameters": {"path": "数えるファイル"},
+            "command": "wc -l {path}", "icon": "gear", "create": True, "reserved": BUILTIN}
+    save_custom_tool(tmp_path, **{**args, **kw})
+
+
+def test_builtin_override_round_trip(tmp_path):
+    save_builtin(tmp_path, name="run_command", description="", enabled=False, builtin_names=BUILTIN)
+    save_builtin(tmp_path, name="read_file", description="ファイルを読む（短く）", enabled=True, builtin_names=BUILTIN)
+    assert load_builtin(tmp_path) == {"run_command": {"enabled": False}, "read_file": {"description": "ファイルを読む（短く）"}}
+    save_builtin(tmp_path, name="run_command", description="  ", enabled=True, builtin_names=BUILTIN)  # 元に戻したら、書かない
+    assert load_builtin(tmp_path) == {"read_file": {"description": "ファイルを読む（短く）"}}
+
+
+def test_builtin_unknown_name_refused(tmp_path):
+    with pytest.raises(PartError) as e:
+        save_builtin(tmp_path, name="nope", description="", enabled=False, builtin_names=BUILTIN)
+    assert e.value.status == 404
+
+
+@pytest.mark.parametrize("text", ["{", "[]", '{"run_command": "off"}', '{"run_command": {"enabled": "no", "description": 3}}'])
+def test_broken_builtin_json_is_ignored(tmp_path, text):
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools/builtin.json").write_text(text, encoding="utf-8")
+    assert load_builtin(tmp_path) == {}
+
+
+def test_custom_tool_round_trip(tmp_path):
+    custom(tmp_path)
+    saved = json.loads((tmp_path / "tools/count-lines.json").read_text(encoding="utf-8"))
+    assert saved == {"name": "count-lines", "description": "行を数える", "parameters": {"path": "数えるファイル"},
+                     "command": "wc -l {path}", "icon": "gear"}
+    t = load_custom_tools(tmp_path)["count-lines"]
+    assert (t["description"], t["parameters"], t["command"], t["icon"]) == ("行を数える", {"path": "数えるファイル"}, "wc -l {path}", "gear")
+    custom(tmp_path, description="行の数", create=False)
+    assert load_custom_tools(tmp_path)["count-lines"]["description"] == "行の数"
+    with pytest.raises(PartError) as e:
+        custom(tmp_path)
+    assert e.value.status == 409
+
+
+@pytest.mark.parametrize("name", ["1count", "run_command", "builtin", "Count", "a--b"])
+def test_custom_tool_name_rules(tmp_path, name):
+    with pytest.raises(PartError) as e:
+        custom(tmp_path, name=name)
+    assert e.value.status in (400, 409)
+    assert not (tmp_path / "tools").exists() or not list((tmp_path / "tools").glob("*.json"))
+
+
+@pytest.mark.parametrize("command", [
+    "cat --file={path}",   # 語の一部の {path}
+    "{path} --help",       # 最初の語が引数
+    "wc -l {other}",       # 知らない名前
+    "wc -l",               # 引数を使っていない
+    "wc -l '{path}",       # 閉じていない引用符
+    "",
+])
+def test_template_rules(command):
+    with pytest.raises(PartError) as e:
+        check_template(command, {"path": "p"})
+    assert e.value.status == 400
+
+
+def test_template_with_tools_folder():
+    assert check_template("python {tools}/count.py {path}", {"path": "p"}) == ["python", "{tools}/count.py", "{path}"]
+    assert check_template("date", {}) == ["date"]
+
+
+@pytest.mark.parametrize("parameters", [{"Path": "p"}, {"tools": "p"}, {"a-b": "p"}, {"p": 3}, {f"p{i}": "x" for i in range(11)}, ["path"]])
+def test_parameter_name_rules(tmp_path, parameters):
+    with pytest.raises(PartError) as e:
+        custom(tmp_path, parameters=parameters, command="echo " + " ".join(f"{{{k}}}" for k in (parameters if isinstance(parameters, dict) else [])))
+    assert e.value.status == 400
+
+
+def test_custom_tool_delete(tmp_path):
+    custom(tmp_path)
+    delete_custom_tool(tmp_path, "count-lines")
+    assert load_custom_tools(tmp_path) == {}
+    with pytest.raises(PartError) as e:
+        delete_custom_tool(tmp_path, "count-lines")
+    assert e.value.status == 404
+
+
+@pytest.mark.skipif(os.name == "nt", reason="シンボリックリンクを作るのに権限が要る")
+def test_custom_tool_symlink_refused(tmp_path):
+    root, shared = tmp_path / "ws", tmp_path / "shared.json"
+    shared.write_text('{"name": "x", "description": "d", "parameters": {}, "command": "date", "icon": ""}', encoding="utf-8")
+    (root / "tools").mkdir(parents=True)
+    (root / "tools/x.json").symlink_to(shared)
+    with pytest.raises(PartError) as e:
+        delete_custom_tool(root, "x")
+    assert e.value.status == 400 and shared.exists()
+
+
+def test_bad_tool_file_skipped(tmp_path):
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools/a.json").write_text("{", encoding="utf-8")
+    (tmp_path / "tools/b.json").write_text('{"description": "d", "parameters": {}, "command": "{x}"}', encoding="utf-8")  # 決まりに合わない
+    (tmp_path / "tools/Bad_Name.json").write_text('{"description": "d", "parameters": {}, "command": "date"}', encoding="utf-8")
+    (tmp_path / "tools/builtin.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "tools/ok.json").write_text('{"description": "d", "parameters": {}, "command": "date"}', encoding="utf-8")
+    assert list(load_custom_tools(tmp_path)) == ["ok"]

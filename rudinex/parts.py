@@ -1,4 +1,4 @@
-"""部品：スキルとサブエージェントのファイルを読み書きする（このあと、道具も足します）。
+"""部品：スキル、サブエージェント、道具のファイルを読み書きする。
 
 スキルは Agent Skills（https://agentskills.io）の形です。フォルダ1つがスキル1つで、
 中の SKILL.md の先頭（frontmatter）に name と description を、そのあとに本文（手順）を書きます。
@@ -13,11 +13,18 @@
 name、description、tools（使える道具。空ならすべて）、model（空なら親と同じ）、icon を、そのあとに指示を書きます。
 
   workspace/agents/checker.md
+
+道具は JSON です。最初からある道具（list_files など）は、説明の書き換えとオン・オフだけができ、
+変えたところだけを tools/builtin.json に書きます。新しい道具は、コマンドのひな形で作ります。
+
+  workspace/tools/builtin.json
+  workspace/tools/count-lines.json   {"name", "description", "parameters": {"path": "…"}, "command": "wc -l {path}", "icon"}
 """
 
 import json
 import os
 import re
+import shlex
 import shutil
 from pathlib import Path
 
@@ -359,3 +366,153 @@ def delete_agent(root: Path, name: str) -> None:
     if agent["path"].is_symlink():
         raise PartError(400, LINKED)
     _inside(root, f"agents/{agent['path'].name}").unlink()
+
+
+# ── 道具 ────────────────────────────────────────────────
+
+PARAM_NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")  # 引数の名前。{tools} は決まった名前なので使えない
+PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
+MAX_PARAMS = 10
+MAX_COMMAND = 500
+
+
+def _read_json(path: Path) -> dict | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def load_builtin(root: Path) -> dict[str, dict]:
+    """tools/builtin.json：最初からある道具の、変えたところだけ {名前: {"description"?, "enabled"?: False}}。
+
+    壊れているところは読み飛ばす（最初からある道具は、元のまま動く）。
+    """
+    out = {}
+    for name, value in (_read_json(root / "tools" / "builtin.json") or {}).items():
+        entry = {}
+        if isinstance(value, dict):
+            if isinstance(value.get("description"), str) and value["description"].strip():
+                entry["description"] = value["description"].strip()
+            if value.get("enabled") is False:
+                entry["enabled"] = False
+        if entry:
+            out[name] = entry
+    return out
+
+
+def save_builtin(root: Path, *, name: str, description: str, enabled: bool, builtin_names: list[str]) -> None:
+    """最初からある道具の説明とオン・オフを書く。説明が空でオンなら、元に戻す（ファイルから消す）。"""
+    if name not in builtin_names:
+        raise PartError(404, f"{name} という、最初からある道具はありません。")
+    description = description.strip()
+    if len(description) > MAX_DESCRIPTION:
+        raise PartError(400, f"説明は {MAX_DESCRIPTION} 文字までにしてください。")
+    data = load_builtin(root)
+    entry = {**({"description": description} if description else {}), **({} if enabled else {"enabled": False})}
+    if entry:
+        data[name] = entry
+    else:
+        data.pop(name, None)
+    target = _inside(root, "tools/builtin.json")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _check_params(parameters) -> None:
+    if not isinstance(parameters, dict) or len(parameters) > MAX_PARAMS:
+        raise PartError(400, f"引数は {MAX_PARAMS} 個までです。")
+    for key, value in parameters.items():
+        if not PARAM_NAME.fullmatch(key) or key == "tools":
+            raise PartError(400, f"引数の名前（{key}）は、英小文字で始め、英小文字と数字と _ で 32 文字までにしてください（tools は使えません）。")
+        if not isinstance(value, str) or len(value) > 200:
+            raise PartError(400, f"引数 {key} の説明は、200 文字までの文字にしてください。")
+
+
+def check_template(command, parameters: dict) -> list[str]:
+    """コマンドのひな形を確かめ、語に分けて返す。決まりに合わなければ PartError。
+
+    - {引数名} は、語まるごとでだけ使える（値はそのまま1つの引数になり、シェルを通さないので、ほかのコマンドを足せない）
+    - {tools} は workspace/tools/ の場所。語の一部でも使える（AI には変えられない決まった場所なので）
+    - 最初の語（動かすプログラム）に引数は使えない。AI が動かすプログラムを選べてしまうため
+    """
+    if not isinstance(command, str) or not command.strip():
+        raise PartError(400, "コマンドのひな形を書いてください（例：wc -l {path}）。")
+    if len(command) > MAX_COMMAND:
+        raise PartError(400, f"コマンドのひな形は {MAX_COMMAND} 文字までです。")
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        raise PartError(400, "コマンドのひな形の引用符が閉じていません。") from None
+    used = set()
+    for i, word in enumerate(words):
+        for name in PLACEHOLDER.findall(word):
+            if name == "tools":
+                continue
+            if name not in parameters:
+                raise PartError(400, f"ひな形の {{{name}}} は、引数にありません。")
+            if word != f"{{{name}}}":
+                raise PartError(400, f"{{{name}}} は、語の一部には書けません（{word}）。前後をスペースで区切って、1つの語にしてください。")
+            if i == 0:
+                raise PartError(400, "最初の語（動かすプログラム）に、引数は使えません。")
+            used.add(name)
+    unused = [p for p in parameters if p not in used]
+    if unused:
+        raise PartError(400, f"引数 {', '.join(unused)} が、ひな形で使われていません。")
+    return words
+
+
+def load_custom_tools(root: Path) -> dict[str, dict]:
+    """tools/<name>.json の新しい道具を読む。決まりに合わないファイルは、道具にしない（手で書き換えたものなど）。"""
+    folder = root / "tools"
+    tools: dict[str, dict] = {}
+    if not folder.is_dir():
+        return tools
+    for path in sorted(folder.glob("*.json")):
+        name = path.stem
+        if name == "builtin" or not path.is_file() or not valid_name(name) or not name[0].isalpha():
+            continue
+        data = _read_json(path)
+        if data is None or not isinstance(data.get("description"), str):
+            continue
+        params, command, icon = data.get("parameters", {}), data.get("command"), data.get("icon", "")
+        try:
+            _check_params(params)
+            check_template(command, params)
+        except PartError:
+            continue
+        tools[name] = {"description": data["description"], "parameters": params, "command": command,
+                       "icon": icon if isinstance(icon, str) and valid_name(icon) else "", "path": path}
+    return tools
+
+
+def save_custom_tool(root: Path, *, name: str, description: str, parameters: dict, command: str, icon: str,
+                     create: bool, reserved: list[str]) -> None:
+    """新しい道具を root/tools/<name>.json に書く。reserved は、最初からある道具の名前。"""
+    if name in reserved or name == "builtin":
+        raise PartError(409, f"{name} は、最初からある道具の名前なので使えません。")
+    if valid_name(name) and not name[0].isalpha():
+        raise PartError(400, "道具の名前は、英字で始めてください（AI に渡す道具の名前の決まり）。")
+    old = load_custom_tools(root).get(name) if valid_name(name) else None
+    description = _check("道具", name, description, create, old)
+    _check_params(parameters)
+    check_template(command, parameters)
+    path = root / "tools" / f"{name}.json"
+    if old and old["path"].is_symlink():
+        raise PartError(400, LINKED)
+    if old is None and (path.exists() or path.is_symlink()):
+        raise PartError(409, f"tools の中に、{name}.json というファイルがもうあります（大文字と小文字だけが違うものも同じとみなします）。")
+    target = _inside(root, f"tools/{name}.json")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    data = {"name": name, "description": description, "parameters": parameters, "command": command, "icon": icon}
+    target.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def delete_custom_tool(root: Path, name: str) -> None:
+    tool = load_custom_tools(root).get(name)
+    if tool is None:
+        raise PartError(404, f"{name} という道具はありません。最初からある道具は消せません（オフにはできます）。")
+    if tool["path"].is_symlink():
+        raise PartError(400, LINKED)
+    _inside(root, f"tools/{tool['path'].name}").unlink()
