@@ -35,7 +35,8 @@ from dotenv import load_dotenv, set_key
 from rudinex import __version__
 from rudinex.agent import run_agent
 from rudinex.brain import auth_method, available_models, key_hint, model_name, price_page, reset_client
-from rudinex.parts import PartError, delete_skill, load_skills, save_skill
+from rudinex.agent import SUB_TOOLS
+from rudinex.parts import PartError, delete_agent, delete_skill, load_agents, load_skills, map_tools, save_agent, save_skill
 from rudinex.safety import Approvals, SandboxError, resolve_in_workspace
 
 WEB = Path(__file__).parent / "web"
@@ -47,6 +48,9 @@ LANGS = ("ja", "en")  # 画面の言語。今は金額の通貨（円かドル�
 API_KEY_FORM = re.compile(r"[A-Za-z0-9._-]{10,300}")  # 改行や記号を入れさせない（.env に別の行を書き込ませないため）
 FOLDER_NAME = re.compile(r"[\w\- ]{1,50}")  # 作業フォルダの名前。「.」や「/」を入れさせない（外に出ない、.app を開かない）
 HOME = Path(__file__).resolve().parent.parent  # rudinex フォルダ（pyproject.toml があるところ）
+PART_FOLDERS = ("skills", "agents")  # 部品の置き場所（workspace の直下）。作業フォルダには選ばせない
+TOOL_NAME = re.compile(r"[^\r\n,\"'#\[\]]{1,100}")  # サブエージェントの tools: の1つ。カンマや改行で、ほかの項目を書かせない
+MODEL_NAME = re.compile(r"[\w.\-:/@]{1,100}")
 ICONS = WEB / "img" / "icons"  # 部品のアイコンの候補（選んでいない部品の絵は、画面が決める）
 CONTENT_TYPES = {".png": "image/png", ".gif": "image/gif", ".svg": "image/svg+xml", ".webp": "image/webp"}
 
@@ -181,7 +185,7 @@ class Session:
         """作業フォルダに選べる、workspace の中のフォルダ（skills/ と、外を指すリンクは除く）。"""
         return sorted(
             p.name for p in self.root.iterdir()
-            if p.is_dir() and not p.is_symlink() and FOLDER_NAME.fullmatch(p.name) and p.name.lower() != "skills"
+            if p.is_dir() and not p.is_symlink() and FOLDER_NAME.fullmatch(p.name) and p.name.lower() not in PART_FOLDERS
         )
 
     def state(self) -> dict:
@@ -271,12 +275,26 @@ class Handler(BaseHTTPRequestHandler):
         self._send(HTTPStatus.NOT_FOUND)
 
     def _parts_list(self, kind: str) -> None:
-        """部品の一覧と中身。スキルは workspace の直下から読む（作業フォルダを変えても同じものを使う）。"""
-        if kind != "skills":
-            return self._send(HTTPStatus.NOT_FOUND)
-        skills = load_skills(self.server.session.root).values()
-        items = [{k: s[k] for k in ("name", "description", "body", "icon", "files", "legacy")} for s in skills]
-        return self._json({"items": items, "icons": icon_names()})
+        """部品の一覧と中身。workspace の直下から読む（作業フォルダを変えても同じものを使う）。"""
+        root = self.server.session.root
+        if kind == "skills":
+            skills = load_skills(root).values()
+            items = [{k: s[k] for k in ("name", "description", "body", "icon", "files", "legacy")} for s in skills]
+            return self._json({"items": items, "icons": icon_names()})
+        if kind == "agents":
+            known, models = [d["name"] for d in SUB_TOOLS], available_models()
+            items = []
+            for name, a in load_agents(root).items():
+                mapped, unknown = map_tools(a["tools"], known)
+                items.append({
+                    "name": name, **{k: a[k] for k in ("description", "body", "icon", "tools", "model")},
+                    "mapped": mapped if a["tools"] else known,  # 実際に渡す道具（tools: がなければ、すべて）
+                    "unknown_tools": unknown,  # Rudinex にない道具（使わない）
+                    "model_ok": not a["model"] or a["model"] in models,  # 選べないモデルなら、親と同じモデルで動く
+                })
+            tools = [{"name": d["name"], "description": d["description"]} for d in SUB_TOOLS]
+            return self._json({"items": items, "icons": icon_names(), "tools": tools, "models": models})
+        return self._send(HTTPStatus.NOT_FOUND)
 
     def _image(self, name: str) -> None:
         try:
@@ -364,18 +382,27 @@ class Handler(BaseHTTPRequestHandler):
         session = self.server.session
         bad = lambda text: self._send(HTTPStatus.BAD_REQUEST, text.encode())  # noqa: E731
         kind, _, action = path.partition("/")
-        if kind != "skills" or action not in ("", "delete"):
+        if kind not in PART_FOLDERS or action not in ("", "delete"):
             return self._send(HTTPStatus.NOT_FOUND)
+        create = bool(body.get("create"))
         try:
             if action == "delete":
-                delete_skill(session.root, str(body.get("name", "")))
+                (delete_skill if kind == "skills" else delete_agent)(session.root, str(body.get("name", "")))
             else:
                 fields = {k: body.get(k, "") for k in ("name", "description", "body", "icon")}
                 if not all(isinstance(v, str) for v in fields.values()):
                     return bad("名前、説明、本文、アイコンは文字で送ってください")
                 if fields["icon"] and fields["icon"] not in icon_names():
                     return bad("そのアイコンは選べません")
-                save_skill(session.root, **fields, create=bool(body.get("create")))
+                if kind == "skills":
+                    save_skill(session.root, **fields, create=create)
+                else:
+                    tools, model = body.get("tools", []), body.get("model", "")
+                    if not isinstance(tools, list) or not all(isinstance(t, str) and TOOL_NAME.fullmatch(t) and t.strip() == t for t in tools):
+                        return bad("道具は、名前のリストで送ってください（名前にカンマや改行は使えません）")
+                    if not isinstance(model, str) or (model and not MODEL_NAME.fullmatch(model)):
+                        return bad("そのモデルの名前は使えません")
+                    save_agent(session.root, **fields, tools=tools, model=model, create=create)
         except PartError as e:
             return self._send(e.status, e.message.encode())
         except OSError as e:
@@ -392,7 +419,7 @@ class Handler(BaseHTTPRequestHandler):
         name = str(body.get("name") or "").strip()
         target = session.root
         if name:
-            if not FOLDER_NAME.fullmatch(name) or name.lower() == "skills":
+            if not FOLDER_NAME.fullmatch(name) or name.lower() in PART_FOLDERS:
                 return bad("フォルダの名前に使えるのは、文字と数字と「-」「_」と空白です（50文字まで）")
             try:
                 target = resolve_in_workspace(session.root, name)  # リンクで外を指していたら、ここで弾く

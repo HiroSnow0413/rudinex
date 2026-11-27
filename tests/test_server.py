@@ -206,7 +206,7 @@ def state_of(srv):
 
 
 def test_folders_list_and_switch(srv, tmp_path):
-    for name in ("weather", "skills", ".hidden"):
+    for name in ("weather", "skills", "agents", ".hidden"):
         (tmp_path / name).mkdir()
     (tmp_path / "a.txt").write_text("x")
     srv.session.history.append({"role": "user", "text": "前の話"})
@@ -225,7 +225,7 @@ def test_new_folder_is_created(srv, tmp_path):
     assert (tmp_path / "お天気 2").is_dir() and srv.session.workspace == tmp_path / "お天気 2"
 
 
-@pytest.mark.parametrize("name", ["../out", "a/b", ".env", "x.app", "skills", "nothing-here", "x" * 51])
+@pytest.mark.parametrize("name", ["../out", "a/b", ".env", "x.app", "skills", "agents", "nothing-here", "x" * 51])
 def test_bad_folder_names_are_rejected(srv, tmp_path, name):
     assert request(srv, "POST", "/folder", {"name": name, "create": name != "nothing-here"}).status == 400
     assert srv.session.workspace == tmp_path
@@ -341,5 +341,54 @@ def test_parts_changed_event(srv):
 
 
 def test_parts_unknown_kind(srv):
-    assert request(srv, "GET", "/parts/agents").status == 404  # ③で作る
+    assert request(srv, "GET", "/parts/tools").status == 404  # ④で作る
     assert request(srv, "POST", "/parts/nope", {}).status == 404
+
+
+AGENT = {"name": "checker", "description": "確かめる", "body": "あなたは確かめ係です。\n", "icon": "robot-green",
+         "tools": ["list_files", "read_file"], "model": "gemini-3.5-flash-lite", "create": True}
+
+
+def test_parts_agents_crud(srv, tmp_path):
+    listed = get_json(srv, "/parts/agents")
+    assert listed["items"] == [] and "robot-green" in listed["icons"]
+    assert [t["name"] for t in listed["tools"]] == ["list_files", "read_file", "write_file", "run_command", "use_skill"]
+    assert "gemini-3.5-flash-lite" in listed["models"]
+    assert request(srv, "POST", "/parts/agents", AGENT).status == 200
+    assert request(srv, "POST", "/parts/agents", AGENT).status == 409
+    item = get_json(srv, "/parts/agents")["items"][0]
+    assert item == {"name": "checker", "description": "確かめる", "body": "あなたは確かめ係です。\n", "icon": "robot-green",
+                    "tools": ["list_files", "read_file"], "model": "gemini-3.5-flash-lite",
+                    "mapped": ["list_files", "read_file"], "unknown_tools": [], "model_ok": True}
+    assert request(srv, "POST", "/parts/agents", {**AGENT, "tools": [], "model": "", "create": False}).status == 200
+    item = get_json(srv, "/parts/agents")["items"][0]
+    assert (item["mapped"], item["model_ok"]) == (["list_files", "read_file", "write_file", "run_command", "use_skill"], True)
+    assert request(srv, "POST", "/parts/agents/delete", {"name": "checker"}).status == 200
+    assert not (tmp_path / "agents/checker.md").exists()
+
+
+def test_parts_agents_claude_code_file(srv, tmp_path):
+    (tmp_path / "agents").mkdir()
+    (tmp_path / "agents/reviewer.md").write_text("---\nname: reviewer\ndescription: d\ntools: Read, Grep\nmodel: sonnet\n---\n", encoding="utf-8")
+    item = get_json(srv, "/parts/agents")["items"][0]
+    assert (item["mapped"], item["unknown_tools"], item["model_ok"]) == (["read_file"], ["Grep"], False)
+
+
+@pytest.mark.parametrize("change", [
+    {"tools": "read_file"},  # リストでない
+    {"tools": [3]},  # 文字でない
+    {"tools": ["a, b"]},  # カンマを含む
+    {"tools": ["a\nb"]},  # 改行を含む
+    {"model": "a b"},  # 空白を含む
+    {"model": 3},
+])
+def test_parts_agents_bad_request(srv, tmp_path, change):
+    assert request(srv, "POST", "/parts/agents", {**AGENT, **change}).status == 400
+    assert not (tmp_path / "agents").exists()
+
+
+def test_parts_agents_changed_event(srv):
+    q = queue.Queue()
+    srv.session.subscribe(q)
+    request(srv, "POST", "/parts/agents", AGENT).read()
+    assert json.loads(q.get(timeout=2))["data"] == {"agent": "main", "kind": "agents"}
