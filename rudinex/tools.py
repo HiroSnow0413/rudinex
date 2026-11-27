@@ -81,6 +81,7 @@ class ToolEnv:
     emit: Callable[[str, dict], None]  # 画面に知らせる
     agent: str = "main"  # "main"（親）か "sub"（サブエージェント）
     stop: threading.Event | None = None  # 停止ボタンの合図。動いているコマンドを止めるのに使う
+    rules: Path | None = None  # skills/ を読むフォルダ（workspace の直下）。None なら workspace と同じ
 
 
 # ── スキル ──────────────────────────────────────────────
@@ -138,6 +139,7 @@ def write_file(env: ToolEnv, path: str, content: str) -> str:
             return "ユーザーが書き込みを拒否しました。"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(content, encoding="utf-8")
+    env.emit("file_written", {"agent": env.agent, "path": target.relative_to(env.workspace.resolve()).as_posix()})  # 画面に［開く］を出す
     return f"{path} に書き込みました（{len(content)} 文字）。"
 
 
@@ -202,7 +204,7 @@ def run_command(env: ToolEnv, command: str) -> str:
 
 
 def use_skill(env: ToolEnv, name: str) -> str:
-    skills = load_skills(env.workspace)
+    skills = load_skills(env.rules or env.workspace)
     if name not in skills:
         return f"エラー: {name} というスキルはありません。あるのは: {', '.join(skills) or 'なし'}"
     body = skills[name]["body"]

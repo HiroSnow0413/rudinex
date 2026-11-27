@@ -70,20 +70,25 @@ def run_agent(
     settings: dict,
     stop: threading.Event,
     workspace: Path,
+    rules: Path | None = None,
     agent: str = "main",
     max_steps: int = MAX_STEPS,
     call: Callable | None = None,
 ) -> str:
-    """指示を1つ受け取り、Agent Loop を回して最終回答を返す。history はその場で書き足す。"""
+    """指示を1つ受け取り、Agent Loop を回して最終回答を返す。history はその場で書き足す。
+
+    workspace は AI がファイルを触れるフォルダ。rules は AGENTS.md と skills/ を読むフォルダ（None なら workspace）。
+    """
     call = call or brain.call_model
+    rules = rules or workspace
 
     def say(event: str, **data) -> None:  # 画面への知らせ。どのエージェントのものかを必ず付ける
         emit(event, {"agent": agent, **data})
 
     # サブエージェントには delegate を渡さない（子がさらに子を作れないように）
     tools = DECLARATIONS if agent == "main" else [d for d in DECLARATIONS if d["name"] != "delegate"]
-    env = ToolEnv(workspace, ask=lambda kind, detail: approvals.ask(agent, kind, detail), settings=settings, emit=emit, agent=agent, stop=stop)
-    system = brain.build_system_prompt(workspace)
+    env = ToolEnv(workspace, ask=lambda kind, detail: approvals.ask(agent, kind, detail), settings=settings, emit=emit, agent=agent, stop=stop, rules=rules)
+    system = brain.build_system_prompt(rules)
     history.append({"role": "user", "text": instruction})
 
     for step in range(1, max_steps + 1):
@@ -126,7 +131,7 @@ def run_agent(
                 continue
             say("tool_start", name=c["name"], args=c["args"])
             if c["name"] == "delegate" and agent == "main":
-                result = _delegate(str(c["args"].get("task", "")), emit=emit, approvals=approvals, settings=settings, stop=stop, workspace=workspace, call=call)
+                result = _delegate(str(c["args"].get("task", "")), emit=emit, approvals=approvals, settings=settings, stop=stop, workspace=workspace, rules=rules, call=call)
             else:
                 result = run_tool(c["name"], c["args"], env)
             say("tool_end", name=c["name"], result=result[:2000])
@@ -138,13 +143,13 @@ def run_agent(
     return f"{last}\n（ステップの上限に達したので、ここまでの報告です）" if last else ""
 
 
-def _delegate(task: str, *, emit, approvals, settings, stop, workspace, call) -> str:
+def _delegate(task: str, *, emit, approvals, settings, stop, workspace, rules, call) -> str:
     """サブエージェント：まっさらな履歴で同じループを回し、最後の報告だけを親に返す。"""
     if not task.strip():
         return "エラー: delegate には task（任せる仕事の内容）が必要です。"
     emit("sub_start", {"agent": "sub", "task": task})
     result = run_agent(
-        task, [], emit=emit, approvals=approvals, settings=settings, stop=stop, workspace=workspace,
+        task, [], emit=emit, approvals=approvals, settings=settings, stop=stop, workspace=workspace, rules=rules,
         agent="sub", max_steps=SUB_MAX_STEPS, call=call,
     )
     result = result or "サブエージェントは報告を返さずに終わりました（ステップの上限、停止、またはエラー）。"

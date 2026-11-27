@@ -11,6 +11,7 @@ Python に最初から入っている http.server だけで作っています。
     （ブラウザで開いている別の Web ページが、勝手に「許可」を押せないように）
   ・Host ヘッダーも確かめる（DNS リバインディングという攻撃への対策）
   ・workspace の中のファイルは配らない（AI が書いた JS がこの画面と同じ扱いで動かないように）
+    作ったものは、［開く］で OS に開かせる（HTML はブラウザで、ほかは Finder などで場所だけを見せる）
 """
 
 import argparse
@@ -20,6 +21,8 @@ import os
 import queue
 import re
 import secrets
+import subprocess
+import sys
 import threading
 import webbrowser
 from http import HTTPStatus
@@ -41,6 +44,8 @@ FORBIDDEN_TEXT = (
 ).encode()
 LANGS = ("ja", "en")  # 画面の言語。今は金額の通貨（円かドルか）だけが変わる
 API_KEY_FORM = re.compile(r"[A-Za-z0-9._-]{10,300}")  # 改行や記号を入れさせない（.env に別の行を書き込ませないため）
+FOLDER_NAME = re.compile(r"[\w\- ]{1,50}")  # 作業フォルダの名前。「.」や「/」を入れさせない（外に出ない、.app を開かない）
+HOME = Path(__file__).resolve().parent.parent  # rudinex フォルダ（pyproject.toml があるところ）
 CONTENT_TYPES = {".png": "image/png", ".gif": "image/gif", ".svg": "image/svg+xml", ".webp": "image/webp"}
 
 
@@ -54,11 +59,35 @@ def save_env(path: Path | None, **values: str) -> None:
             set_key(path, key, value, quote_mode="never")
 
 
+def home_dir() -> Path:
+    """.env と workspace を置くフォルダ。どこで起動しても rudinex フォルダを使う（見つからなければ、起動したフォルダ）。"""
+    return HOME if (HOME / "pyproject.toml").is_file() else Path.cwd()
+
+
+def open_in_os(path: Path, reveal: bool = False) -> None:
+    """作ったものを OS で開く。フォルダは Finder などで、HTML はブラウザで開く。
+
+    reveal なら、開かずに Finder などで場所だけを見せる。
+    .command や .bat のようなファイルは、開くとそのまま実行されてしまうため。
+    """
+    if not reveal and path.is_file():
+        webbrowser.open(path.as_uri())
+        return
+    if sys.platform == "darwin":
+        command = ["open", "-R", str(path)] if reveal else ["open", str(path)]
+    elif os.name == "nt":
+        command = ["explorer", f"/select,{path}"] if reveal else ["explorer", str(path)]
+    else:
+        command = ["xdg-open", str(path.parent if reveal else path)]
+    subprocess.run(command, timeout=10, capture_output=True)
+
+
 class Session:
     """1台のPCで1人が使う前提の、ただ1つの会話。"""
 
     def __init__(self, workspace: Path):
-        self.workspace = workspace
+        self.root = workspace  # workspace フォルダ。AGENTS.md と skills/ はいつもここから読む
+        self.workspace = workspace  # AI がファイルを触れるフォルダ（root か、その中のフォルダ）
         self.history: list[dict] = []
         self.totals = {"input": 0, "cached": 0, "output": 0, "thoughts": 0, "cost_usd": 0.0, "cost_known": True}
         lang = os.getenv("RUDINEX_LANG")
@@ -127,13 +156,26 @@ class Session:
         try:
             run_agent(
                 text, self.history, emit=self.emit, approvals=self.approvals,
-                settings=self.settings, stop=self.stop, workspace=self.workspace,
+                settings=self.settings, stop=self.stop, workspace=self.workspace, rules=self.root,
             )
         except Exception as e:  # 想定外のエラーでも、画面が固まらないようにする
             self.emit("error", {"agent": "main", "message": f"想定外のエラー: {type(e).__name__}: {e}"})
         finally:
             self.running = False
             self.emit("idle", {"agent": "main"})
+
+    def reset(self) -> None:
+        """会話を消して、資料の束を空にする。"""
+        self.history.clear()
+        self.last_context = None
+        self.emit("reset", {"agent": "main"})
+
+    def folders(self) -> list[str]:
+        """作業フォルダに選べる、workspace の中のフォルダ（skills/ と、外を指すリンクは除く）。"""
+        return sorted(
+            p.name for p in self.root.iterdir()
+            if p.is_dir() and not p.is_symlink() and FOLDER_NAME.fullmatch(p.name) and p.name.lower() != "skills"
+        )
 
     def state(self) -> dict:
         """画面を描き直すための、今の状態のすべて。"""
@@ -153,6 +195,9 @@ class Session:
             "models": available_models(),
             "auth": {"method": auth_method(), "key_hint": key_hint()},  # キーそのものは返さない
             "price_pages": {m: price_page(m) for m in available_models()},
+            "root_name": self.root.name,
+            "folder": "" if self.workspace == self.root else self.workspace.name,
+            "folders": self.folders(),
             "version": __version__,
         }
 
@@ -274,13 +319,64 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/reset":
             if session.running:
                 return self._send(HTTPStatus.CONFLICT, "実行中はリセットできません".encode())
-            session.history.clear()
-            session.last_context = None
-            session.emit("reset", {"agent": "main"})
+            session.reset()
             return self._json({"ok": True})
         if path == "/settings":
             return self._settings(body)
+        if path == "/folder":
+            return self._folder(body)
+        if path == "/open":
+            return self._open(body)
         self._send(HTTPStatus.NOT_FOUND)
+
+    def _folder(self, body: dict) -> None:
+        """作業フォルダを変える。name が空なら workspace そのもの。create なら新しく作る。"""
+        session = self.server.session
+        bad = lambda text: self._send(HTTPStatus.BAD_REQUEST, text.encode())  # noqa: E731
+        if session.running:
+            return self._send(HTTPStatus.CONFLICT, "AI が動いている間は、作業フォルダを変えられません".encode())
+        name = str(body.get("name") or "").strip()
+        target = session.root
+        if name:
+            if not FOLDER_NAME.fullmatch(name) or name.lower() == "skills":
+                return bad("フォルダの名前に使えるのは、文字と数字と「-」「_」と空白です（50文字まで）")
+            try:
+                target = resolve_in_workspace(session.root, name)  # リンクで外を指していたら、ここで弾く
+            except SandboxError:
+                return bad("そのフォルダは選べません")
+            if target.parent != session.root.resolve():
+                return bad("そのフォルダは選べません")
+            if body.get("create"):
+                try:
+                    target.mkdir(exist_ok=True)
+                except OSError:
+                    return bad("そのフォルダを作れませんでした（同じ名前のファイルがあるかもしれません）")
+            elif not target.is_dir():
+                return bad("そのフォルダはありません")
+            target = session.root / name
+        if target != session.workspace:
+            session.workspace = target
+            session.reset()  # 前のフォルダのファイルはもう触れないので、その話は持ち越さない
+        return self._json({"ok": True, "folder": name})
+
+    def _open(self, body: dict) -> None:
+        """作業フォルダか、その中のファイルを OS で開く。"""
+        session = self.server.session
+        path = body.get("path")
+        try:
+            if not path:
+                target, reveal = session.workspace, False
+            else:
+                target = resolve_in_workspace(session.workspace, str(path))
+                if not target.exists():
+                    return self._send(HTTPStatus.NOT_FOUND, "ファイルが見つかりません。消されたか、名前が変わったのかもしれません".encode())
+                reveal = not (target.is_file() and target.suffix.lower() in (".html", ".htm"))
+            open_in_os(target, reveal)
+        except SandboxError:
+            return self._send(HTTPStatus.BAD_REQUEST, "作業フォルダの外は開けません".encode())
+        except (OSError, subprocess.SubprocessError):
+            return self._send(HTTPStatus.INTERNAL_SERVER_ERROR, "開けませんでした".encode())
+        return self._json({"ok": True})
 
     def _settings(self, body: dict) -> None:
         """設定を変える。先に全部を確かめてから変える（途中まで変わった状態を残さない）。"""
@@ -342,9 +438,10 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--no-browser", action="store_true", help="ブラウザを自動で開かない")
     args = parser.parse_args(argv)
 
-    env_path = Path.cwd() / ".env"
-    load_dotenv(env_path)  # 起動したフォルダの .env を読む（画面の［設定］も、ここに書き込む）
-    workspace = Path.cwd() / "workspace"
+    home = home_dir()
+    env_path = home / ".env"
+    load_dotenv(env_path)  # rudinex フォルダの .env を読む（画面の［設定］も、ここに書き込む）
+    workspace = home / "workspace"
     workspace.mkdir(exist_ok=True)
     token = secrets.token_urlsafe(16)
     try:

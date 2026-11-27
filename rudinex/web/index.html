@@ -251,13 +251,17 @@
   .who.sub { background: #f4e2c6; }
 
   /* ── チャット ── */
-  .chat { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }
+  .chat { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; }
+  .folder-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 2px solid var(--ink); font-size: 13px; }
+  .folder-bar .switch { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+  .folder-bar select { flex: 1; min-width: 0; }
   .messages { overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
   .msg { max-width: 92%; padding: 6px 10px; white-space: pre-wrap; word-break: break-word; }
   .msg.user { align-self: flex-end; background: var(--blue); color: #fff; border: 2px solid var(--ink); }
   .msg.ai { align-self: flex-start; background: #fff; border: 2px solid var(--ink); }
   .note { align-self: stretch; font-size: 13px; color: var(--ink-soft); border-left: 3px solid var(--wall-deep); padding: 1px 8px; }
   .note.warn { color: #8a3a12; border-color: var(--orange); }
+  .note .btn { margin-left: 6px; padding: 0 8px; font-size: 12px; box-shadow: 1px 1px 0 var(--ink); }
   .note.err { color: #9b1c14; border-color: var(--red); background: #fdeceb; padding: 6px 8px; }
   .empty-hint { color: var(--ink-soft); font-size: 14px; margin: auto 8px; text-align: center; }
 
@@ -352,6 +356,12 @@
   </div>
 
   <section class="chat win">
+    <div class="folder-bar">
+      <label class="switch" title="AI がファイルを作るフォルダです。変えると、会話をリセットします">
+        作業フォルダ <select id="folder"></select>
+      </label>
+      <button class="btn" id="open-folder" type="button" title="作業フォルダを、Finder やエクスプローラーで開きます">開く</button>
+    </div>
     <div class="messages" id="messages" aria-live="polite"></div>
     <form class="composer" id="composer">
       <textarea id="input" placeholder="例：お天気アプリを作って" aria-label="Rudinex への指示"></textarea>
@@ -443,6 +453,7 @@ const S = {
   selected: "context",
   lang: "ja",             // 画面の言語（今は金額の通貨だけが変わる）
   auth: { method: "vertex", key_hint: null },  // AI へのつなぎ方（キーそのものは来ない）
+  rootName: "workspace", folder: "", folders: [],  // 作業フォルダ（folder が空なら workspace そのもの）
   pricePages: {},         // モデルごとの料金表の URL
   totals: { input: 0, output: 0, thoughts: 0, cost_usd: 0, cost_jpy: 0 },
   context: null,          // 親が最後に送った中身
@@ -713,6 +724,17 @@ function addMsg(node) {
   if (stick) messages.scrollTop = messages.scrollHeight;
 }
 const note = (text, cls = "") => addMsg(h("div", { class: "note " + cls }, text));
+// 作業フォルダの見せ方。workspace そのものなら「workspace」、中のフォルダなら「workspace/weather」
+const folderLabel = (name) => (name ? `${S.rootName}/${name}` : S.rootName);
+function renderFolders() {
+  const sel = $("folder");
+  sel.replaceChildren(
+    h("option", { value: "" }, folderLabel("")),
+    ...S.folders.map((f) => h("option", { value: f }, folderLabel(f))),
+    h("option", { value: "/new" }, "＋ 新しいフォルダ…"),  // フォルダの名前に「/」は使えないので、本物のフォルダと重ならない
+  );
+  sel.value = S.folder;
+}
 function emptyHint() {
   messages.replaceChildren(h("p", { class: "empty-hint" }, "作りたいものを、下の欄に書いて送ってください。部屋の絵で、エージェントの中で何が起きているかが見えます。部屋の物をクリックすると、説明と中身が出ます。"));
 }
@@ -844,6 +866,7 @@ function setRunning(on) {
   $("stop").disabled = !on;
   $("send").disabled = on;
   $("reset").disabled = on;
+  $("folder").disabled = on;
   if (!on) {
     $("loop-label").textContent = "待機中";
     S.step = null;
@@ -889,6 +912,8 @@ function renderState(st) {
   S.lang = st.settings.lang;
   S.auth = st.auth;
   S.pricePages = st.price_pages;
+  Object.assign(S, { rootName: st.root_name, folder: st.folder, folders: st.folders });
+  renderFolders();
   syncSettings();
   updatePriceLink();
   setTotals(st.totals);
@@ -958,6 +983,11 @@ const HANDLERS = {
     if (t) t.result = d.result;
     if (d.agent === "main" && room.tool === d.name) { room.tool = null; if (!anim.busy()) rest(); }
     if (S.selected === "tool") renderInspector();
+  },
+  file_written(d) {
+    const html = /\.html?$/i.test(d.path);
+    addMsg(h("div", { class: "note" }, `${d.agent === "sub" ? "同僚が" : ""}ファイルを書きました：${folderLabel(S.folder)}/${d.path}`,
+      h("button", { class: "btn", type: "button", title: html ? "ブラウザで開きます" : "Finder やエクスプローラーで、ファイルの場所を開きます", onclick: () => api("/open", { path: d.path }) }, "開く")));
   },
   skill_loaded(d) {
     S.skillsLoaded.push(d);
@@ -1070,6 +1100,16 @@ $("stop").addEventListener("click", () => api("/stop"));
 $("reset").addEventListener("click", () => api("/reset"));
 $("model").addEventListener("change", (e) => { api("/settings", { model: e.target.value }); updatePriceLink(); if (S.selected === "model") renderInspector(); });
 $("confirm-write").addEventListener("change", (e) => api("/settings", { confirm_write: e.target.checked }));
+$("open-folder").addEventListener("click", () => api("/open", {}));
+$("folder").addEventListener("change", async (e) => {
+  const create = e.target.value === "/new";
+  const name = create ? (prompt("新しいフォルダの名前（文字と数字と - _ と空白。50文字まで）") || "").trim() : e.target.value;
+  const ok = !(create && !name) && (!S.lastPrompt || confirm("作業フォルダを変えると、会話をリセットします。よいですか？"));
+  const res = ok ? await api("/folder", { name, create }) : null;
+  if (!res?.ok) { e.target.value = S.folder; return; }
+  await loadState();
+  note(`作業フォルダを ${folderLabel(name)} にしました。AI は、このフォルダの中にファイルを作ります。`);
+});
 
 // ── 設定の画面 ──
 function syncSettings() {

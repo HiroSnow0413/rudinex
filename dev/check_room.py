@@ -469,6 +469,46 @@ def check_currency_follows_lang(r: Room):
     assert "RUDINEX_LANG=en" in r.env_path.read_text(), "言語が .env に保存されていない"
 
 
+def wait_for(cond, why: str, timeout: float = 3.0) -> None:
+    """Python 側の条件が満たされるまで待つ。"""
+    end = time.time() + timeout
+    while not cond():
+        if time.time() > end:
+            raise AssertionError(why)
+        time.sleep(0.05)
+
+
+@check
+def check_folder_switch_and_open(r: Room):
+    # 作業フォルダを選び、書いたファイルとフォルダを［開く］で OS に開かせる（ここでは開かずに記録だけ）
+    opened = []
+    real = rudinex.server.open_in_os
+    rudinex.server.open_in_os = lambda path, reveal=False: opened.append((Path(path).name, reveal))
+    try:
+        root = Path(r.tmp.name)
+        (root / "weather").mkdir()
+        r.open()
+        r.until("[...document.querySelectorAll('#folder option')].some((o) => o.value === 'weather')", why="作業フォルダの一覧に weather が出ない")
+        r.page.select_option("#folder", "weather")
+        wait_for(lambda: r.session.workspace == root / "weather", "作業フォルダが weather にならない")
+        r.until("document.querySelector('#messages').innerText.includes('作業フォルダを')", why="切り替えた知らせが出ない")  # 描き直しが終わってから
+        (root / "weather" / "index.html").write_text("<p>hi</p>")
+        r.emit("file_written", path="index.html")
+        r.until("document.querySelector('#messages').innerText.includes('weather/index.html')", why="書いたファイルの場所がチャットに出ない")
+        r.shot("-file")
+        r.page.click("#messages .note button")
+        r.page.click("#open-folder")
+        wait_for(lambda: len(opened) == 2, f"［開く］で開かれない: {opened}")
+        assert opened == [("index.html", False), ("weather", False)], opened
+        r.page.once("dialog", lambda d: d.accept("todo"))
+        r.page.select_option("#folder", "/new")
+        wait_for(lambda: r.session.workspace == root / "todo", "新しいフォルダが作業フォルダにならない")
+        r.until("document.querySelector('#folder').value === 'todo'", why="一覧が新しいフォルダを指していない")
+        r.shot()
+    finally:
+        rudinex.server.open_in_os = real
+
+
 def fake_agent(text, history, *, emit, approvals, settings, stop, workspace, **_):
     """本物の AI の代わりに、それらしい知らせを流すエージェント（録画用）。承認は本物と同じく、画面の答えを待つ。"""
     model = settings["model"]

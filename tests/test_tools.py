@@ -128,3 +128,20 @@ def test_timeout_keeps_partial_output(tmp_path, monkeypatch):
     monkeypatch.setattr(tools, "COMMAND_TIMEOUT", 1)
     out = run_tool("run_command", {"command": "echo partial; sleep 5"}, env(tmp_path))
     assert "止めました" in out and "partial" in out
+
+
+def test_write_file_tells_screen_where_it_wrote(tmp_path):
+    # 画面が［開く］を出せるように、書いた場所を知らせる（./ などは付けずに）
+    events = []
+    run_tool("write_file", {"path": "./app/index.html", "content": "<p>hi</p>"}, env(tmp_path, confirm=False, events=events))
+    assert ("file_written", {"agent": "main", "path": "app/index.html"}) in events
+
+
+def test_skills_come_from_rules_folder(tmp_path):
+    # 作業フォルダが workspace の中のフォルダでも、スキルは workspace の直下から読む
+    (tmp_path / "skills").mkdir()
+    (tmp_path / "skills" / "w.md").write_text("---\nname: w\ndescription: d\n---\n本文\n", encoding="utf-8")
+    sub = tmp_path / "weather"
+    sub.mkdir()
+    e = ToolEnv(sub, ask=lambda kind, detail: True, settings={}, emit=lambda name, data: None, rules=tmp_path)
+    assert run_tool("use_skill", {"name": "w"}, e) == "本文\n"

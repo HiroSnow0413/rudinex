@@ -2,6 +2,7 @@ import http.client
 import json
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -194,3 +195,79 @@ def test_language_setting_is_saved(srv, tmp_path):
 def test_state_has_price_page_per_model(srv):
     pages = json.loads(request(srv, "GET", "/state").read())["price_pages"]
     assert pages["gemini-3.8-flash"].startswith("https://cloud.google.com/vertex-ai/")
+
+
+# ── 作業フォルダ ──
+
+
+def state_of(srv):
+    return json.loads(request(srv, "GET", "/state").read())
+
+
+def test_folders_list_and_switch(srv, tmp_path):
+    for name in ("weather", "skills", ".hidden"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "a.txt").write_text("x")
+    srv.session.history.append({"role": "user", "text": "前の話"})
+    st = state_of(srv)
+    assert (st["folder"], st["folders"], st["root_name"]) == ("", ["weather"], tmp_path.name)
+    assert request(srv, "POST", "/folder", {"name": "weather"}).status == 200
+    assert srv.session.workspace == tmp_path / "weather"
+    assert srv.session.history == []  # 前のフォルダの話は持ち越さない
+    assert state_of(srv)["folder"] == "weather"
+    assert request(srv, "POST", "/folder", {"name": ""}).status == 200  # 空なら workspace そのもの
+    assert srv.session.workspace == tmp_path
+
+
+def test_new_folder_is_created(srv, tmp_path):
+    assert request(srv, "POST", "/folder", {"name": "お天気 2", "create": True}).status == 200
+    assert (tmp_path / "お天気 2").is_dir() and srv.session.workspace == tmp_path / "お天気 2"
+
+
+@pytest.mark.parametrize("name", ["../out", "a/b", ".env", "x.app", "skills", "nothing-here", "x" * 51])
+def test_bad_folder_names_are_rejected(srv, tmp_path, name):
+    assert request(srv, "POST", "/folder", {"name": name, "create": name != "nothing-here"}).status == 400
+    assert srv.session.workspace == tmp_path
+    assert not (tmp_path.parent / "out").exists()
+
+
+def test_folder_link_to_outside_is_rejected(srv, tmp_path, tmp_path_factory):
+    outside = tmp_path_factory.mktemp("outside")
+    (tmp_path / "evil").symlink_to(outside, target_is_directory=True)
+    assert "evil" not in state_of(srv)["folders"]
+    assert request(srv, "POST", "/folder", {"name": "evil"}).status == 400
+    assert request(srv, "POST", "/folder", {"name": "evil", "create": True}).status == 400
+    assert srv.session.workspace == tmp_path
+
+
+def test_folder_change_while_running_is_conflict(srv, tmp_path):
+    (tmp_path / "weather").mkdir()
+    srv.session.running = True
+    assert request(srv, "POST", "/folder", {"name": "weather"}).status == 409
+    assert srv.session.workspace == tmp_path
+
+
+def test_open_shows_results_in_os(srv, tmp_path, monkeypatch):
+    opened = []
+    monkeypatch.setattr(server, "open_in_os", lambda path, reveal=False: opened.append((path, reveal)))
+    (tmp_path / "index.html").write_text("<p>hi</p>")
+    (tmp_path / "run.command").write_text("echo hi")
+    for body in ({}, {"path": "index.html"}, {"path": "run.command"}):
+        assert request(srv, "POST", "/open", body).status == 200
+    root = tmp_path.resolve()
+    # HTML はブラウザで開く。ほかのファイルは、開くと実行されることがあるので、場所だけを見せる
+    assert opened == [(tmp_path, False), (root / "index.html", False), (root / "run.command", True)]
+
+
+def test_open_refuses_outside_and_missing(srv, monkeypatch):
+    opened = []
+    monkeypatch.setattr(server, "open_in_os", lambda path, reveal=False: opened.append(path))
+    assert request(srv, "POST", "/open", {"path": "../x.html"}).status == 400
+    assert request(srv, "POST", "/open", {"path": "nothing.html"}).status == 404
+    assert opened == []
+
+
+def test_home_dir_is_repo_root_wherever_started(tmp_path, monkeypatch):
+    # workspace の中などで起動しても、rudinex フォルダの .env と workspace を使う
+    monkeypatch.chdir(tmp_path)
+    assert server.home_dir() == Path(server.__file__).resolve().parent.parent

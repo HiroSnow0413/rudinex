@@ -146,3 +146,21 @@ def test_sub_reports_last_text_at_step_limit(tmp_path):
     h = []
     run_agent("x", h, **deps(tmp_path), call=call)
     assert "途中の報告9" in h[2]["result"] and "上限" in h[2]["result"]
+
+
+def test_agents_md_comes_from_rules_folder(tmp_path):
+    # 作業フォルダが workspace の中のフォルダでも、AGENTS.md は workspace の直下から読む（同僚も同じ）
+    (tmp_path / "AGENTS.md").write_text("クラスのルール", encoding="utf-8")
+    sub = tmp_path / "weather"
+    sub.mkdir()
+    systems = []
+
+    def call(system, hist, tools, model):
+        systems.append(system)
+        if hist[0]["text"] == "x":  # 親：まず同僚に任せ、報告が来たら答える
+            return reply(tool_calls=[{"name": "delegate", "args": {"task": "調べて"}}]) if len(hist) == 1 else reply(text="できました")
+        return reply(text="報告")
+
+    run_agent("x", [], **{**deps(sub), "rules": tmp_path}, call=call)
+    assert len(systems) == 3
+    assert all(any(s["text"] == "クラスのルール" for s in system) for system in systems)
