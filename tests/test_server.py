@@ -20,6 +20,7 @@ def srv(tmp_path, monkeypatch):
     monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", "true")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("RUDINEX_LANG", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     for limit in LIMITS.values():  # 上限の保存も os.environ を変えるので、次のテストに漏らさない
         monkeypatch.delenv(limit.env, raising=False)
     s = make_server(0, tmp_path, TOKEN, env_path=tmp_path / ".env")
@@ -154,7 +155,7 @@ def test_saving_api_key_writes_env_and_switches(srv, tmp_path):
     assert "GOOGLE_CLOUD_PROJECT=p" in text  # 元の方式の設定は残す（戻せるように）
     assert env.stat().st_mode & 0o777 == 0o600  # 自分だけが読める
     state = json.loads(request(srv, "GET", "/state").read())
-    assert state["auth"] == {"method": "api_key", "key_hint": "…6789"}
+    assert state["auth"] == {"method": "api_key", "key_hint": "…6789", "openai_key_hint": None}
     assert KEY not in json.dumps(state)
 
 
@@ -532,3 +533,37 @@ def test_session_reads_limits_from_env(tmp_path, monkeypatch):
     monkeypatch.setenv("RUDINEX_LIST_FILES", "abc")
     session = server.Session(tmp_path)
     assert session.settings["limits"]["max_steps"] == 7 and session.settings["limits"]["list_files"] == 200
+
+
+# ── OpenAI（モデルを足す） ──
+
+OPENAI_KEY = "sk-proj-Abc_123-xyz9"
+
+
+def test_state_has_makers(srv):
+    state = json.loads(request(srv, "GET", "/state").read())
+    assert state["makers"]["gpt-6-luna"] == "openai" and state["makers"]["gemini-3.8-flash"] == "gemini"
+    assert state["auth"]["openai_key_hint"] is None
+
+
+def test_openai_key_saved(srv, tmp_path):
+    assert request(srv, "POST", "/settings", {"openai_key": OPENAI_KEY}).status == 200
+    assert f"OPENAI_API_KEY={OPENAI_KEY}" in (tmp_path / ".env").read_text()
+    body = request(srv, "GET", "/state").read().decode()
+    assert json.loads(body)["auth"]["openai_key_hint"] == "…xyz9" and OPENAI_KEY not in body
+
+
+@pytest.mark.parametrize("key", ["abc def", "sk\nRUDINEX_MODEL=x", 123])
+def test_openai_key_bad_form(srv, tmp_path, key):
+    assert request(srv, "POST", "/settings", {"openai_key": key}).status == 400
+    assert not (tmp_path / ".env").exists()
+
+
+def test_openai_key_while_running(srv):
+    srv.session.running = True
+    assert request(srv, "POST", "/settings", {"openai_key": OPENAI_KEY}).status == 409
+
+
+def test_settings_accepts_openai_model(srv):
+    assert request(srv, "POST", "/settings", {"model": "gpt-6-luna"}).status == 200
+    assert srv.session.settings["model"] == "gpt-6-luna"

@@ -34,7 +34,9 @@ from dotenv import load_dotenv, set_key
 
 from rudinex import __version__, limits
 from rudinex.agent import run_agent, sub_tools
-from rudinex.brain import auth_method, available_models, key_hint, model_name, price_page, reset_client
+from rudinex.brain import (
+    auth_method, available_models, key_hint, maker, model_name, openai_key_hint, price_page, reset_client,
+)
 from rudinex.parts import (
     PartError, delete_agent, delete_custom_tool, delete_skill, load_agents, load_builtin, load_skills,
     map_tools, save_agent, save_builtin, save_custom_tool, save_skill,
@@ -212,7 +214,8 @@ class Session:
             "turn": self.turn,
             "seq": seq,
             "models": available_models(),
-            "auth": {"method": auth_method(), "key_hint": key_hint()},  # キーそのものは返さない
+            "makers": {m: maker(m) for m in available_models()},  # モデルの会社（画面でまとめて並べるため）
+            "auth": {"method": auth_method(), "key_hint": key_hint(), "openai_key_hint": openai_key_hint()},  # キーそのものは返さない
             "price_pages": {m: price_page(m) for m in available_models()},
             "allow_all": self.approvals.all_allowed,
             "root_name": self.root.name,
@@ -515,7 +518,7 @@ class Handler(BaseHTTPRequestHandler):
         bad = lambda text: self._send(HTTPStatus.BAD_REQUEST, text.encode())  # noqa: E731
         if "model" in body and body["model"] not in available_models():  # 決めたモデル以外は受け付けない
             return bad("そのモデルは選べません")
-        lang, key, auth = body.get("lang"), body.get("api_key"), body.get("auth")
+        lang, key, auth, openai_key = body.get("lang"), body.get("api_key"), body.get("auth"), body.get("openai_key")
         if lang is not None and lang not in LANGS:
             return bad("その言語は選べません")
         new_limits = None
@@ -537,6 +540,12 @@ class Handler(BaseHTTPRequestHandler):
                 return bad("そのつなぎ方は選べません")
             if auth == "api_key" and key is None and not os.getenv("GEMINI_API_KEY"):
                 return bad("先に API キーを入れてください")
+        if openai_key is not None:
+            if session.running:
+                return self._send(HTTPStatus.CONFLICT, "AI が動いている間は、キーを変えられません".encode())
+            openai_key = openai_key.strip() if isinstance(openai_key, str) else ""
+            if not API_KEY_FORM.fullmatch(openai_key):
+                return bad("API キーの形が正しくありません。コピーし直して、もう一度貼り付けてください")
 
         if "model" in body:
             session.settings["model"] = body["model"]
@@ -545,6 +554,8 @@ class Handler(BaseHTTPRequestHandler):
         if lang is not None:
             session.settings["lang"] = lang
             save_env(env_path, RUDINEX_LANG=lang)
+        if openai_key is not None:
+            save_env(env_path, OPENAI_API_KEY=openai_key)
         if new_limits:
             session.settings["limits"] = {**session.settings["limits"], **new_limits}
             save_env(env_path, **{limits.LIMITS[name].env: str(value) for name, value in new_limits.items()})
