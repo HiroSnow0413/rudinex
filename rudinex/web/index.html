@@ -125,6 +125,7 @@
   .spacer { flex: 1; }
   label.switch { display: flex; align-items: center; gap: 6px; font-size: 14px; cursor: pointer; }
   select { border: 2px solid var(--ink); background: var(--paper); padding: 3px 6px; }
+  #model { width: 12.5rem; }  /* 幅を決めておく（並べたモデルの一番長い名前で広がり、上の帯が2段にならないように） */
 
   .left { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 14px; min-height: 0; }
 
@@ -375,7 +376,7 @@
         <p class="hint">大きくすると、1つの指示の料金が上がります。AI が動いている間は変えられません。</p>
       </fieldset>
       <fieldset>
-        <legend>AI へのつなぎ方</legend>
+        <legend>Gemini へのつなぎ方</legend>
         <label><input type="radio" name="auth" value="vertex"> Google Cloud にログイン（Vertex AI）</label>
         <label><input type="radio" name="auth" value="api_key"> API キー（Gemini API）</label>
       </fieldset>
@@ -388,6 +389,20 @@
         </div>
         <p class="hint">キーは <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a> で作れます。
           保存先は Rudinex のフォルダの .env です。画面には、キーの末尾の4文字だけを出します。</p>
+      </fieldset>
+      <fieldset>
+        <legend>OpenAI API キー</legend>
+        <span id="openai-key-hint"></span>
+        <div class="key-row">
+          <input type="password" id="openai-key" autocomplete="off" spellcheck="false" aria-label="OpenAI API キー" placeholder="ここに貼り付ける">
+          <button type="button" class="btn primary" id="save-openai-key">保存して使う</button>
+        </div>
+        <p class="hint">上の帯で OpenAI のモデル（gpt-…）を選んだときに使います。キーは <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">OpenAI のサイト</a> で作れます。
+          保存先は .env です。使った分だけ料金がかかります。</p>
+      </fieldset>
+      <fieldset id="local-llm" disabled>
+        <legend>ローカル LLM（将来対応予定）</legend>
+        <p class="hint">自分の PC で動く AI（Ollama、LM Studio）に、つなげるようにする予定です。料金がかからず、会話が PC の外に出ません。</p>
       </fieldset>
       <p class="msg-line" id="settings-msg" role="status"></p>
       <div class="close-row"><button class="btn" value="close">閉じる</button></div>
@@ -787,7 +802,7 @@ function renderInspector() {
     if (!parts.length) el.append(h("p", { class: "hint" }, "最初の指示を送ると、ここに中身が出ます。"));
     for (const m of parts) el.append(h("b", {}, m.label), h("pre", {}, m.text));
   } else if (id === "model") {
-    el.append(h("p", {}, "今のモデル：", h("b", {}, $("model").value || "")));
+    el.append(h("p", {}, "今のモデル：", h("b", {}, $("model").value || "")), h("p", {}, `つなぎ先：${connectionText()}`));
     if (!S.usage.length) el.append(h("p", { class: "hint" }, "ステップごとのトークン数と料金が、ここに並びます。"));
     else {
       el.append(h("b", {}, "指示ごとの合計"));
@@ -928,6 +943,15 @@ function setAllowAll(on) {
   if (S.selected === "guard") renderInspector();
 }
 // 柵の札：守りをゆるめている間は、それが分かるようにする（全て許可、書き込みの確認なし）
+// ロボット（モデル）の札に、今のモデルの会社を出す
+const MAKER_NAMES = { gemini: "Gemini", openai: "OpenAI" };
+function updateModelTag() {
+  document.querySelector('.tag[data-part="model"]').textContent = `モデル：${MAKER_NAMES[S.makers?.[$("model").value]] || "Gemini"}`;
+}
+function connectionText() {
+  if (S.makers?.[$("model").value] === "openai") return "OpenAI（Responses API、API キー）";
+  return S.auth.method === "vertex" ? "Gemini（Vertex AI）" : "Gemini（API キー）";
+}
 function updateGuardTag() {
   const tag = document.querySelector('.tag[data-part="guard"]');
   tag.textContent = S.allowAll ? "Guardrails（全て許可中）" : S.confirmWrite ? "Guardrails" : "Guardrails（書き込みは確認なし）";
@@ -1062,7 +1086,11 @@ function renderState(st) {
   hideAskBubble();
   anim.clear();
   const sel = $("model");
-  sel.replaceChildren(...st.models.map((m) => h("option", { value: m }, m)));
+  S.makers = st.makers;
+  const groups = { gemini: h("optgroup", { label: "Gemini" }), openai: h("optgroup", { label: "OpenAI" }) };  // 会社ごとにまとめる
+  for (const m of st.models) (groups[st.makers[m]] || groups.gemini).append(h("option", { value: m }, m));
+  const local = h("optgroup", { label: "ローカル LLM（将来対応予定）" }, h("option", { disabled: "" }, "Ollama、LM Studio（選べません）"));
+  sel.replaceChildren(...Object.values(groups).filter((g) => g.children.length), local);
   sel.value = st.settings.model;
   $("confirm-write").checked = st.settings.confirm_write;
   S.confirmWrite = st.settings.confirm_write;
@@ -1070,6 +1098,7 @@ function renderState(st) {
   S.limits = st.settings.limits;
   if (!S.limitsTable.length) buildLimits(st.limits_table);  // 入力欄は1度だけ作る（開いている間に作り直さない）
   S.auth = st.auth;
+  updateModelTag();
   S.pricePages = st.price_pages;
   Object.assign(S, { rootName: st.root_name, folder: st.folder, folders: st.folders });
   setAllowAll(st.allow_all);
@@ -1284,7 +1313,12 @@ $("input").addEventListener("keydown", (e) => {
 });
 $("stop").addEventListener("click", () => api("/stop"));
 $("reset").addEventListener("click", () => api("/reset"));
-$("model").addEventListener("change", (e) => { api("/settings", { model: e.target.value }); updatePriceLink(); if (S.selected === "model") renderInspector(); });
+$("model").addEventListener("change", (e) => {
+  api("/settings", { model: e.target.value });
+  updatePriceLink();
+  updateModelTag();
+  if (S.selected === "model") renderInspector();
+});
 $("confirm-write").addEventListener("change", (e) => {
   S.confirmWrite = e.target.checked;
   updateGuardTag();
@@ -1542,6 +1576,7 @@ function syncSettings() {
   for (const L of S.limitsTable) $(`limit-${L.name}`).value = S.limits[L.name];
   for (const r of document.querySelectorAll("input[name=auth]")) r.checked = r.value === S.auth.method;
   $("key-hint").textContent = S.auth.key_hint ? `保存してあるキー：${S.auth.key_hint}` : "キーはまだ保存していません。";
+  $("openai-key-hint").textContent = S.auth.openai_key_hint ? `保存してあるキー：${S.auth.openai_key_hint}` : "キーはまだ保存していません。";
 }
 async function saveSetting(body, done) {
   const res = await api("/settings", body, true);
@@ -1550,6 +1585,7 @@ async function saveSetting(body, done) {
   if ("lang" in body) { S.lang = body.lang; setTotals(S.totals); renderInspector(); return; }
   if ("limits" in body) { S.limits = (await res.json()).settings.limits; syncSettings(); renderInspector(); return; }
   $("api-key").value = "";
+  $("openai-key").value = "";
   await loadState();  // つなぎ方が変わった（AI が止まっているときだけ受け付ける）。リンク先も描き直す
 }
 $("open-settings").addEventListener("click", () => { $("settings-msg").textContent = ""; $("settings").showModal(); });
@@ -1595,6 +1631,12 @@ $("save-key").addEventListener("click", () => {
   saveSetting({ api_key: key }, "キーを保存しました。次の指示から、このキーで動きます。");
 });
 $("api-key").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); $("save-key").click(); } });
+$("save-openai-key").addEventListener("click", () => {
+  const key = $("openai-key").value.trim();
+  if (!key) { $("settings-msg").textContent = "キーを貼り付けてから押してください。"; return; }
+  saveSetting({ openai_key: key }, "キーを保存しました。上の帯で OpenAI のモデルを選ぶと、このキーで動きます。");
+});
+$("openai-key").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); $("save-openai-key").click(); } });
 
 if (!token) {
   showBanner("この画面は、ターミナルに表示された URL（?token= で終わるもの）から開いてください。");

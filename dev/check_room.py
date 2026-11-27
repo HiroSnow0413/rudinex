@@ -44,6 +44,7 @@ class Room:
         self.environ = dict(os.environ)  # 設定の保存は os.environ も変えるので、終わったら戻す
         os.environ["GOOGLE_GENAI_USE_VERTEXAI"] = "true"
         os.environ.pop("GEMINI_API_KEY", None)
+        os.environ.pop("OPENAI_API_KEY", None)
         self.env_path = Path(self.tmp.name) / ".env"
         self.server = make_server(0, Path(self.tmp.name), TOKEN, env_path=self.env_path)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -1161,6 +1162,54 @@ def check_limit_note(r: Room):
     r.emit("limit", max_steps=3)
     r.until(CHAT_HAS.format("ステップの上限（3 回）に達したので止めました"), why="止まったメモに回数が出ない")
     r.until(CHAT_HAS.format("上限は［設定］で変えられます"), why="［設定］で変えられることが出ない")
+
+
+
+MODEL_TAG = "document.querySelector('.tag[data-part=\"model\"]').textContent"
+
+
+@check
+def check_model_groups(r: Room):
+    # モデルの選択は会社ごとにまとまり、ローカル LLM は「将来対応予定」で選べない。ロボットの札とつなぎ先が会社に合わせて替わる
+    r.open()
+    labels = r.page.eval_on_selector_all("#model optgroup", "gs => gs.map((g) => g.label)")
+    assert labels == ["Gemini", "OpenAI", "ローカル LLM（将来対応予定）"], labels
+    assert r.page.eval_on_selector_all("#model optgroup:last-child option", "os => os.every((o) => o.disabled)"), "ローカル LLM を選べる"
+    r.until(MODEL_TAG + " === 'モデル：Gemini'", why="札に会社が出ない")
+    r.page.select_option("#model", "gpt-6-luna")
+    wait_for(lambda: r.session.settings["model"] == "gpt-6-luna", "OpenAI のモデルを選べない")
+    r.until(MODEL_TAG + " === 'モデル：OpenAI'", why="OpenAI に替えても札が替わらない")
+    r.page.evaluate("select('model')")
+    r.until("document.querySelector('#inspector').textContent.includes('つなぎ先：OpenAI（Responses API、API キー）')",
+            why="ロボットの説明につなぎ先が出ない")
+    r.shot()
+    r.page.select_option("#model", "gemini-3.8-flash")
+    r.until(MODEL_TAG + " === 'モデル：Gemini'", why="Gemini に戻しても札が戻らない")
+    r.until("document.querySelector('#inspector').textContent.includes('つなぎ先：Gemini（Vertex AI）')", why="Gemini のつなぎ先が出ない")
+
+
+OPENAI_CHECK_KEY = "sk-proj-CHECK_key-0123456789"
+
+
+@check
+def check_settings_openai_key(r: Room):
+    # ［設定］で OpenAI のキーを保存すると末尾だけが出る。ローカル LLM の区切りは触れない
+    r.open()
+    r.page.click("#open-settings")
+    assert "Gemini へのつなぎ方" in r.page.text_content("#settings"), "Gemini のつなぎ方の凡例が古いまま"
+    assert r.page.evaluate("document.querySelector('#local-llm')?.disabled === true"), "ローカル LLM の区切りが触れる"
+    assert "将来対応予定" in r.page.text_content("#local-llm"), "将来対応予定と書いていない"
+    r.page.fill("#openai-key", "abc def")
+    r.page.click("#save-openai-key")
+    r.until("document.querySelector('#settings-msg').textContent.includes('形が正しくありません')", why="形の悪いキーの案内が出ない")
+    r.errors[:] = [e for e in r.errors if "status of 400" not in e]  # 400 はわざと起こしたもの
+    r.page.fill("#openai-key", OPENAI_CHECK_KEY)
+    r.page.click("#save-openai-key")
+    r.until("document.querySelector('#openai-key-hint').textContent.includes('…6789')", why="保存したキーの末尾が出ない")
+    assert r.page.input_value("#openai-key") == "", "保存したあとも、入力欄にキーが残っている"
+    assert OPENAI_CHECK_KEY not in r.page.content(), "キーそのものがページに残っている"
+    assert f"OPENAI_API_KEY={OPENAI_CHECK_KEY}" in r.env_path.read_text(), ".env に保存されていない"
+    r.shot()
 
 
 # ── 実行 ────────────────────────────────────────────────
