@@ -97,7 +97,7 @@ gcloud auth application-default login
 uv run rudinex                   # pip の場合は rudinex
 ```
 
-どのフォルダで起動しても、rudinex フォルダの `.env` と `workspace/` を使います。ブラウザが開いて、部屋の画面が出ます。開かないときは、ターミナルに出た URL（`?token=` で終わるもの）をブラウザに貼ってください。終了するには、ターミナルで Ctrl+C を押します。
+どのフォルダで起動しても、rudinex フォルダの `.env` と `workspace/` を使います。ポート 8765 をほかのプログラムが使っているときは、`.env` に `RUDINEX_PORT=8766` のように書くか、`uv run rudinex --port 8766` と打って起動します。ブラウザが開いて、部屋の画面が出ます。開かないときは、ターミナルに出た URL（`?token=` で終わるもの）をブラウザに貼ってください。終了するには、ターミナルで Ctrl+C を押します。
 
 ## 使い方
 

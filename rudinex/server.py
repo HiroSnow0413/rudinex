@@ -440,14 +440,15 @@ def make_server(port: int, workspace: Path, token: str, env_path: Path | None = 
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(prog="rudinex", description="教育用 AI コーディングエージェント Rudinex")
-    parser.add_argument("--port", type=int, default=8765, help="待ち受けるポート（既定 8765）")
-    parser.add_argument("--no-browser", action="store_true", help="ブラウザを自動で開かない")
-    args = parser.parse_args(argv)
-
     home = home_dir()
     env_path = home / ".env"
     load_dotenv(env_path)  # rudinex フォルダの .env を読む（画面の［設定］も、ここに書き込む）
+
+    parser = argparse.ArgumentParser(prog="rudinex", description="教育用 AI コーディングエージェント Rudinex")
+    parser.add_argument("--port", type=int, default=int(os.getenv("RUDINEX_PORT") or 8765),
+                        help="待ち受けるポート（既定は .env の RUDINEX_PORT。なければ 8765）")
+    parser.add_argument("--no-browser", action="store_true", help="ブラウザを自動で開かない")
+    args = parser.parse_args(argv)
     workspace = home / "workspace"
     workspace.mkdir(exist_ok=True)
     token = secrets.token_urlsafe(16)
