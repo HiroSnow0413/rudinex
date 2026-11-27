@@ -18,7 +18,7 @@ from pathlib import Path
 from google import genai
 from google.genai import errors, types
 
-from rudinex.tools import load_skills
+from rudinex.parts import load_skills
 
 # 画面で選べるモデル。性能と料金の違う2つを並べて、トークン数と値段を比べられるようにしています。
 MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]

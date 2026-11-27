@@ -6,7 +6,8 @@ import time
 import pytest
 
 from rudinex import tools
-from rudinex.tools import DECLARATIONS, ToolEnv, load_skills, run_tool
+from rudinex.parts import load_skills
+from rudinex.tools import DECLARATIONS, ToolEnv, run_tool
 
 
 def env(tmp_path, approve=True, confirm=True, events=None):
@@ -80,7 +81,8 @@ def test_unknown_tool_and_missing_args(tmp_path):
 def test_skills_frontmatter(tmp_path):
     (tmp_path / "skills").mkdir()
     (tmp_path / "skills/w.md").write_text("---\nname: weather-app\ndescription: 天気アプリの作り方\n---\n本文です\n")
-    assert load_skills(tmp_path) == {"weather-app": {"description": "天気アプリの作り方", "body": "本文です\n"}}
+    skill = load_skills(tmp_path)["weather-app"]
+    assert (skill["description"], skill["body"], skill["legacy"]) == ("天気アプリの作り方", "本文です\n", True)
     events = []
     assert "本文です" in run_tool("use_skill", {"name": "weather-app"}, env(tmp_path, events=events))
     assert events[0][0] == "skill_loaded" and events[0][1]["name"] == "weather-app"

@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from rudinex.parts import load_skills
 from rudinex.safety import SandboxError, make_diff, resolve_in_workspace
 
 MAX_RESULT_CHARS = 10_000  # これより長い結果は切り詰める（トークンの節約）
@@ -82,36 +83,6 @@ class ToolEnv:
     agent: str = "main"  # "main"（親）か "sub"（サブエージェント）
     stop: threading.Event | None = None  # 停止ボタンの合図。動いているコマンドを止めるのに使う
     rules: Path | None = None  # skills/ を読むフォルダ（workspace の直下）。None なら workspace と同じ
-
-
-# ── スキル ──────────────────────────────────────────────
-
-
-def _split_frontmatter(text: str) -> tuple[dict, str]:
-    """先頭の「---」で囲まれた name: や description: を読み、(項目, 本文) を返す。"""
-    if not text.startswith("---\n"):
-        return {}, text
-    end = text.find("\n---\n", 4)
-    if end == -1:
-        return {}, text
-    meta = {}
-    for line in text[4:end].splitlines():
-        key, sep, value = line.partition(":")
-        if sep:
-            meta[key.strip()] = value.strip()
-    return meta, text[end + 5 :]
-
-
-def load_skills(workspace: Path) -> dict[str, dict]:
-    """workspace/skills/*.md を読んで {名前: {"description", "body"}} を返す。"""
-    skills = {}
-    folder = workspace / "skills"
-    if not folder.is_dir():
-        return skills
-    for file in sorted(folder.glob("*.md")):
-        meta, body = _split_frontmatter(file.read_text(encoding="utf-8-sig"))  # -sig：先頭の BOM を読み飛ばす
-        skills[meta.get("name") or file.stem] = {"description": meta.get("description", ""), "body": body}
-    return skills
 
 
 # ── 道具の本体 ──────────────────────────────────────────
