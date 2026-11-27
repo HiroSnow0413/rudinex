@@ -10,6 +10,7 @@ Rudinex のサーバーをこのプロセスの中で立て、知らせ（SSE）
 スクリーンショットは dev/out/ に保存します（git の管理外）。
 """
 
+import json
 import os
 import subprocess
 import sys
@@ -900,6 +901,100 @@ def check_confirm_write_in_settings(r: Room):
     r.until("document.querySelector('.tag[data-part=\"guard\"]').textContent.includes('確認なし')", why="オフにしたことが柵の札に出ない")
     r.page.check("#confirm-write")
     r.until("!document.querySelector('.tag[data-part=\"guard\"]').textContent.includes('確認なし')", why="オンに戻しても札が戻らない")
+
+
+def open_tools(r: Room) -> None:
+    r.page.click("#open-tools")
+    r.until("document.querySelector('#editor').open && document.querySelector('#editor-title').textContent === 'ツール'",
+            why="ツールの編集画面が開かない")
+
+
+@check
+def check_tools_editor_builtin(r: Room):
+    # 最初からある道具は、説明の書き換えとオン・オフだけ。名前と引数は変えられず、消せない
+    root = Path(r.tmp.name)
+    r.open()
+    open_tools(r)
+    r.until(ITEM.format("run_command") + " !== null", why="一覧に run_command が出ない")
+    r.page.click('#editor-items [data-name="run_command"]')
+    assert r.page.is_disabled("#ed-name") and r.page.is_hidden("#ed-delete") and r.page.is_hidden("#ed-command-box"), "最初からある道具を変えられる"
+    assert r.page.evaluate("document.querySelector('#ed-params').readOnly"), "最初からある道具の引数を書き換えられる"
+    assert "workspace をカレントディレクトリ" in (r.attr("#ed-desc", "placeholder") or ""), "元の説明が見えない"
+    r.until("document.querySelector('#ed-preview').textContent.includes('\"name\": \"run_command\"')", why="AI に届く説明書が出ない")
+    r.page.fill("#ed-desc", "コマンドを実行する（短く）")
+    r.page.uncheck("#ed-enabled")
+    r.until("document.querySelector('#ed-preview-note').textContent.includes('オフ')", why="オフだと AI に届かないことが出ない")
+    r.shot("-builtin")
+    r.page.click("#ed-save")
+    wait_for(lambda: (root / "tools/builtin.json").exists() and json.loads((root / "tools/builtin.json").read_text(encoding="utf-8"))
+             == {"run_command": {"description": "コマンドを実行する（短く）", "enabled": False}}, "builtin.json に書かれない")
+    r.until("document.querySelector('#editor-items [data-name=\"run_command\"]').textContent.includes('オフ')", why="一覧にオフと出ない")
+
+
+@check
+def check_tools_editor_custom(r: Room):
+    # 新しい道具：名前、説明、引数、コマンドのひな形、アイコン。AI に届く説明書と、動かすときのコマンドが見える
+    root = Path(r.tmp.name)
+    r.open()
+    open_tools(r)
+    r.page.click("#editor-new")
+    assert not r.page.is_disabled("#ed-name") and r.page.is_visible("#ed-command-box"), "新しい道具の欄が出ない"
+    assert not r.page.evaluate("document.querySelector('#ed-params').readOnly"), "新しい道具の引数を書けない"
+    r.page.fill("#ed-name", "count-lines")
+    r.page.fill("#ed-desc", "ファイルの行を数える")
+    r.page.fill("#ed-params", "path: 数えるファイル")
+    r.page.fill("#ed-command", "wc -l --x={path}")
+    r.page.click("#ed-save")
+    r.until("document.querySelector('#ed-msg').textContent.includes('語の一部')", why="ひな形の決まりの案内が出ない")
+    r.errors[:] = [e for e in r.errors if "status of 400" not in e]
+    r.page.fill("#ed-command", "wc -l {path}")
+    r.page.check("input[name=ed-icon][value=gear]")
+    r.until("document.querySelector('#ed-preview').textContent.includes('\"required\": [')", why="AI に届く説明書が出ない")
+    r.until("document.querySelector('#ed-preview-note').textContent.includes('wc -l ‹path›')", why="動かすときのコマンドが出ない")
+    r.shot("-new")
+    r.page.click("#ed-save")
+    r.until(ITEM.format("count-lines") + " !== null", why="保存した道具が一覧に出ない")
+    saved = json.loads((root / "tools/count-lines.json").read_text(encoding="utf-8"))
+    assert (saved["command"], saved["parameters"], saved["icon"]) == ("wc -l {path}", {"path": "数えるファイル"}, "gear"), saved
+    r.page.once("dialog", lambda d: d.accept())
+    r.page.click("#ed-delete")
+    r.until(ITEM.format("count-lines") + " === null", why="消した道具が一覧に残る")
+    assert not (root / "tools/count-lines.json").exists()
+
+
+@check
+def check_tools_editor_from_room(r: Room):
+    r.open()
+    r.page.evaluate("select('tool')")
+    r.page.click("#inspector .edit-part")
+    r.until("document.querySelector('#editor').open && document.querySelector('#editor-title').textContent === 'ツール'",
+            why="道具箱から編集画面が開かない")
+
+
+@check
+def check_tool_icon_flies(r: Room):
+    # 道具を使うと、その道具のアイコンが道具箱からロボットの手へ飛ぶ
+    r.open()
+    r.page.evaluate("""() => {
+      window.__flown = [];
+      new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => n.classList?.contains('flying') && __flown.push(n.getAttribute('src')))))
+        .observe(document.querySelector('#stage'), { childList: true });
+    }""")
+    r.emit("tool_start", name="run_command", args={"command": "ls"}, icon="terminal")
+    r.until("__flown.includes('/img/icons/terminal.png')", why="道具のアイコンが飛ばない")
+
+
+@check
+def check_custom_tool_approval(r: Room):
+    # 新しい道具のコマンドの承認：カードと吹き出しに、どの道具かと、置き換えたあとのコマンドが出る
+    r.open()
+    box = ask_later(r, "main", "run_command", {"command": "wc -l 'a b.txt'", "tool": "count-lines"})
+    r.until(BUBBLE_SHOWN, 2.0, "承認の吹き出しが出ない")
+    for sel in (".approval", "#ask-bubble"):
+        text = r.page.inner_text(sel)
+        assert "count-lines" in text and "wc -l 'a b.txt'" in text, f"{sel} に道具の名前とコマンドが出ない: {text}"
+    r.page.click(".approval .btn:not(.primary):not(.allow-all)")
+    assert wait_answer(box) is False
 
 
 # ── 実行 ────────────────────────────────────────────────
