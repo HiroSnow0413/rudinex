@@ -219,7 +219,7 @@ def test_delegate_without_tools_field_gets_all_but_delegate(tmp_path):
     write_agent(tmp_path, "helper", "")
     seen, call = delegating("helper")
     run_agent("x", [], **deps(tmp_path), call=call)
-    assert seen[1][1] == ["list_files", "read_file", "write_file", "run_command", "use_skill"]
+    assert seen[1][1] == ["list_files", "search_files", "read_file", "write_file", "run_command", "use_skill"]
 
 
 def test_delegate_unknown_model_uses_parent(tmp_path):
@@ -297,7 +297,7 @@ def test_tool_start_has_icon(tmp_path):
     d = deps(tmp_path, events)
     d["approvals"].allow_all(True)
     run_agent("x", [], **d, call=lambda s, h, t, m: next(replies))
-    assert [e[1]["icon"] for e in events if e[0] == "tool_start"] == ["magnifier", "gear"]
+    assert [e[1]["icon"] for e in events if e[0] == "tool_start"] == ["folder", "gear"]
 
 
 def test_no_agent_list_when_delegate_is_off(tmp_path):

@@ -352,7 +352,7 @@ AGENT = {"name": "checker", "description": "確かめる", "body": "あなたは
 def test_parts_agents_crud(srv, tmp_path):
     listed = get_json(srv, "/parts/agents")
     assert listed["items"] == [] and "robot-green" in listed["icons"]
-    assert [t["name"] for t in listed["tools"]] == ["list_files", "read_file", "write_file", "run_command", "use_skill"]
+    assert [t["name"] for t in listed["tools"]] == ["list_files", "search_files", "read_file", "write_file", "run_command", "use_skill"]
     assert "gemini-3.5-flash-lite" in listed["models"]
     assert request(srv, "POST", "/parts/agents", AGENT).status == 200
     assert request(srv, "POST", "/parts/agents", AGENT).status == 409
@@ -363,7 +363,7 @@ def test_parts_agents_crud(srv, tmp_path):
                     "tool_map": {"list_files": "list_files", "read_file": "read_file"}, "off_tools": []}
     assert request(srv, "POST", "/parts/agents", {**AGENT, "tools": [], "model": "", "create": False}).status == 200
     item = get_json(srv, "/parts/agents")["items"][0]
-    assert (item["mapped"], item["model_ok"]) == (["list_files", "read_file", "write_file", "run_command", "use_skill"], True)
+    assert (item["mapped"], item["model_ok"]) == (["list_files", "search_files", "read_file", "write_file", "run_command", "use_skill"], True)
     assert request(srv, "POST", "/parts/agents/delete", {"name": "checker"}).status == 200
     assert not (tmp_path / "agents/checker.md").exists()
 
@@ -422,8 +422,8 @@ TOOL = {"name": "count-lines", "kind": "custom", "description": "行を数える
 
 def test_parts_tools_list(srv):
     items = get_json(srv, "/parts/tools")["items"]
-    assert [i["name"] for i in items] == ["list_files", "read_file", "write_file", "run_command", "use_skill", "delegate"]
-    rc = items[3]
+    assert [i["name"] for i in items] == ["list_files", "search_files", "read_file", "write_file", "run_command", "use_skill", "delegate"]
+    rc = next(i for i in items if i["name"] == "run_command")
     assert (rc["kind"], rc["enabled"], rc["icon"], rc["description"], rc["parameters"]) == (
         "builtin", True, "terminal", "", {"command": "実行するコマンド"})
     assert rc["default_description"].startswith("workspace をカレントディレクトリ") and rc["declaration"]["name"] == "run_command"
@@ -432,7 +432,7 @@ def test_parts_tools_list(srv):
 def test_parts_tools_builtin_edit(srv, tmp_path):
     body = {"name": "run_command", "kind": "builtin", "description": "短く", "enabled": False}
     assert request(srv, "POST", "/parts/tools", body).status == 200
-    rc = get_json(srv, "/parts/tools")["items"][3]
+    rc = next(i for i in get_json(srv, "/parts/tools")["items"] if i["name"] == "run_command")
     assert (rc["enabled"], rc["description"], rc["declaration"]["description"]) == (False, "短く", "短く")
     assert json.loads((tmp_path / "tools/builtin.json").read_text(encoding="utf-8")) == {"run_command": {"description": "短く", "enabled": False}}
     assert request(srv, "POST", "/parts/tools", {**body, "name": "nope"}).status == 404

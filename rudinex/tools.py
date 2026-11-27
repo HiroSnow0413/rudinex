@@ -13,6 +13,7 @@ delegate（サブエージェント）だけは、ループそのものを使う
 
 import locale
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -21,6 +22,7 @@ import threading
 import time
 import unicodedata
 from dataclasses import dataclass
+from fnmatch import fnmatch
 from pathlib import Path
 from typing import Callable
 
@@ -55,6 +57,19 @@ DECLARATIONS = [
         "name": "list_files",
         "description": f"workspace の中にあるファイルの一覧を返す（{MAX_LIST_FILES} 件まで。. で始まるもの、node_modules、__pycache__ は出さない）。",
         "parameters": _params({"path": _text("一覧を見るフォルダ（workspace からの相対パス）。省略すると workspace 全体。")}, []),
+    },
+    {
+        "name": "search_files",
+        "description": f"workspace の中のファイルの中身を、正規表現で探す。当たった行を「パス:行番号: その行」で返す（{MAX_SEARCH_MATCHES} 件まで）。"
+        "大文字と小文字を区別しないときは、pattern の頭に (?i) を付ける。",
+        "parameters": _params(
+            {
+                "pattern": _text("探す文字（正規表現）"),
+                "path": _text("探すフォルダ（workspace からの相対パス）。省略すると workspace 全体。"),
+                "glob": _text("探すファイルの名前の形（例 *.js、src/*.html）。省略するとすべてのファイル。"),
+            },
+            ["pattern"],
+        ),
     },
     {
         "name": "read_file",
@@ -106,7 +121,7 @@ DECLARATIONS = [
 
 
 # 部屋で飛ばす、道具のアイコン（rudinex/web/img/icons/ の名前）。新しい道具は、選んだアイコン（なければ工具）
-BUILTIN_ICONS = {"list_files": "magnifier", "read_file": "scroll", "write_file": "pencil", "run_command": "terminal",
+BUILTIN_ICONS = {"list_files": "folder", "search_files": "magnifier", "read_file": "scroll", "write_file": "pencil", "run_command": "terminal",
                  "use_skill": "book-blue", "delegate": "robot-blue"}
 DEFAULT_TOOL_ICON = "wrench"
 
@@ -226,6 +241,42 @@ def list_files(env: ToolEnv, path: str = ".") -> str:
         lines.append(f"（ほかに {len(names) - len(shown)} 件あります。path で絞ってください）")
     if skipped:
         lines.append("（. で始まるもの、node_modules、__pycache__、リンクは出していません）")
+    return "\n".join(lines)
+
+
+def search_files(env: ToolEnv, pattern: str, path: str = ".", glob: str = "") -> str:
+    folder = resolve_in_workspace(env.workspace, path)
+    if not folder.is_dir():
+        return f"エラー: フォルダではありません: {path}"
+    try:
+        regex, literal = re.compile(pattern), False
+    except re.error:  # foo( のような文字でも止まらないように、そのままの文字として探す
+        regex, literal = re.compile(re.escape(pattern)), True
+    root = env.workspace.resolve()
+    hits, size, stopped = [], 0, False
+    for file in _walk(folder)[0]:
+        rel = file.relative_to(root).as_posix()
+        if glob and not (fnmatch(file.name, glob) or fnmatch(rel, glob)):
+            continue
+        if file.stat().st_size > MAX_SEARCH_FILE_BYTES or not _is_text(file):
+            continue
+        # ponytail: 終わらない正規表現（(a+)+$ など）は停止ボタンでも止まらない。大きいファイルを読まないことで小さくしてある
+        for number, line in enumerate(file.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            if not regex.search(line):
+                continue
+            hit = f"{rel}:{number}: {line[:MAX_LINE_CHARS]}"
+            if len(hits) == MAX_SEARCH_MATCHES or size + len(hit) + 1 > MAX_RESULT_CHARS - 200:
+                stopped = True
+                break
+            hits.append(hit)
+            size += len(hit) + 1
+        if stopped:
+            break
+    lines = hits or [f"見つかりませんでした: {pattern}"]
+    if stopped:
+        lines.append(f"（{len(hits)} 件で止めました。path か glob で絞ってください）")
+    if literal:
+        lines.append("（正規表現として読めないので、そのままの文字で探しました）")
     return "\n".join(lines)
 
 
@@ -414,7 +465,7 @@ def use_skill(env: ToolEnv, name: str, file: str = "") -> str:
     return text
 
 
-_TOOLS = {f.__name__: f for f in (list_files, read_file, write_file, run_command, use_skill)}
+_TOOLS = {f.__name__: f for f in (list_files, search_files, read_file, write_file, run_command, use_skill)}
 
 
 def run_tool(name: str, args: dict, env: ToolEnv) -> str:

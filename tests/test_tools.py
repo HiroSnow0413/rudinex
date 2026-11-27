@@ -21,7 +21,7 @@ def env(tmp_path, approve=True, confirm=True, events=None):
 
 def test_declarations_order():
     names = [d["name"] for d in DECLARATIONS]
-    assert names == ["list_files", "read_file", "write_file", "run_command", "use_skill", "delegate"]
+    assert names == ["list_files", "search_files", "read_file", "write_file", "run_command", "use_skill", "delegate"]
 
 
 def test_write_then_read(tmp_path):
@@ -440,3 +440,88 @@ def test_list_files_skips_links(tmp_path):
     (ws / "a.txt").write_text("x")
     out = run_tool("list_files", {}, env(ws))
     assert "secret.txt" not in out and "a.txt" in out
+
+
+# ── search_files ──────────────────────────────────
+
+
+def put(root, rel, text="", data=None):
+    target = root / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data) if data is not None else target.write_text(text, encoding="utf-8")
+
+
+def search(root, **args):
+    return run_tool("search_files", args, env(root))
+
+
+def test_search_regex(tmp_path):
+    put(tmp_path, "app.js", "const a = 1;\n\nfetch(url)\n")
+    put(tmp_path, "b.js", "no match\n")
+    assert search(tmp_path, pattern=r"fetch\(") == "app.js:3: fetch(url)"
+
+
+def test_search_bad_regex_as_text(tmp_path):
+    put(tmp_path, "a.py", "foo(1)\n")
+    out = search(tmp_path, pattern="foo(")
+    assert "a.py:1: foo(1)" in out and "そのままの文字" in out
+
+
+def test_search_glob(tmp_path):
+    put(tmp_path, "a.js", "hit\n")
+    put(tmp_path, "a.html", "hit\n")
+    put(tmp_path, "src/b.js", "hit\n")
+    out = search(tmp_path, pattern="hit", glob="*.js")
+    assert "a.js:1" in out and "src/b.js:1" in out and "a.html" not in out
+    out = search(tmp_path, pattern="hit", glob="src/*.js")
+    assert out == "src/b.js:1: hit"
+
+
+def test_search_limit(tmp_path):
+    put(tmp_path, "a.txt", "hit\n" * 150)
+    out = search(tmp_path, pattern="hit")
+    assert len(out) <= tools.MAX_RESULT_CHARS and "100 件で止めました" in out
+    assert "a.txt:100: hit" in out and "a.txt:101:" not in out
+
+
+def test_search_limit_by_chars(tmp_path):
+    put(tmp_path, "a.txt", ("hit" + "x" * 190 + "\n") * 99)
+    out = search(tmp_path, pattern="hit")
+    assert len(out) <= tools.MAX_RESULT_CHARS and "で止めました" in out
+
+
+def test_search_long_line_cut(tmp_path):
+    put(tmp_path, "a.txt", "hit" + "y" * 997 + "\n")
+    out = search(tmp_path, pattern="hit")
+    assert len(out.split(": ", 1)[1]) <= tools.MAX_LINE_CHARS + 1
+
+
+def test_search_skips_hidden_binary_big(tmp_path):
+    put(tmp_path, ".git/config", "hit\n")
+    put(tmp_path, "node_modules/x.js", "hit\n")
+    put(tmp_path, "img.png", data=b"hit\x00\x01")
+    put(tmp_path, "big.txt", "hit\n" + "z" * tools.MAX_SEARCH_FILE_BYTES)
+    put(tmp_path, "ok.txt", "hit\n")
+    assert search(tmp_path, pattern="hit") == "ok.txt:1: hit"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="リンクを作るには権限が要る")
+def test_search_skips_links_outside(tmp_path):
+    outside = tmp_path / "outside"
+    put(outside, "secret.txt", "TOKEN=abc\n")
+    ws = tmp_path / "ws"
+    put(ws, "a.txt", "nothing\n")
+    (ws / "dir").symlink_to(outside, target_is_directory=True)
+    (ws / "file.txt").symlink_to(outside / "secret.txt")
+    assert search(ws, pattern="abc").startswith("見つかりませんでした")
+
+
+def test_search_nothing_found(tmp_path):
+    put(tmp_path, "a.txt", "x\n")
+    assert "見つかりませんでした" in search(tmp_path, pattern="zzz")
+
+
+def test_search_outside_path_blocked(tmp_path):
+    events = []
+    out = run_tool("search_files", {"pattern": "x", "path": "../"}, env(tmp_path, events=events))
+    assert out.startswith("エラー:") and events[0][0] == "sandbox_blocked"
