@@ -267,3 +267,116 @@ def test_file_list_is_capped_and_skips_hidden_folders(tmp_path):
     write(tmp_path / "skills/w/.git/HEAD", "")
     files = load_skills(tmp_path)["w"]["files"]
     assert len(files) == 200 and not any(".git" in f for f in files)
+
+
+# ── サブエージェント ──
+
+from rudinex.parts import delete_agent, load_agents, map_tools, save_agent  # noqa: E402
+
+KNOWN = ["list_files", "read_file", "write_file", "run_command", "use_skill"]
+
+
+def test_agent_round_trip(tmp_path):
+    save_agent(tmp_path, name="checker", description="確かめる\n係", body="あなたは確かめ係です。\n",
+               icon="robot-green", tools=["list_files", "read_file"], model="gemini-3.5-flash-lite", create=True)
+    text = (tmp_path / "agents/checker.md").read_text(encoding="utf-8")
+    assert "tools: list_files, read_file\n" in text and "icon: robot-green\n" in text
+    a = load_agents(tmp_path)["checker"]
+    assert (a["description"], a["body"], a["tools"], a["model"], a["icon"]) == (
+        "確かめる 係", "あなたは確かめ係です。\n", ["list_files", "read_file"], "gemini-3.5-flash-lite", "robot-green")
+
+
+def test_agent_without_tools_and_model(tmp_path):
+    save_agent(tmp_path, name="a", description="d", body="", icon="", tools=[], model="", create=True)
+    text = (tmp_path / "agents/a.md").read_text(encoding="utf-8")
+    assert "tools" not in text and "model" not in text and "icon" not in text
+    a = load_agents(tmp_path)["a"]
+    assert (a["tools"], a["model"], a["icon"]) == ([], "", "")
+
+
+def test_claude_code_agent_round_trip(tmp_path):
+    # Claude Code から持ち込んだファイル。Rudinex にない道具やモデル、知らない項目も、保存して消さない
+    (tmp_path / "agents").mkdir()
+    (tmp_path / "agents/reviewer.md").write_text(
+        "---\nname: reviewer\ndescription: Reviews code\ntools: Read, Grep, Bash(git:*)\nmodel: sonnet\ncolor: blue\n---\nYou review.\n",
+        encoding="utf-8")
+    a = load_agents(tmp_path)["reviewer"]
+    assert (a["tools"], a["model"]) == (["Read", "Grep", "Bash(git:*)"], "sonnet")
+    save_agent(tmp_path, name="reviewer", description="Reviews code", body="You review.\n", icon="",
+               tools=a["tools"], model=a["model"], create=False)
+    text = (tmp_path / "agents/reviewer.md").read_text(encoding="utf-8")
+    assert "color: blue\n" in text and "model: sonnet\n" in text
+    assert load_agents(tmp_path)["reviewer"]["tools"] == ["Read", "Grep", "Bash(git:*)"]
+
+
+def test_agent_tools_yaml_list(tmp_path):
+    (tmp_path / "agents").mkdir()
+    (tmp_path / "agents/a.md").write_text("---\nname: a\ndescription: d\ntools:\n  - Read\n  - Glob\n---\n", encoding="utf-8")
+    (tmp_path / "agents/b.md").write_text("---\nname: b\ndescription: d\ntools: [Read, Write]\n---\n", encoding="utf-8")
+    agents = load_agents(tmp_path)
+    assert agents["a"]["tools"] == ["Read", "Glob"] and agents["b"]["tools"] == ["Read", "Write"]
+
+
+def test_agent_tools_value_quoted(tmp_path):
+    # 「Bash(git:*)」の「: 」や「*」は、引用符なしだと YAML で読めない
+    save_agent(tmp_path, name="a", description="d", body="", icon="", tools=["Bash(git: *)"], model="", create=True)
+    text = (tmp_path / "agents/a.md").read_text(encoding="utf-8")
+    assert 'tools: "Bash(git: *)"\n' in text and load_agents(tmp_path)["a"]["tools"] == ["Bash(git: *)"]
+
+
+def test_map_tools():
+    names = ["Read", "Write", "Edit", "Bash(git:*)", "Glob", "LS", "Grep", "read_file", "use_skill", "delegate"]
+    assert map_tools(names, KNOWN) == (["read_file", "write_file", "run_command", "list_files", "use_skill"], ["Grep", "delegate"])
+
+
+def test_agent_create_refuses_case_collision(tmp_path):
+    (tmp_path / "agents").mkdir()
+    (tmp_path / "agents/Reviewer.md").write_text("---\nname: Reviewer\ndescription: d\n---\n", encoding="utf-8")
+    if not (tmp_path / "agents/reviewer.md").exists():
+        pytest.skip("大文字と小文字を区別するディスクでは、別のファイルになる")
+    with pytest.raises(PartError) as e:
+        save_agent(tmp_path, name="reviewer", description="d", body="", icon="", tools=[], model="", create=True)
+    assert e.value.status == 409
+
+
+@pytest.mark.parametrize("name, description, status", [("Bad_Name", "d", 400), ("ok", "", 400), ("ok", "x" * 1025, 400)])
+def test_agent_bad_name_and_description(tmp_path, name, description, status):
+    with pytest.raises(PartError) as e:
+        save_agent(tmp_path, name=name, description=description, body="", icon="", tools=[], model="", create=True)
+    assert e.value.status == status
+
+
+def test_agent_create_update_conflicts(tmp_path):
+    save_agent(tmp_path, name="a", description="d", body="", icon="", tools=[], model="", create=True)
+    with pytest.raises(PartError) as e:
+        save_agent(tmp_path, name="a", description="d", body="", icon="", tools=[], model="", create=True)
+    assert e.value.status == 409
+    with pytest.raises(PartError) as e:
+        save_agent(tmp_path, name="b", description="d", body="", icon="", tools=[], model="", create=False)
+    assert e.value.status == 404
+
+
+def test_agent_delete(tmp_path):
+    save_agent(tmp_path, name="a", description="d", body="", icon="", tools=[], model="", create=True)
+    delete_agent(tmp_path, "a")
+    assert load_agents(tmp_path) == {}
+    with pytest.raises(PartError) as e:
+        delete_agent(tmp_path, "a")
+    assert e.value.status == 404
+
+
+@pytest.mark.skipif(os.name == "nt", reason="シンボリックリンクを作るのに権限が要る")
+def test_agent_symlink_refused(tmp_path):
+    root, shared = tmp_path / "ws", tmp_path / "shared.md"
+    shared.write_text("---\nname: ext\ndescription: d\n---\n", encoding="utf-8")
+    (root / "agents").mkdir(parents=True)
+    (root / "agents/ext.md").symlink_to(shared)
+    assert load_agents(root)["ext"]["description"] == "d"
+    for act in (
+        lambda: save_agent(root, name="ext", description="x", body="", icon="", tools=[], model="", create=False),
+        lambda: delete_agent(root, "ext"),
+    ):
+        with pytest.raises(PartError) as e:
+            act()
+        assert e.value.status == 400
+    assert (root / "agents/ext.md").is_symlink() and shared.read_text(encoding="utf-8") == "---\nname: ext\ndescription: d\n---\n"

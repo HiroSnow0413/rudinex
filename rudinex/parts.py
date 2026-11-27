@@ -1,4 +1,4 @@
-"""部品：スキルのファイルを読み書きする（このあと、サブエージェントと道具も足します）。
+"""部品：スキルとサブエージェントのファイルを読み書きする（このあと、道具も足します）。
 
 スキルは Agent Skills（https://agentskills.io）の形です。フォルダ1つがスキル1つで、
 中の SKILL.md の先頭（frontmatter）に name と description を、そのあとに本文（手順）を書きます。
@@ -8,6 +8,11 @@
 
 前の形（workspace/skills/weather-app.md の1ファイル）も、これまでどおり読めます。
 編集画面で保存すると、新しい形に移します。
+
+サブエージェントは Claude Code と同じ形です。Markdown 1つがサブエージェント1つで、先頭に
+name、description、tools（使える道具。空ならすべて）、model（空なら親と同じ）、icon を、そのあとに指示を書きます。
+
+  workspace/agents/checker.md
 """
 
 import json
@@ -26,7 +31,12 @@ FRONTMATTER = re.compile(r"---\n(.*?)\n---[ \t]*(?:\n|$)", re.DOTALL)
 MAX_FILES = 200  # ponytail: スキルのフォルダの中のファイルは 200 個まで数える。大きなフォルダを毎回すべて見ないため
 RULE = "英小文字（a〜z）と数字とハイフン（-）で 64 文字まで。ハイフンは最初と最後に置けず、2つ続けられません"
 YAML_WORDS = {"y", "n", "yes", "no", "on", "off", "true", "false", "null"}  # 引用符なしで書くと、文字でなくなる言葉
-LINKED = "このスキルは workspace の外（リンクの先）にあるので、ここでは書き換えも削除もできません。"
+LINKED = "workspace の外（リンクの先）にあるので、ここでは書き換えも削除もできません。"
+AGENT_KEYS = ("name", "description", "tools", "model", "icon")  # サブエージェントで Rudinex が読み書きする項目
+# Claude Code の道具の名前 → Rudinex の道具の名前（Claude Code から持ち込んだサブエージェントのため）
+CLAUDE_TOOLS = {"Read": "read_file", "Write": "write_file", "Edit": "write_file", "MultiEdit": "write_file",
+                "Bash": "run_command", "Glob": "list_files", "LS": "list_files"}
+TOOLS_PLAIN = re.compile(r"[A-Za-z][\w.()*-]*(?:, [A-Za-z][\w.()*-]*)*")  # 引用符なしで YAML に書ける tools: の値
 
 
 class PartError(Exception):
@@ -59,7 +69,7 @@ def _unquote(value: str) -> str:
 
 def _scalar(value: str) -> str:
     """名前を YAML に書く形にする。英字で始まる名前はそのまま、ほか（123 や true のように、文字でなく数や真偽に読まれるもの）は "…" で囲む。"""
-    plain = re.fullmatch(r"[a-z][a-z0-9-]*", value) and value not in YAML_WORDS
+    plain = re.fullmatch(r"[a-z][a-z0-9.-]*", value) and value not in YAML_WORDS
     return value if plain else json.dumps(value, ensure_ascii=False)
 
 
@@ -100,11 +110,11 @@ def _with_icon(group: list[str], icon: str) -> list[str]:
     return [first, *rest] if any(line.strip() for line in rest) else []  # 中身がなくなった metadata: は消す
 
 
-def split_frontmatter(text: str) -> tuple[dict, list[list[str]], str]:
+def split_frontmatter(text: str, keys: tuple[str, ...] = ("name", "description")) -> tuple[dict, list[list[str]], str]:
     """先頭の「---」で囲まれた frontmatter を読み、(項目, 知らない項目の元の行, 本文) を返す。
 
-    YAML をすべて読むわけではありません（PyYAML を入れないため）。読むのは name、description と、
-    metadata: の下の「key: value」だけ。description は、引用符や、行をまたぐ書き方（> や |）も読みます。
+    YAML をすべて読むわけではありません（PyYAML を入れないため）。読むのは keys の項目（ふつうは name と description）と、
+    metadata: の下の「key: value」だけ。値は、引用符や、行をまたぐ書き方（> や |）も読みます。
     ほかの項目（license や allowed-tools など）と metadata は、保存するときに元の行のまま書き戻します。
     """
     text = text.replace("\r\n", "\n")  # Windows で作ったファイルも読めるように
@@ -124,7 +134,7 @@ def split_frontmatter(text: str) -> tuple[dict, list[list[str]], str]:
     for first, *rest in groups:
         key, sep, value = first.partition(":")
         key, value = key.strip(), value.strip()
-        if sep and key in ("name", "description"):
+        if sep and key in keys:
             meta[key] = _value(value, rest)
             continue
         raw.append([first, *rest])
@@ -205,20 +215,26 @@ def _inside(root: Path, rel: str) -> Path:
         raise PartError(400, LINKED) from None
 
 
-def save_skill(root: Path, *, name: str, description: str, body: str, icon: str, create: bool) -> None:
-    """スキルを root/skills/<name>/SKILL.md に書く。create なら新しく作り、そうでなければ書き換える。"""
+def _check(noun: str, name: str, description: str, create: bool, old: dict | None) -> str:
+    """名前と説明を確かめ、1行にした説明を返す。noun は「スキル」や「サブエージェント」。"""
     if not valid_name(name):
         raise PartError(400, f"名前は、{RULE}。" if create else
                         f"「{name}」は名前の決まり（{RULE}）に合わないので、ここでは保存できません。"
                         "ファイルやフォルダの名前と、中の name: を直してから、開き直してください。")
     description = re.sub(r"\s*\n\s*", " ", description).strip()  # 一覧の1行になるので、改行は空白に直す
     if not 1 <= len(description) <= MAX_DESCRIPTION:
-        raise PartError(400, f"説明は 1〜{MAX_DESCRIPTION} 文字で書いてください。AI はこの説明を読んで、スキルを使うかを決めます。")
-    old = load_skills(root).get(name)
+        raise PartError(400, f"説明は 1〜{MAX_DESCRIPTION} 文字で書いてください。AI はこの説明を読んで、{noun}を使うかを決めます。")
     if create and old:
-        raise PartError(409, f"{name} というスキルはもうあります。")
+        raise PartError(409, f"{name} という{noun}はもうあります。")
     if not create and not old:
-        raise PartError(404, f"{name} というスキルはありません。ほかの画面で消されたのかもしれません。")
+        raise PartError(404, f"{name} という{noun}はありません。ほかの画面で消されたのかもしれません。")
+    return description
+
+
+def save_skill(root: Path, *, name: str, description: str, body: str, icon: str, create: bool) -> None:
+    """スキルを root/skills/<name>/SKILL.md に書く。create なら新しく作り、そうでなければ書き換える。"""
+    old = load_skills(root).get(name) if valid_name(name) else None
+    description = _check("スキル", name, description, create, old)
     if old and (old["dir"] or old["path"]).is_symlink():
         raise PartError(400, LINKED)  # 書くと、リンクの先と別のスキルになってしまう
     folder = root / "skills" / name
@@ -248,3 +264,94 @@ def delete_skill(root: Path, name: str) -> None:
         else:
             path.unlink()
         skill = load_skills(root).get(name)  # 同じ名前の古い形が隠れていたら、それも消す（古い中身で戻ってこないように）
+
+
+# ── サブエージェント ─────────────────────────────────────
+
+
+def _names(text: str) -> list[str]:
+    """tools: の値を名前のリストにする。「Read, Grep」も「[Read, Grep]」も、行を分けた「- Read」も読む。"""
+    text = text.strip()
+    if text.startswith("[") and text.endswith("]"):
+        text = text[1:-1]
+    parts = text[2:].split(" - ") if text.startswith("- ") else text.split(",")
+    return [_unquote(part.strip()) for part in parts if part.strip()]
+
+
+def map_tools(names: list[str], known: list[str]) -> tuple[list[str], list[str]]:
+    """サブエージェントの tools を、Rudinex の道具の名前に読み替える。(使える道具, Rudinex にない名前) を返す。
+
+    Claude Code の名前（Read など）は CLAUDE_TOOLS で読み替える。「Bash(git:*)」のような書き方は、括弧の前の名前で読む。
+    """
+    found, unknown = [], []
+    for name in names:
+        base = name.split("(")[0].strip()
+        tool = base if base in known else CLAUDE_TOOLS.get(base)
+        if tool in known:
+            if tool not in found:
+                found.append(tool)
+        else:
+            unknown.append(name)
+    return found, unknown
+
+
+def load_agents(root: Path) -> dict[str, dict]:
+    """root/agents/*.md を読んで、名前の順に {名前: 中身} を返す。名前はファイルの名前（拡張子なし）。"""
+    folder = root / "agents"
+    agents: dict[str, dict] = {}
+    if not folder.is_dir():
+        return agents
+    for path in sorted(folder.glob("*.md")):
+        if not path.is_file():
+            continue
+        meta, raw, body = split_frontmatter(path.read_text(encoding="utf-8-sig", errors="replace"), AGENT_KEYS)
+        icon = meta.get("icon", "")
+        agents[path.stem] = {
+            "description": meta.get("description", ""),
+            "body": body,
+            "tools": _names(meta.get("tools", "")),
+            "model": meta.get("model", ""),
+            "icon": icon if valid_name(icon) else "",
+            "path": path,
+            "raw": raw,
+        }
+    return agents
+
+
+def join_agent(name: str, description: str, tools: list[str], model: str, icon: str, raw: list[list[str]], body: str) -> str:
+    """サブエージェントのファイルの中身を作る。tools と model と icon は、空なら書かない。"""
+    lines = ["---", f"name: {_scalar(name)}", f"description: {json.dumps(description, ensure_ascii=False)}"]
+    if tools:
+        value = ", ".join(tools)
+        lines.append(f"tools: {value if TOOLS_PLAIN.fullmatch(value) else json.dumps(value, ensure_ascii=False)}")
+    if model:
+        lines.append(f"model: {_scalar(model)}")
+    if icon:
+        lines.append(f"icon: {_scalar(icon)}")
+    for group in raw:
+        lines += group
+    return "\n".join(lines) + "\n---\n" + body
+
+
+def save_agent(root: Path, *, name: str, description: str, body: str, icon: str, tools: list[str], model: str, create: bool) -> None:
+    """サブエージェントを root/agents/<name>.md に書く。create なら新しく作り、そうでなければ書き換える。"""
+    old = load_agents(root).get(name) if valid_name(name) else None
+    description = _check("サブエージェント", name, description, create, old)
+    if old and old["path"].is_symlink():
+        raise PartError(400, LINKED)
+    path = root / "agents" / f"{name}.md"
+    if old is None and (path.exists() or path.is_symlink()):  # 大文字と小文字だけが違うファイルを上書きしない
+        raise PartError(409, f"agents の中に、{name}.md というファイルがもうあります（大文字と小文字だけが違うものも同じとみなします）。"
+                             "別の名前にしてください。")
+    target = _inside(root, f"agents/{name}.md")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(join_agent(name, description, tools, model, icon, old["raw"] if old else [], body), encoding="utf-8")
+
+
+def delete_agent(root: Path, name: str) -> None:
+    agent = load_agents(root).get(name)
+    if agent is None:
+        raise PartError(404, f"{name} というサブエージェントはありません。ほかの画面で消されたのかもしれません。")
+    if agent["path"].is_symlink():
+        raise PartError(400, LINKED)
+    _inside(root, f"agents/{agent['path'].name}").unlink()
