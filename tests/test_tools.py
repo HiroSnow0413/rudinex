@@ -68,8 +68,7 @@ def test_run_command_stdin_closed(tmp_path):
 
 
 def test_long_result_truncated(tmp_path):
-    (tmp_path / "big.txt").write_text("x" * 20_000)
-    out = run_tool("read_file", {"path": "big.txt"}, env(tmp_path))
+    out = run_tool("run_command", {"command": f'"{sys.executable}" -c "print(\'x\' * 20000)"'}, env(tmp_path))
     assert len(out) < 10_500 and "切り詰め" in out
 
 
@@ -344,3 +343,100 @@ def test_deeply_nested_builtin_json_is_ignored(tmp_path):
     (tmp_path / "tools").mkdir()
     (tmp_path / "tools/builtin.json").write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
     assert "run_command" in [d["name"] for d in declarations(tmp_path)]
+
+
+# ── 読む範囲と上限（道具を強くする） ──────────────────────
+
+
+def lines_file(root, name="a.txt", n=10, width=0):
+    text = "".join(f"{i}{'x' * width}\n" for i in range(1, n + 1))
+    (root / name).write_text(text, encoding="utf-8")
+    return text
+
+
+def test_read_range(tmp_path):
+    lines_file(tmp_path)
+    out = run_tool("read_file", {"path": "a.txt", "start_line": 3, "end_line": 5}, env(tmp_path))
+    assert out.startswith("3\n4\n5\n") and "全 10 行のうち 3〜5 行目" in out and "6\n" not in out
+
+
+def test_read_whole_small_file_unchanged(tmp_path):
+    text = lines_file(tmp_path)
+    assert run_tool("read_file", {"path": "a.txt"}, env(tmp_path)) == text
+
+
+def test_read_stops_at_line_boundary(tmp_path):
+    lines_file(tmp_path, n=300, width=100)
+    out = run_tool("read_file", {"path": "a.txt"}, env(tmp_path))
+    assert len(out) <= tools.MAX_RESULT_CHARS
+    body, note = out.rsplit("\n（", 1)
+    last = body.splitlines()[-1]
+    assert last == f"{last.rstrip('x')}{'x' * 100}"  # 最後の行が途中で切れていない
+    assert "全 300 行のうち 1〜" in note and "続きは start_line=" in note
+
+
+def test_read_one_huge_line(tmp_path):
+    (tmp_path / "min.js").write_text("y" * 20_000, encoding="utf-8")
+    out = run_tool("read_file", {"path": "min.js"}, env(tmp_path))
+    assert len(out) <= tools.MAX_RESULT_CHARS and "途中で止め" in out
+
+
+@pytest.mark.parametrize("value", ["2", 2.0])
+def test_read_line_numbers_as_text(tmp_path, value):
+    lines_file(tmp_path)
+    out = run_tool("read_file", {"path": "a.txt", "start_line": value, "end_line": value}, env(tmp_path))
+    assert out.startswith("2\n") and "2〜2 行目" in out
+
+
+@pytest.mark.parametrize("args", [{"start_line": "abc"}, {"start_line": 0}, {"start_line": 2.5}, {"end_line": -1},
+                                  {"start_line": 11}, {"start_line": 5, "end_line": 3}, {"start_line": True}])
+def test_read_bad_line_numbers(tmp_path, args):
+    lines_file(tmp_path)
+    out = run_tool("read_file", {"path": "a.txt", **args}, env(tmp_path))
+    assert out.startswith("エラー:"), out
+    if args == {"start_line": 11}:
+        assert "全 10 行です" in out
+
+
+def test_read_binary_refused(tmp_path):
+    (tmp_path / "a.png").write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00rest")
+    out = run_tool("read_file", {"path": "a.png"}, env(tmp_path))
+    assert out.startswith("エラー:") and "文字でない" in out
+
+
+def test_list_files_limit(tmp_path):
+    for i in range(250):
+        (tmp_path / f"f{i:03}.txt").write_text("x")
+    out = run_tool("list_files", {}, env(tmp_path))
+    assert len(out) <= tools.MAX_RESULT_CHARS and "ほかに 50 件" in out
+    assert out.splitlines()[:2] == ["f000.txt", "f001.txt"] and "f199.txt" in out and "f200.txt" not in out
+
+
+def test_list_files_skips_hidden_and_deps(tmp_path):
+    for p in [".git/x", "node_modules/y", "__pycache__/z", ".env", "src/a.js"]:
+        (tmp_path / p).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / p).write_text("x")
+    out = run_tool("list_files", {}, env(tmp_path))
+    assert out.splitlines()[0] == "src/a.js" and "出していません" in out
+    for p in [".git", "node_modules", "__pycache__/z", ".env"]:
+        assert p + "/" not in out and not any(line.startswith(p) for line in out.splitlines())
+    assert "出していません" not in run_tool("list_files", {"path": "src"}, env(tmp_path))
+
+
+def test_list_files_path_into_hidden(tmp_path):
+    (tmp_path / ".github").mkdir()
+    (tmp_path / ".github/a.yml").write_text("x")
+    assert ".github/a.yml" in run_tool("list_files", {"path": ".github"}, env(tmp_path))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="リンクを作るには権限が要る")
+def test_list_files_skips_links(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("x")
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "link").symlink_to(outside, target_is_directory=True)
+    (ws / "a.txt").write_text("x")
+    out = run_tool("list_files", {}, env(ws))
+    assert "secret.txt" not in out and "a.txt" in out

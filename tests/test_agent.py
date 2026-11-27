@@ -309,3 +309,11 @@ def test_no_agent_list_when_delegate_is_off(tmp_path):
     seen = []
     run_agent("x", [], **deps(tmp_path), call=lambda s, h, t, m: seen.append(s) or reply(text="ok"))
     assert "agents_index" not in [x["kind"] for x in seen[0]]
+
+
+def test_tool_end_sends_whole_result(tmp_path):
+    (tmp_path / "a.txt").write_text("z" * 3000)
+    events = []
+    replies = iter([reply(tool_calls=[{"name": "read_file", "args": {"path": "a.txt"}}]), reply(text="ok")])
+    run_agent("x", [], **deps(tmp_path, events), call=lambda s, h, t, m: next(replies))
+    assert next(e[1]["result"] for e in events if e[0] == "tool_end") == "z" * 3000

@@ -27,8 +27,14 @@ from typing import Callable
 from rudinex.parts import check_template, load_builtin, load_custom_tools, load_skills
 from rudinex.safety import SandboxError, make_diff, resolve_in_workspace
 
-MAX_RESULT_CHARS = 10_000  # これより長い結果は切り詰める（トークンの節約）
+# 上限（あとで設定から変えられるように、ここに集めておく）
+MAX_RESULT_CHARS = 10_000  # 道具の結果はこの文字数まで（資料の束を厚くしすぎないため）
+MAX_LIST_FILES = 200  # list_files で出すファイルの数
+MAX_SEARCH_MATCHES = 100  # search_files で出す件数
+MAX_LINE_CHARS = 200  # search_files の結果の1行の長さ
+MAX_SEARCH_FILE_BYTES = 1_000_000  # search_files は、これより大きいファイルを読まない
 COMMAND_TIMEOUT = 60  # コマンドは 60 秒で打ち切る
+SKIP_NAMES = {"node_modules", "__pycache__"}  # 一覧と検索で飛ばすフォルダ（. で始まるものも飛ばす）
 
 
 def _params(properties: dict, required: list[str]) -> dict:
@@ -39,17 +45,28 @@ def _text(description: str) -> dict:
     return {"type": "string", "description": description}
 
 
+def _int(description: str) -> dict:
+    return {"type": "integer", "description": description}
+
+
 # AI に渡す「道具の説明書」。どのモデルにも渡せるよう、ふつうの JSON Schema で書いています。
 DECLARATIONS = [
     {
         "name": "list_files",
-        "description": "workspace の中にあるファイルの一覧を返す。",
+        "description": f"workspace の中にあるファイルの一覧を返す（{MAX_LIST_FILES} 件まで。. で始まるもの、node_modules、__pycache__ は出さない）。",
         "parameters": _params({"path": _text("一覧を見るフォルダ（workspace からの相対パス）。省略すると workspace 全体。")}, []),
     },
     {
         "name": "read_file",
-        "description": "workspace の中のファイルを読んで、中身を返す。",
-        "parameters": _params({"path": _text("読むファイルのパス（workspace からの相対パス）")}, ["path"]),
+        "description": "workspace の中のファイルを読んで、中身を返す。長いファイルは途中で止まり、どこまで読んだかと続きの読み方が最後に書いてある。",
+        "parameters": _params(
+            {
+                "path": _text("読むファイルのパス（workspace からの相対パス）"),
+                "start_line": _int("ここから読む行の番号（1 から数える）。省略すると最初から。"),
+                "end_line": _int("ここまで読む行の番号（この行も読む）。省略すると最後まで。"),
+            },
+            ["path"],
+        ),
     },
     {
         "name": "write_file",
@@ -148,17 +165,106 @@ class ToolEnv:
 # ── 道具の本体 ──────────────────────────────────────────
 
 
+def _skip(name: str) -> bool:
+    return name.startswith(".") or name in SKIP_NAMES
+
+
+def _walk(folder: Path) -> tuple[list[Path], bool]:
+    """folder の下のファイルを名前の順に返す。2つ目は、何かを飛ばしたか。
+
+    .git などの . で始まるもの、node_modules、__pycache__、リンクは飛ばす。
+    リンクをたどらないので、workspace の外を指すリンクがあっても、外は読まない。
+    """
+    files, skipped = [], False
+    for here, dirs, names in os.walk(folder):
+        base = Path(here)
+        keep = [d for d in dirs if not _skip(d) and not (base / d).is_symlink()]
+        skipped |= len(keep) < len(dirs)
+        dirs[:] = keep
+        for name in names:
+            if _skip(name) or (base / name).is_symlink():
+                skipped = True
+            else:
+                files.append(base / name)
+    return sorted(files), skipped
+
+
+def _is_text(path: Path) -> bool:
+    """先頭の 8KB に NUL がなければ文字のファイルとみなす（画像などには NUL がある）。"""
+    with open(path, "rb") as f:
+        return b"\0" not in f.read(8192)
+
+
+def _line_number(value, name: str) -> int | None:
+    """行の番号を整数に直す。モデルは 120 を "120" や 120.0 で送ってくることがある。"""
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        number = 0.5
+    if isinstance(value, bool) or not number.is_integer() or number < 1:
+        raise ValueError(f"{name} は 1 以上の整数で書いてください（{value!r} が届きました）。")
+    return int(number)
+
+
 def list_files(env: ToolEnv, path: str = ".") -> str:
     folder = resolve_in_workspace(env.workspace, path)
     if not folder.is_dir():
         return f"エラー: フォルダではありません: {path}"
     root = env.workspace.resolve()
-    files = sorted(p.relative_to(root).as_posix() for p in folder.rglob("*") if p.is_file())
-    return "\n".join(files) or "（ファイルはありません）"
+    files, skipped = _walk(folder)
+    names = [p.relative_to(root).as_posix() for p in files]
+    shown, size = [], 0
+    for name in names:  # 件数と文字数の上限で止める（書き置きのぶんを残しておく）
+        if len(shown) == MAX_LIST_FILES or size + len(name) + 1 > MAX_RESULT_CHARS - 200:
+            break
+        shown.append(name)
+        size += len(name) + 1
+    lines = shown or ["（ファイルはありません）"]
+    if len(shown) < len(names):
+        lines.append(f"（ほかに {len(names) - len(shown)} 件あります。path で絞ってください）")
+    if skipped:
+        lines.append("（. で始まるもの、node_modules、__pycache__、リンクは出していません）")
+    return "\n".join(lines)
 
 
-def read_file(env: ToolEnv, path: str) -> str:
-    return resolve_in_workspace(env.workspace, path).read_text(encoding="utf-8", errors="replace")
+def read_file(env: ToolEnv, path: str, start_line=None, end_line=None) -> str:
+    target = resolve_in_workspace(env.workspace, path)
+    try:
+        start, end = _line_number(start_line, "start_line"), _line_number(end_line, "end_line")
+    except ValueError as e:
+        return f"エラー: {e}"
+    if target.is_file() and not _is_text(target):
+        return f"エラー: 画像などの、文字でないファイルです: {path}"
+    lines = target.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+    total = len(lines)
+    first = start or 1
+    if first > max(total, 1):
+        return f"エラー: {path} は全 {total} 行です。"
+    if end is not None and first > end:
+        return "エラー: start_line が end_line より大きいです。"
+    last = min(end or total, total)
+    budget = MAX_RESULT_CHARS - 100 - len(path)  # 書き置きのぶんを残しておく
+    out, size, shown, cut = [], 0, first - 1, False
+    for line in lines[first - 1:last]:  # 上限を超える手前の、行の切れ目で止める
+        if size + len(line) > budget:
+            if not out:  # 1行だけで上限を超える（圧縮した JS など）ときは、その行の途中で止める
+                out, shown, cut = [line[:budget]], shown + 1, True
+            break
+        out.append(line)
+        size += len(line)
+        shown += 1
+    text = "".join(out)
+    if start is None and end is None and shown == total and not cut:
+        return text  # 全体を読み切ったときは、中身だけ
+    if cut:
+        note = f"（{path}：{shown} 行目が長いので、{budget} 文字で途中で止めました。全 {total} 行）"
+    elif shown < last:
+        note = f"（{path}：全 {total} 行のうち {first}〜{shown} 行目まで。続きは start_line={shown + 1} で読めます）"
+    else:
+        note = f"（{path}：全 {total} 行のうち {first}〜{shown} 行目）"
+    return text + ("" if text.endswith("\n") or not text else "\n") + note
 
 
 def _in_tools_folder(env: ToolEnv, target: Path) -> bool:

@@ -154,7 +154,7 @@ def run_agent(
                                    settings=settings, stop=stop, workspace=workspace, rules=rules, call=call)
             else:
                 result = run_tool(c["name"], c["args"], env)
-            say("tool_end", name=c["name"], result=result[:2000])
+            say("tool_end", name=c["name"], result=result)  # 結果はまるごと（最後の書き置きまで見えるように）
             history.append({"role": "tool", "name": c["name"], "result": result, "id": c.get("id")})
 
     say("limit")
