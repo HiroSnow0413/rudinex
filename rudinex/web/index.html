@@ -107,6 +107,10 @@
   .icon-pick img { display: block; width: 38px; height: 38px; object-fit: contain; image-rendering: pixelated; padding: 2px; border: 2px solid transparent; }
   .icon-pick input:checked + img { border-color: var(--ink); background: var(--blue-pale); }
   .icon-pick input:focus-visible + img { outline: 3px solid var(--orange); }
+  .tool-pick { display: flex; flex-wrap: wrap; gap: 4px 22px; border: 0; padding: 0; margin: 0; }
+  .tool-pick legend { font-weight: 700; padding: 0; margin-bottom: 2px; }
+  .tool-pick label { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; cursor: pointer; }
+  .bubble-icon { width: 20px; height: 20px; object-fit: contain; image-rendering: pixelated; vertical-align: middle; margin-right: 4px; }
   .ai-view { border: 2px dashed var(--ink-soft); padding: 6px 10px; }
   .ai-view pre { margin: 4px 0; white-space: pre-wrap; }
   .editor .msg-line { min-height: 1.4em; margin: 8px 0 0; font-weight: 700; }
@@ -334,12 +338,10 @@
       <b id="tot-cost">¥0</b><a id="price-link" target="_blank" rel="noopener noreferrer" title="公式の料金表を開きます">推定</a>
     </div>
     <div class="spacer"></div>
-    <label class="switch" title="オフにすると、AI はファイルを確認なしで書き込みます（コマンドの実行は、いつも確認します）">
-      <input type="checkbox" id="confirm-write" checked> 書き込みを毎回確認
-    </label>
     <button class="btn" id="reset">会話をリセット</button>
     <button class="btn danger" id="stop" disabled>停止</button>
     <button class="btn" id="open-skills" title="スキル（作業の手順書）を、一覧・作成・編集します">スキル</button>
+    <button class="btn" id="open-agents" title="サブエージェント（仕事を任せる同僚）を、一覧・作成・編集します">サブエージェント</button>
     <button class="btn" id="open-settings">設定</button>
   </header>
 
@@ -353,6 +355,11 @@
         </select>
       </label>
       <p class="hint">今は、金額の通貨だけが変わります。</p>
+      <fieldset>
+        <legend>ファイルの書き込み</legend>
+        <label><input type="checkbox" id="confirm-write" checked> 書き込みを毎回確認する</label>
+        <p class="hint">オフにすると、AI はファイルを確認なしで書き込みます。コマンドの実行は、［全て許可］を選ばない限り、いつも確認します。</p>
+      </fieldset>
       <fieldset>
         <legend>AI へのつなぎ方</legend>
         <label><input type="radio" name="auth" value="vertex"> Google Cloud にログイン（Vertex AI）</label>
@@ -385,27 +392,32 @@
 
   <dialog class="editor win" id="editor" aria-labelledby="editor-title">
     <h2 id="editor-title">スキル</h2>
-    <p class="hint">作業の手順書です。AI はふだん名前と説明だけを読み、必要になったときに本文を読み込みます。変更は次の指示から効きます。</p>
+    <p class="hint" id="editor-lead"></p>
     <div class="editor-cols">
       <div class="editor-list">
         <button class="btn" id="editor-new" type="button">＋ 新しく作る</button>
         <div id="editor-items"></div>
       </div>
       <form class="editor-form" id="editor-form" autocomplete="off">
-        <p class="note warn" id="ed-legacy" hidden>古い形（1つのファイル）のスキルです。保存すると、新しい形（フォルダの中の SKILL.md）に移します。</p>
+        <p class="note warn" id="ed-legacy" data-kind="skills" hidden>古い形（1つのファイル）のスキルです。保存すると、新しい形（フォルダの中の SKILL.md）に移します。</p>
         <label>名前 <input type="text" id="ed-name" maxlength="64" spellcheck="false">
-          <span class="hint">英小文字・数字・ハイフン（例：weather-app）。フォルダの名前になります。作ったあとは変えられません。</span></label>
+          <span class="hint" id="ed-name-hint"></span></label>
         <label>説明 <textarea id="ed-desc" rows="2" maxlength="1024"></textarea>
-          <span class="hint">AI はこの説明を読んで、スキルを使うかを決めます。何のために、いつ使うのかを書きます。</span></label>
+          <span class="hint" id="ed-desc-hint"></span></label>
         <div class="ai-view"><b>AI に届く形</b>
-          <div class="hint">スキルの一覧の1行。毎回、資料の束に入ります：</div>
+          <div class="hint" id="ed-preview-lead"></div>
           <pre id="ed-preview"></pre>
           <div class="hint" id="ed-preview-note"></div>
         </div>
         <fieldset class="icon-pick" id="ed-icons"></fieldset>
-        <label>本文 <textarea class="body" id="ed-body" spellcheck="false"></textarea>
-          <span class="hint">手順を Markdown で書きます。</span></label>
-        <div id="ed-files-box"><b>フォルダの中のほかのファイル</b><ul id="ed-files"></ul>
+        <fieldset class="tool-pick" id="ed-tools-box" data-kind="agents"><legend>使える道具</legend>
+          <div id="ed-tools"></div>
+          <span class="hint" id="ed-tools-note"></span></fieldset>
+        <label data-kind="agents" id="ed-model-box">モデル <select id="ed-model"></select>
+          <span class="hint" id="ed-model-note"></span></label>
+        <label><span id="ed-body-label"></span> <textarea class="body" id="ed-body" spellcheck="false"></textarea>
+          <span class="hint" id="ed-body-hint"></span></label>
+        <div id="ed-files-box" data-kind="skills"><b>フォルダの中のほかのファイル</b><ul id="ed-files"></ul>
           <span class="hint">AI は use_skill の file で読めます。ここでは編集しません。</span></div>
         <p class="hint" id="ed-path"></p>
       </form>
@@ -494,7 +506,7 @@ const PARTS = {
   },
   sub: {
     title: "Sub Agents（同僚）",
-    desc: "仕事を任せる相手です。まっさらな資料の束で作業し、最後の報告だけを返します。だから、親の資料の束が膨らみません。",
+    desc: "仕事を任せる相手です。まっさらな資料の束で作業し、最後の報告だけを返します。だから、親の資料の束が膨らみません。名前のあるサブエージェントは、自分の指示と、選んだ道具とモデルで動きます。",
     spots: [[85.8, 40.6, 14.2, 35.5]], tag: [92.6, 40.0],
   },
   tool: {
@@ -516,12 +528,13 @@ const PARTS = {
   },
 };
 const KIND_COLORS = {
-  rules: "#3d6cb3", agents_md: "#6c8fd0", skills_index: "#a9bde3", tools: "#8a97b3",
+  rules: "#3d6cb3", agents_md: "#6c8fd0", skills_index: "#a9bde3", agents_index: "#b9a6dc", agent_prompt: "#7d62b3", tools: "#8a97b3",
   user: "#e2703a", assistant: "#2f8f6a", tool: "#b87a45", skill: "#f1c232",
 };
 const KIND_HELP = {
   rules: "Rudinex が最初から入れているルール", agents_md: "workspace/AGENTS.md の中身",
-  skills_index: "スキルの名前と説明だけの一覧", tools: "モデルに渡す道具の説明書",
+  skills_index: "スキルの名前と説明だけの一覧", agents_index: "サブエージェントの名前と説明だけの一覧",
+  agent_prompt: "サブエージェントへの指示（役割）", tools: "モデルに渡す道具の説明書",
   user: "あなたの指示", assistant: "AI の返事", tool: "道具を使った結果", skill: "読み込んだスキルの本文",
 };
 
@@ -611,9 +624,9 @@ function setPose(el, pose) {
 // ポーズを切り替えたときにちらつかないよう、絵を先に読んでおく
 ["robot_idle", "robot_think", "robot_tool", "robot_ask", "robot_done", "sub_sleep", "sub_work", "toolbox_open", "wrench"]
   .forEach((n) => { new Image().src = `/img/room/${n}.png`; });
-function say(id, text, { think = false, ms = 0 } = {}) {
+function say(id, text, { think = false, ms = 0, icon = null } = {}) {
   const b = bubbles[id];
-  b.textContent = text;
+  b.replaceChildren(...(icon ? [h("img", { class: "bubble-icon", src: icon, alt: "" })] : []), text);
   b.classList.toggle("think", think);
   b.classList.toggle("show", !!text);
   clearTimeout(b._t);
@@ -777,6 +790,7 @@ function renderInspector() {
       el.append(h("details", {}, h("summary", {}, whoTag(t.agent), `${t.name}(${JSON.stringify(t.args).slice(0, 80)})`), h("pre", {}, t.result ?? "（実行中）")));
     }
   } else if (id === "sub") {
+    el.append(h("p", {}, h("button", { class: "btn edit-part", type: "button", onclick: () => openEditor("agents") }, "サブエージェントを編集する")));
     el.append(contextView(S.subContext, "同僚"));
     for (const s of S.subLog.slice().reverse()) el.append(h("div", { class: "log-item" }, s));
   } else if (id === "guard") {
@@ -1130,9 +1144,10 @@ const HANDLERS = {
   },
   sub_start(d) {
     room.subWorking = true;
-    anim.push(null, () => { setPose($("sub"), "work"); say("sub", "引き受けました", { think: true }); });
-    S.subLog.push(`任された仕事：${d.task}`);
-    note(`同僚（サブエージェント）に任せました：${d.task}`);
+    const icon = d.name ? iconUrl("agents", d.icon) : null;  // 名前のあるサブエージェントなら、名前とアイコンを出す
+    anim.push(null, () => { setPose($("sub"), "work"); say("sub", `${d.name ? d.name + "：" : ""}引き受けました`, { think: true, icon }); });
+    S.subLog.push(`任された仕事${d.name ? "（" + d.name + "）" : ""}：${d.task}`);
+    note(`${d.name ? "サブエージェント「" + d.name + "」" : "同僚（サブエージェント）"}に任せました：${d.task}`);
   },
   sub_end(d) {
     room.subWorking = false;
@@ -1232,14 +1247,48 @@ $("folder").addEventListener("change", async (e) => {
 });
 
 // ── 部品の編集画面（今はスキル。サブエージェントと道具も、ここに足す） ──
-const DEFAULT_ICONS = { skills: "book-blue" };  // アイコンを選んでいない部品の絵
+const DEFAULT_ICONS = { skills: "book-blue", agents: "robot-blue" };  // アイコンを選んでいない部品の絵
+// 種類ごとの見出しと説明
+const EDITORS = {
+  skills: {
+    title: "スキル", noun: "スキル", bodyLabel: "本文", bodyHint: "手順を Markdown で書きます。",
+    nameHint: "英小文字・数字・ハイフン（例：weather-app）。フォルダの名前になります。作ったあとは変えられません。",
+    descHint: "AI はこの説明を読んで、スキルを使うかを決めます。何のために、いつ使うのかを書きます。",
+    lead: "作業の手順書です。AI はふだん名前と説明だけを読み、必要になったときに本文を読み込みます。変更は次の指示から効きます。",
+    previewLead: "スキルの一覧の1行。毎回、資料の束に入ります：",
+    path: (name) => `${S.rootName}/skills/${name}/SKILL.md`,
+    note: () => `本文（${fmt($("ed-body").value.length)} 文字）は、AI が use_skill で読み込んだときだけ届きます。`,
+  },
+  agents: {
+    title: "サブエージェント", noun: "サブエージェント", bodyLabel: "指示（役割）", bodyHint: "この同僚の役割と、仕事の進め方を書きます。",
+    nameHint: "英小文字・数字・ハイフン（例：checker）。ファイルの名前になります。作ったあとは変えられません。",
+    descHint: "親の AI はこの説明を読んで、この同僚に任せるかを決めます。何が得意で、いつ任せるとよいのかを書きます。",
+    lead: "仕事を任せる同僚です。親の AI はふだん名前と説明だけを読み、delegate の agent に名前を書いて任せます。"
+      + "任された同僚は、まっさらな資料の束で動き、報告だけを返します。変更は次の指示から効きます。",
+    previewLead: "親に届く、サブエージェントの一覧の1行：",
+    path: (name) => `${S.rootName}/agents/${name}.md`,
+    note: () => `任されたとき、この同僚に届く台本は、基本ルール → AGENTS.md → スキルの一覧 → 下の指示（${fmt($("ed-body").value.length)} 文字）の順です。`
+      + `道具：${checkedTools().join(", ") || "なし"}。モデル：${modelText($("ed-model").value)}。`,
+  },
+};
+const modelText = (m) => (!m ? "親と同じ" : ED.models.includes(m) ? m : `親と同じ（${m} は選べないため）`);
+const checkedTools = () => [...document.querySelectorAll("input[name=ed-tool]:checked")].map((i) => i.value);
 const iconUrl = (kind, icon) => `/img/icons/${icon || DEFAULT_ICONS[kind]}.png`;
-const ED = { kind: "skills", items: [], icons: [], current: null, dirty: false };  // current：選んでいる名前（null なら新しく作る）
+const ED = { kind: "skills", items: [], icons: [], tools: [], models: [], current: null, dirty: false };  // current：選んでいる名前（null なら新しく作る）
 // 選んだアイコンが候補にないとき（消された絵など）は、既定の絵を使う
 const iconOf = (it) => (ED.icons.includes(it?.icon) ? it.icon : DEFAULT_ICONS[ED.kind]);
 async function openEditor(kind) {
   const keep = ED.dirty && ED.kind === kind;  // 書きかけのまま閉じていたら、書きかけを出す
   ED.kind = kind;
+  const E = EDITORS[kind];
+  $("editor-title").textContent = E.title;
+  $("editor-lead").textContent = E.lead;
+  $("ed-body-label").textContent = E.bodyLabel;
+  $("ed-name-hint").textContent = E.nameHint;
+  $("ed-desc-hint").textContent = E.descHint;
+  $("ed-body-hint").textContent = E.bodyHint;
+  $("ed-preview-lead").textContent = E.previewLead;
+  for (const el of $("editor").querySelectorAll("[data-kind]")) el.hidden = el.dataset.kind !== kind;  // 種類ごとの欄だけを出す
   $("ed-msg").textContent = "";
   if (!(await loadParts())) return;
   if (!keep) showPart(ED.items[0]?.name ?? null);
@@ -1271,33 +1320,62 @@ function showPart(name) {
   const icon = iconOf(it);
   $("ed-icons").replaceChildren(h("legend", {}, "アイコン"), ...ED.icons.map((n) => h("label", { title: n },
     h("input", { type: "radio", name: "ed-icon", value: n, ...(n === icon ? { checked: "" } : {}) }), h("img", { src: iconUrl(ED.kind, n), alt: n }))));
-  $("ed-legacy").hidden = !it?.legacy;
-  $("ed-files").replaceChildren(...(it?.files || []).map((f) => h("li", {}, f)));
-  $("ed-files-box").hidden = !it?.files.length;
+  if (ED.kind === "skills") {
+    $("ed-legacy").hidden = !it?.legacy;
+    $("ed-files").replaceChildren(...(it?.files || []).map((f) => h("li", {}, f)));
+    $("ed-files-box").hidden = !it?.files.length;
+  } else {
+    showAgentFields(it);
+  }
   $("ed-delete").hidden = !it;
   ED.dirty = false;
   renderPartList();
   updatePreview();
 }
+// サブエージェントの道具とモデル。Claude Code から持ち込んだ名前（Read など）は、サーバーが読み替えて mapped に入れてある
+function showAgentFields(it) {
+  const on = it ? it.mapped : ED.tools.map((t) => t.name);
+  $("ed-tools").replaceChildren(...ED.tools.map((t) => h("label", { title: t.description },
+    h("input", { type: "checkbox", name: "ed-tool", value: t.name, ...(on.includes(t.name) ? { checked: "" } : {}) }), " ", t.name)));
+  $("ed-tools-note").textContent = it?.unknown_tools.length
+    ? `${it.unknown_tools.join("、")} は Rudinex にないので使いません（保存しても、ファイルには残します）。` : "印を外した道具は、この同僚には渡しません。";
+  const model = it?.model || "";
+  const options = [["", "親と同じモデル"], ...ED.models.map((m) => [m, m])];
+  if (model && !ED.models.includes(model)) options.push([model, `${model}（選べないので、親と同じモデル）`]);
+  $("ed-model").replaceChildren(...options.map(([value, label]) => h("option", { value }, label)));
+  $("ed-model").value = model;
+  $("ed-model-note").textContent = it && !it.model_ok
+    ? `${model} は Rudinex で選べないので、親と同じモデルで動きます（保存しても、ファイルには残します）。` : "";
+}
 // AI に届く形：保存する前でも、書いている内容から作って見せる
 function updatePreview() {
   const name = $("ed-name").value.trim() || "（名前）";
   $("ed-preview").textContent = `- ${name}: ${$("ed-desc").value.replace(/\s*\n\s*/g, " ").trim() || "（説明）"}`;
-  $("ed-preview-note").textContent = `本文（${fmt($("ed-body").value.length)} 文字）は、AI が use_skill で読み込んだときだけ届きます。`;
-  $("ed-path").textContent = `保存先：${S.rootName}/skills/${name}/SKILL.md`;
+  $("ed-preview-note").textContent = EDITORS[ED.kind].note();
+  $("ed-path").textContent = `保存先：${EDITORS[ED.kind].path(name)}`;
 }
 const leaveOk = () => !ED.dirty || confirm("保存していない変更があります。捨てますか？");
 function pickPart(name) { if (name !== ED.current && leaveOk()) showPart(name); }
 $("editor-form").addEventListener("input", () => { ED.dirty = true; updatePreview(); });
 $("editor-form").addEventListener("submit", (e) => e.preventDefault());
 $("editor-new").addEventListener("click", () => { if (leaveOk()) { showPart(null); $("ed-name").focus(); } });
-$("ed-close").addEventListener("click", () => { if (leaveOk()) $("editor").close(); });
-$("editor").addEventListener("cancel", (e) => { if (!leaveOk()) e.preventDefault(); });  // Esc で閉じるとき
+$("ed-close").addEventListener("click", () => { if (leaveOk()) { ED.dirty = false; $("editor").close(); } });
+$("editor").addEventListener("cancel", (e) => { if (leaveOk()) ED.dirty = false; else e.preventDefault(); });  // Esc で閉じるとき
 $("ed-save").addEventListener("click", async () => {
   const body = {
     name: $("ed-name").value.trim(), description: $("ed-desc").value, body: $("ed-body").value,
     icon: document.querySelector("input[name=ed-icon]:checked")?.value || "", create: ED.current === null,
   };
+  if (ED.kind === "agents") {
+    const unknown = ED.items.find((x) => x.name === ED.current)?.unknown_tools || [];  // Rudinex にない道具の名前は、消さずに残す
+    const tools = checkedTools();
+    if (!tools.length && !unknown.length) {
+      $("ed-msg").textContent = "道具を1つ以上選んでください（すべての道具を使わせるときは、全部に印を付けます）。";
+      return;
+    }
+    body.tools = tools.length === ED.tools.length && !unknown.length ? [] : [...tools, ...unknown];  // 全部なら書かない（すべての意味）
+    body.model = $("ed-model").value;
+  }
   $("ed-save").disabled = true;  // 2回押しても、2回は送らない
   try {
     const res = await api(`/parts/${ED.kind}`, body, true);
@@ -1309,15 +1387,17 @@ $("ed-save").addEventListener("click", async () => {
 });
 $("ed-delete").addEventListener("click", async () => {
   const it = ED.items.find((x) => x.name === ED.current);
-  const files = it?.files.length ? `フォルダの中のファイル ${it.files.length} 個も消えます。` : "";
-  if (!it) { $("ed-msg").textContent = "このスキルはもうありません。ほかの画面で消されたのかもしれません。"; return; }
-  if (!confirm(`スキル「${it.name}」を消しますか？${files}元には戻せません。`)) return;
+  const files = it?.files?.length ? `フォルダの中のファイル ${it.files.length} 個も消えます。` : "";  // スキルのフォルダだけ
+  const noun = EDITORS[ED.kind].noun;
+  if (!it) { $("ed-msg").textContent = `この${noun}はもうありません。ほかの画面で消されたのかもしれません。`; return; }
+  if (!confirm(`${noun}「${it.name}」を消しますか？${files}元には戻せません。`)) return;
   const res = await api(`/parts/${ED.kind}/delete`, { name: it.name }, true);
   $("ed-msg").textContent = res.ok ? `「${it.name}」を消しました。` : res.message || "消せませんでした。";
   if (!res.ok || !(await loadParts())) return;
   showPart(ED.items[0]?.name ?? null);
 });
 $("open-skills").addEventListener("click", () => openEditor("skills"));
+$("open-agents").addEventListener("click", () => openEditor("agents"));
 
 // ── 設定の画面 ──
 function syncSettings() {

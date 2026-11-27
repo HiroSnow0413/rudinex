@@ -761,6 +761,120 @@ def check_header_one_row(r: Room):
     assert max(middles) - min(middles) <= 4, f"上の帯が1段に収まらない: {middles}"
 
 
+def put_agent(r: Room, name: str, front: str, body: str = "指示\n") -> Path:
+    path = Path(r.tmp.name) / "agents" / f"{name}.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"---\nname: {name}\ndescription: 確かめる\n{front}---\n{body}", encoding="utf-8")
+    return path
+
+
+def open_agents(r: Room) -> None:
+    r.page.click("#open-agents")
+    r.until("document.querySelector('#editor').open && document.querySelector('#editor-title').textContent === 'サブエージェント'",
+            why="サブエージェントの編集画面が開かない")
+
+
+CHECKED_TOOLS = "[...document.querySelectorAll('input[name=ed-tool]:checked')].map((i) => i.value)"
+
+
+@check
+def check_agents_editor(r: Room):
+    # 上の帯の［サブエージェント］で開き、道具とモデルを選んで作り、AI に届く形を見て、保存して、消す
+    root = Path(r.tmp.name)
+    r.open()
+    open_agents(r)
+    r.until("!document.querySelector('#ed-name').disabled", why="サブエージェントがないのに、新しく作る形で開かない")
+    assert r.page.is_hidden("#ed-files-box") and r.page.is_visible("#ed-tools-box"), "サブエージェントの欄に切り替わっていない"
+    assert r.page.evaluate(CHECKED_TOOLS) == ["list_files", "read_file", "write_file", "run_command", "use_skill"], "新しく作るとき、道具がすべて選ばれていない"
+    r.page.fill("#ed-name", "checker")
+    r.page.fill("#ed-desc", "作ったものを確かめる")
+    r.page.fill("#ed-body", "あなたは確かめ係です。")
+    for t in ("write_file", "run_command", "use_skill"):
+        r.page.uncheck(f"input[name=ed-tool][value={t}]")
+    r.page.select_option("#ed-model", "gemini-3.5-flash-lite")
+    r.page.check("input[name=ed-icon][value=robot-green]")
+    r.until("document.querySelector('#ed-preview').textContent === '- checker: 作ったものを確かめる'", why="親に届く一覧の1行が出ない")
+    r.until("document.querySelector('#ed-preview-note').textContent.includes('list_files, read_file')", why="同僚に渡す道具が出ない")
+    r.shot("-new")
+    r.page.click("#ed-save")
+    r.until(ITEM.format("checker") + " !== null", why="保存したサブエージェントが一覧に出ない")
+    text = (root / "agents/checker.md").read_text(encoding="utf-8")
+    assert "tools: list_files, read_file\n" in text and "gemini-3.5-flash-lite" in text and "icon: robot-green" in text, text
+    r.page.once("dialog", lambda d: d.accept())
+    r.page.click("#ed-delete")
+    r.until(ITEM.format("checker") + " === null", why="消したサブエージェントが一覧に残る")
+    assert not (root / "agents/checker.md").exists(), "消したファイルが残る"
+
+
+@check
+def check_agents_editor_claude_code(r: Room):
+    # Claude Code から持ち込んだファイル：読み替えた道具に印が付き、使えない道具とモデルを知らせる。保存しても消さない
+    path = put_agent(r, "reviewer", "tools: Read, Grep\nmodel: sonnet\ncolor: blue\n")
+    r.open()
+    open_agents(r)
+    r.until(ITEM.format("reviewer") + " !== null", why="一覧に reviewer が出ない")
+    assert r.page.evaluate(CHECKED_TOOLS) == ["read_file"], f"Read が read_file に読み替わっていない: {r.page.evaluate(CHECKED_TOOLS)}"
+    r.until("document.querySelector('#ed-tools-note').textContent.includes('Grep')", why="Rudinex にない道具を知らせない")
+    r.until("document.querySelector('#ed-model-note').textContent.includes('sonnet')", why="選べないモデルを知らせない")
+    assert r.page.input_value("#ed-model") == "sonnet", "選べないモデルが、選んだままになっていない"
+    r.shot()
+    r.page.fill("#ed-desc", "コードを見る")
+    r.page.click("#ed-save")
+    r.until("document.querySelector('#ed-msg').textContent.includes('保存しました')", why="保存できない")
+    text = path.read_text(encoding="utf-8")
+    assert "Grep" in text and "model: sonnet" in text and "color: blue" in text, text
+
+
+@check
+def check_agents_editor_switch_kind(r: Room):
+    # スキルからサブエージェントに切り替えると、スキルの欄と一覧が残らない。書きかけを捨てて閉じたら、開き直しても戻らない
+    put_skill(r, "w/SKILL.md", "---\nname: w\ndescription: d\n---\n本文\n")
+    r.open()
+    open_skills(r)
+    r.until(ITEM.format("w") + " !== null", why="一覧に w が出ない")
+    r.page.fill("#ed-body", "捨てる書きかけ")
+    r.page.once("dialog", lambda d: d.accept())
+    r.page.click("#ed-close")
+    open_agents(r)
+    assert r.page.is_hidden("#ed-files-box") and r.page.is_hidden("#ed-legacy"), "スキルの欄が残っている"
+    assert r.page.evaluate(ITEM.format("w") + " === null"), "スキルが、サブエージェントの一覧に残っている"
+    r.page.click("#ed-close")
+    open_skills(r)
+    r.until("document.querySelector('#ed-body').value === '本文\\n'", why="捨てた書きかけが戻ってきた")
+    assert r.page.is_hidden("#ed-tools-box"), "サブエージェントの欄が、スキルの編集画面に残っている"
+
+
+@check
+def check_agents_editor_from_room(r: Room):
+    # 部屋の同僚の説明パネルからも、サブエージェントの編集画面を開ける
+    r.open()
+    r.page.evaluate("select('sub')")
+    r.page.click("#inspector .edit-part")
+    r.until("document.querySelector('#editor').open && document.querySelector('#editor-title').textContent === 'サブエージェント'",
+            why="同僚から編集画面が開かない")
+
+
+@check
+def check_sub_bubble_shows_name(r: Room):
+    # 名前のあるサブエージェントに任せると、同僚の吹き出しに名前とアイコンが出る
+    r.open()
+    r.emit("sub_start", agent="sub", task="見て", name="checker", icon="robot-green")
+    r.until("document.querySelector('.bubble img.bubble-icon')?.getAttribute('src') === '/img/icons/robot-green.png'", why="吹き出しにアイコンが出ない")
+    r.until("[...document.querySelectorAll('.bubble')].some((b) => b.textContent.includes('checker'))", why="吹き出しに名前が出ない")
+    r.until("document.querySelector('#messages').innerText.includes('checker')", why="チャットに名前が出ない")
+    r.shot()
+
+
+@check
+def check_confirm_write_in_settings(r: Room):
+    # 「書き込みを毎回確認」は［設定］の中にある（上の帯を1段に収めるため）
+    r.open()
+    assert r.page.locator("header #confirm-write").count() == 0, "上の帯に残っている"
+    r.page.click("#open-settings")
+    r.page.uncheck("#confirm-write")
+    wait_for(lambda: r.session.settings["confirm_write"] is False, "設定からオフにできない")
+
+
 # ── 実行 ────────────────────────────────────────────────
 
 
