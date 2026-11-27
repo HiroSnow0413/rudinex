@@ -88,7 +88,7 @@ def run_agent(
     # サブエージェントには delegate を渡さない（子がさらに子を作れないように）
     tools = DECLARATIONS if agent == "main" else [d for d in DECLARATIONS if d["name"] != "delegate"]
     env = ToolEnv(workspace, ask=lambda kind, detail: approvals.ask(agent, kind, detail), settings=settings, emit=emit, agent=agent, stop=stop, rules=rules)
-    system = brain.build_system_prompt(rules)
+    system = brain.build_system_prompt(rules, folder="" if workspace.resolve() == rules.resolve() else workspace.name)
     history.append({"role": "user", "text": instruction})
 
     for step in range(1, max_steps + 1):

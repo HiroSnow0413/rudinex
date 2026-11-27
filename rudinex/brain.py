@@ -107,9 +107,19 @@ OS_NAMES = {
 }
 
 
-def build_system_prompt(workspace: Path) -> list[dict]:
-    """システムプロンプトを部分ごとに組み立てる（画面で内訳を見せるため、分けたまま返す）。"""
-    sections = [{"kind": "rules", "label": "基本ルール", "text": BASE_RULES.format(os=OS_NAMES.get(platform.system(), platform.system()))}]
+FOLDER_RULE = """
+- いまの作業フォルダは {path} です。ここがアプリのフォルダなので、ファイルは index.html のように、このフォルダの直下に作ってください。AGENTS.md やスキルに「weather/ に作る」のように書いてあっても、フォルダは作らないでください。"""
+
+
+def build_system_prompt(workspace: Path, folder: str = "") -> list[dict]:
+    """システムプロンプトを部分ごとに組み立てる（画面で内訳を見せるため、分けたまま返す）。
+
+    workspace は AGENTS.md と skills/ があるフォルダ。folder は、その中で選んだ作業フォルダの名前（空なら workspace そのもの）。
+    """
+    rules = BASE_RULES.format(os=OS_NAMES.get(platform.system(), platform.system()))
+    if folder:
+        rules += FOLDER_RULE.format(path=f"{workspace.name}/{folder}")
+    sections = [{"kind": "rules", "label": "基本ルール", "text": rules}]
     agents_md = workspace / "AGENTS.md"
     if agents_md.is_file():
         sections.append({"kind": "agents_md", "label": "AGENTS.md", "text": agents_md.read_text(encoding="utf-8-sig")})

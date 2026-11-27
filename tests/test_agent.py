@@ -164,3 +164,4 @@ def test_agents_md_comes_from_rules_folder(tmp_path):
     run_agent("x", [], **{**deps(sub), "rules": tmp_path}, call=call)
     assert len(systems) == 3
     assert all(any(s["text"] == "クラスのルール" for s in system) for system in systems)
+    assert all("直下" in system[0]["text"] for system in systems)  # weather の中にいることも、親と同僚の両方に伝える

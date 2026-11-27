@@ -49,6 +49,13 @@ def test_system_prompt_sections(tmp_path):
     assert "weather-app" in sections[2]["text"] and "BODY-MARKER" not in sections[2]["text"]  # 本文はまだ入れない
 
 
+def test_system_prompt_names_the_chosen_folder(tmp_path):
+    # 作業フォルダを選んでいるときは、そこがアプリのフォルダだと伝える（weather/weather/ を作らせない）
+    rules = build_system_prompt(tmp_path, folder="weather")[0]["text"]
+    assert f"{tmp_path.name}/weather" in rules and "直下" in rules
+    assert "直下" not in build_system_prompt(tmp_path)[0]["text"]  # workspace そのものなら、今までどおり
+
+
 def test_system_prompt_without_agents_md(tmp_path):
     assert [s["kind"] for s in build_system_prompt(tmp_path)] == ["rules"]
 
