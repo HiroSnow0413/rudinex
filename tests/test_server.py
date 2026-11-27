@@ -206,7 +206,7 @@ def state_of(srv):
 
 
 def test_folders_list_and_switch(srv, tmp_path):
-    for name in ("weather", "skills", "agents", ".hidden"):
+    for name in ("weather", "skills", "agents", "tools", ".hidden"):
         (tmp_path / name).mkdir()
     (tmp_path / "a.txt").write_text("x")
     srv.session.history.append({"role": "user", "text": "前の話"})
@@ -225,7 +225,7 @@ def test_new_folder_is_created(srv, tmp_path):
     assert (tmp_path / "お天気 2").is_dir() and srv.session.workspace == tmp_path / "お天気 2"
 
 
-@pytest.mark.parametrize("name", ["../out", "a/b", ".env", "x.app", "skills", "agents", "nothing-here", "x" * 51])
+@pytest.mark.parametrize("name", ["../out", "a/b", ".env", "x.app", "skills", "agents", "tools", "nothing-here", "x" * 51])
 def test_bad_folder_names_are_rejected(srv, tmp_path, name):
     assert request(srv, "POST", "/folder", {"name": name, "create": name != "nothing-here"}).status == 400
     assert srv.session.workspace == tmp_path
@@ -341,7 +341,7 @@ def test_parts_changed_event(srv):
 
 
 def test_parts_unknown_kind(srv):
-    assert request(srv, "GET", "/parts/tools").status == 404  # ④で作る
+    assert request(srv, "GET", "/parts/nope").status == 404
     assert request(srv, "POST", "/parts/nope", {}).status == 404
 
 
@@ -414,3 +414,56 @@ def test_parts_agents_names_with_symbols(srv, tmp_path, change, status):
     if status == 200:
         item = get_json(srv, "/parts/agents")["items"][0]
         assert item["tools"] == change.get("tools", AGENT["tools"]) and item["model"] == change.get("model", AGENT["model"])
+
+
+TOOL = {"name": "count-lines", "kind": "custom", "description": "行を数える", "parameters": {"path": "数えるファイル"},
+        "command": "wc -l {path}", "icon": "gear", "create": True}
+
+
+def test_parts_tools_list(srv):
+    items = get_json(srv, "/parts/tools")["items"]
+    assert [i["name"] for i in items] == ["list_files", "read_file", "write_file", "run_command", "use_skill", "delegate"]
+    rc = items[3]
+    assert (rc["kind"], rc["enabled"], rc["icon"], rc["description"], rc["parameters"]) == (
+        "builtin", True, "terminal", "", {"command": "実行するコマンド"})
+    assert rc["default_description"].startswith("workspace をカレントディレクトリ") and rc["declaration"]["name"] == "run_command"
+
+
+def test_parts_tools_builtin_edit(srv, tmp_path):
+    body = {"name": "run_command", "kind": "builtin", "description": "短く", "enabled": False}
+    assert request(srv, "POST", "/parts/tools", body).status == 200
+    rc = get_json(srv, "/parts/tools")["items"][3]
+    assert (rc["enabled"], rc["description"], rc["declaration"]["description"]) == (False, "短く", "短く")
+    assert json.loads((tmp_path / "tools/builtin.json").read_text(encoding="utf-8")) == {"run_command": {"description": "短く", "enabled": False}}
+    assert request(srv, "POST", "/parts/tools", {**body, "name": "nope"}).status == 404
+
+
+def test_parts_tools_custom_crud(srv, tmp_path):
+    assert request(srv, "POST", "/parts/tools", TOOL).status == 200
+    assert request(srv, "POST", "/parts/tools", TOOL).status == 409
+    item = get_json(srv, "/parts/tools")["items"][-1]
+    assert (item["name"], item["kind"], item["parameters"], item["command"], item["icon"], item["enabled"]) == (
+        "count-lines", "custom", {"path": "数えるファイル"}, "wc -l {path}", "gear", True)
+    assert item["declaration"]["parameters"]["required"] == ["path"]
+    assert request(srv, "POST", "/parts/tools", {**TOOL, "description": "行の数", "create": False}).status == 200
+    assert get_json(srv, "/parts/tools")["items"][-1]["description"] == "行の数"
+    assert request(srv, "POST", "/parts/tools/delete", {"name": "count-lines"}).status == 200
+    assert not (tmp_path / "tools/count-lines.json").exists()
+
+
+@pytest.mark.parametrize("change", [
+    {"command": "cat --f={path}"}, {"parameters": ["path"]}, {"command": 3}, {"icon": "../x"}, {"name": "run_command"},
+])
+def test_parts_tools_bad_request(srv, tmp_path, change):
+    assert request(srv, "POST", "/parts/tools", {**TOOL, **change}).status in (400, 409)
+    assert not list(tmp_path.glob("tools/*.json"))
+
+
+def test_parts_tools_builtin_enabled_must_be_bool(srv, tmp_path):
+    body = {"name": "read_file", "kind": "builtin", "description": "", "enabled": "no"}
+    assert request(srv, "POST", "/parts/tools", body).status == 400
+
+
+def test_parts_tools_cannot_delete_builtin(srv):
+    res = request(srv, "POST", "/parts/tools/delete", {"name": "run_command"})
+    assert res.status == 400 and "オフ" in res.read().decode()

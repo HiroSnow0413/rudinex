@@ -35,8 +35,12 @@ from dotenv import load_dotenv, set_key
 from rudinex import __version__
 from rudinex.agent import run_agent, sub_tools
 from rudinex.brain import auth_method, available_models, key_hint, model_name, price_page, reset_client
-from rudinex.parts import PartError, delete_agent, delete_skill, load_agents, load_skills, map_tools, save_agent, save_skill
+from rudinex.parts import (
+    PartError, delete_agent, delete_custom_tool, delete_skill, load_agents, load_builtin, load_custom_tools, load_skills,
+    map_tools, save_agent, save_builtin, save_custom_tool, save_skill,
+)
 from rudinex.safety import Approvals, SandboxError, resolve_in_workspace
+from rudinex.tools import BUILTIN_ICONS, DECLARATIONS, custom_declaration
 
 WEB = Path(__file__).parent / "web"
 FORBIDDEN_TEXT = (
@@ -47,7 +51,7 @@ LANGS = ("ja", "en")  # 画面の言語。今は金額の通貨（円かドル�
 API_KEY_FORM = re.compile(r"[A-Za-z0-9._-]{10,300}")  # 改行や記号を入れさせない（.env に別の行を書き込ませないため）
 FOLDER_NAME = re.compile(r"[\w\- ]{1,50}")  # 作業フォルダの名前。「.」や「/」を入れさせない（外に出ない、.app を開かない）
 HOME = Path(__file__).resolve().parent.parent  # rudinex フォルダ（pyproject.toml があるところ）
-PART_FOLDERS = ("skills", "agents")  # 部品の置き場所（workspace の直下）。作業フォルダには選ばせない
+PART_FOLDERS = ("skills", "agents", "tools")  # 部品の置き場所（workspace の直下）。作業フォルダには選ばせない
 # サブエージェントの tools: の1つと model:。改行（や改行として読まれる文字）とカンマは断る。ほかの記号は引用符で囲んで書く
 TOOL_NAME = re.compile(r"[^\x00-\x1f\x7f\x85\u2028\u2029,]{1,100}")
 MODEL_NAME = re.compile(r"[^\x00-\x1f\x7f\x85\u2028\u2029]{1,100}")
@@ -297,7 +301,30 @@ class Handler(BaseHTTPRequestHandler):
                 })
             tools = [{"name": d["name"], "description": d["description"]} for d in subs]
             return self._json({"items": items, "icons": icon_names(), "tools": tools, "models": models})
+        if kind == "tools":
+            return self._json({"items": self._tool_items(root), "icons": icon_names()})
         return self._send(HTTPStatus.NOT_FOUND)
+
+    @staticmethod
+    def _tool_items(root: Path) -> list[dict]:
+        """最初からある道具（変えた説明とオン・オフ）と、新しい道具。declaration は AI に届く説明書。"""
+        overrides, items = load_builtin(root), []
+        for d in DECLARATIONS:
+            change = overrides.get(d["name"], {})
+            items.append({
+                "name": d["name"], "kind": "builtin",
+                "description": change.get("description", ""), "default_description": d["description"],  # 空なら元の説明
+                "enabled": change.get("enabled", True),
+                "parameters": {k: v["description"] for k, v in d["parameters"]["properties"].items()},
+                "command": "", "icon": BUILTIN_ICONS[d["name"]],
+                "declaration": {**d, "description": change.get("description", d["description"])},
+            })
+        for name, t in load_custom_tools(root).items():
+            items.append({
+                "name": name, "kind": "custom", "description": t["description"], "default_description": "", "enabled": True,
+                "parameters": t["parameters"], "command": t["command"], "icon": t["icon"], "declaration": custom_declaration(name, t),
+            })
+        return items
 
     def _image(self, name: str) -> None:
         try:
@@ -388,9 +415,13 @@ class Handler(BaseHTTPRequestHandler):
         if kind not in PART_FOLDERS or action not in ("", "delete"):
             return self._send(HTTPStatus.NOT_FOUND)
         create = bool(body.get("create"))
+        builtin_names = [d["name"] for d in DECLARATIONS]
         try:
             if action == "delete":
-                (delete_skill if kind == "skills" else delete_agent)(session.root, str(body.get("name", "")))
+                name = str(body.get("name", ""))
+                if kind == "tools" and name in builtin_names:
+                    return bad("最初からある道具は消せません（オフにはできます）")
+                {"skills": delete_skill, "agents": delete_agent, "tools": delete_custom_tool}[kind](session.root, name)
             else:
                 fields = {k: body.get(k, "") for k in ("name", "description", "body", "icon")}
                 if not all(isinstance(v, str) for v in fields.values()):
@@ -399,6 +430,15 @@ class Handler(BaseHTTPRequestHandler):
                     return bad("そのアイコンは選べません")
                 if kind == "skills":
                     save_skill(session.root, **fields, create=create)
+                elif kind == "tools" and body.get("kind") == "builtin":
+                    if not isinstance(body.get("enabled", True), bool):
+                        return bad("オンかオフ（true か false）で送ってください")
+                    save_builtin(session.root, name=fields["name"], description=fields["description"],
+                                 enabled=body.get("enabled", True), builtin_names=builtin_names)
+                elif kind == "tools":
+                    save_custom_tool(session.root, name=fields["name"], description=fields["description"],
+                                     parameters=body.get("parameters", {}), command=body.get("command", ""), icon=fields["icon"],
+                                     create=create, reserved=builtin_names)
                 else:
                     tools, model = body.get("tools", []), body.get("model", "")
                     if not isinstance(tools, list) or not all(isinstance(t, str) and TOOL_NAME.fullmatch(t) and t.strip() == t for t in tools):

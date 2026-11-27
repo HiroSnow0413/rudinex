@@ -104,10 +104,14 @@ def declarations(root: Path) -> list[dict]:
         change = overrides.get(d["name"], {})
         if change.get("enabled") is not False:
             out.append({**d, "description": change.get("description", d["description"])})
-    for name, tool in load_custom_tools(root).items():
-        props = {k: _text(v) for k, v in tool["parameters"].items()}
-        out.append({"name": name, "description": tool["description"], "parameters": _params(props, list(props))})
+    out += [custom_declaration(name, tool) for name, tool in load_custom_tools(root).items()]
     return out
+
+
+def custom_declaration(name: str, tool: dict) -> dict:
+    """新しい道具の説明書。引数はすべて文字で、すべて必須。"""
+    props = {k: _text(v) for k, v in tool["parameters"].items()}
+    return {"name": name, "description": tool["description"], "parameters": _params(props, list(props))}
 
 
 def tool_icon(root: Path, name: str) -> str:
