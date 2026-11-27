@@ -248,7 +248,7 @@ AI から 120 秒たっても返事がないときは、待つのをやめてチ
 - **Evaluator**：ループの1周ごとにテストを実行し、全部通ったら止める。
 - **道具を増やす**：コマンドで済む道具は、画面の［ツール］で作れます。Python で書きたい道具は、`tools.py` の `DECLARATIONS` に説明書を足し、同じ名前の関数を書きます。
 - **上限の範囲を広げる**：［設定］で選べる範囲は `rudinex/limits.py` の表で決めています。上限を1つ足すのも、表に1行足すところから始まります。
-- **ほかのモデルを使う**：会話の履歴は Rudinex 独自の形で持ち、送る直前に会社ごとの形に変えています（Gemini は `brain.py` の `to_contents`、OpenAI は `brain_openai.py` の `to_input`）。変換と呼び出しを書き足せば、ほかの会社のモデルにもつなげられます。ローカル LLM（Ollama、LM Studio）は OpenAI と同じ形の API を持っているので、`brain_openai.py` の `BASE_URL` を変えると届きます。
+- **ほかのモデルを使う**：会話の履歴は Rudinex 独自の形で持ち、送る直前に会社ごとの形に変えています（Gemini は `brain.py` の `to_contents`、OpenAI は `brain_openai.py` の `to_input`）。変換と呼び出しを書き足せば、ほかの会社のモデルにもつなげられます。ローカル LLM（Ollama、LM Studio）も OpenAI と同じ形の API を持っています。つなぐには、`brain_openai.py` の `BASE_URL`（つなぎ先）を変えるほかに、`brain.py` の `maker()`（どのモデル名を OpenAI の形で送るか）と、キーがなくても送れるようにする所を書き換えます（Rudinex では将来対応予定です）。
 
 ## 寄付
 

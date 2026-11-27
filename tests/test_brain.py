@@ -220,3 +220,15 @@ def test_prompt_edit_and_search_lines(tmp_path):
     assert "edit_file" not in plain and "search_files" not in plain
     both = build_system_prompt(tmp_path, with_edit=True, with_search=True)[0]["text"]
     assert "edit_file" in both and "search_files" in both
+
+
+def test_rebuilt_function_call_has_dummy_signature():
+    # 作り直した呼び出し（OpenAI の返事など）には思考の署名がない。Gemini 3 は 400 を返すので、検証を飛ばす印を付ける
+    raw = {"model": "gpt-6-luna", "output": []}
+    h = [{"role": "assistant", "text": "", "raw": raw,
+          "tool_calls": [{"name": "list_files", "args": {}, "id": "c1"}, {"name": "read_file", "args": {"path": "a"}, "id": "c2"}]},
+         {"role": "tool", "name": "list_files", "result": "a", "id": "c1"},
+         {"role": "tool", "name": "read_file", "result": "x", "id": "c2"}]
+    parts = to_contents(h)[0].parts
+    assert parts[0].thought_signature == b"skip_thought_signature_validator"
+    assert parts[1].thought_signature is None  # 印が要るのは、1つの返事の最初の呼び出しだけ

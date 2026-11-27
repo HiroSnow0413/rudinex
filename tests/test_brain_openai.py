@@ -158,3 +158,21 @@ def test_to_input_replays_same_model_raw():
     other = to_input(history, "gpt-6.1-sol")  # 別のモデルには、暗号化された推論を送らない
     assert other == [{"type": "function_call", "call_id": "c1", "name": "list_files", "arguments": "{}"},
                      {"type": "function_call_output", "call_id": "c1", "output": "a"}]
+
+
+def test_cut_off_reply_is_brain_error(fake):
+    # 返事の本文が途中で切れても（IncompleteRead）、案内の文になる。サブエージェントから親まで突き抜けないように
+    class Cut(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(200)
+            self.send_header("Content-Length", "1000")
+            self.end_headers()
+            self.wfile.write(b'{"status": "comp')
+
+        def log_message(self, *args):
+            pass
+
+    fake.server.RequestHandlerClass = Cut
+    with pytest.raises(BrainError, match="途中で切れ"):
+        call_openai([], [{"role": "user", "text": "x"}], [], "gpt-6-luna")

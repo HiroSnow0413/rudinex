@@ -159,6 +159,8 @@ def build_system_prompt(workspace: Path, folder: str = "", with_agents: bool = F
 
 # ── 履歴の変換 ──────────────────────────────────────────
 
+SKIP_SIGNATURE = b"skip_thought_signature_validator"
+
 
 def to_contents(history: list[dict]) -> list[types.Content]:
     """Rudinex の履歴を、Gemini に送る形（Content のリスト）に変換する。"""
@@ -173,9 +175,12 @@ def to_contents(history: list[dict]) -> list[types.Content]:
                 contents.append(item["raw"])
                 continue
             parts = [types.Part(text=item["text"])] if item["text"] else []
+            # 作り直した呼び出し（OpenAI の返事など）には思考の署名がない。Gemini 3 は返事の最初の呼び出しに署名を求めるので、
+            # 「検証を飛ばす」印を付ける（Google の文書にある、ほかで作った呼び出しを渡すときのやり方）
             parts += [
-                types.Part(function_call=types.FunctionCall(id=c.get("id"), name=c["name"], args=c["args"]))
-                for c in item["tool_calls"]
+                types.Part(function_call=types.FunctionCall(id=c.get("id"), name=c["name"], args=c["args"]),
+                           thought_signature=SKIP_SIGNATURE if i == 0 else None)
+                for i, c in enumerate(item["tool_calls"])
             ]
             if parts:
                 contents.append(types.Content(role="model", parts=parts))

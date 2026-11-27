@@ -8,6 +8,7 @@ Gemini（brain.py）と同じ形の返事 {text, tool_calls, raw, usage, finish_
 ローカル LLM（Ollama、LM Studio）も同じ形の API を持っているので、将来は BASE_URL を変えれば届きます。
 """
 
+import http.client
 import json
 import os
 import urllib.error
@@ -80,9 +81,11 @@ def _post(path: str, body: dict, key: str) -> dict:
     except urllib.error.HTTPError as e:
         try:  # エラーの本文は JSON とは限らない（HTML のエラーページなど）
             detail = json.loads(e.read())["error"]["message"]
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, OSError, http.client.HTTPException):
             detail = ""
         raise brain.BrainError(_explain(e.code, str(detail).replace(key, "…"))) from e
+    except http.client.HTTPException as e:  # 返事の本文が途中で切れた（IncompleteRead など）
+        raise brain.BrainError("OpenAI からの返事が途中で切れました。インターネットにつながっているかを確かめて、もう一度送ってください。") from e
     except TimeoutError as e:
         raise brain.BrainError(
             f"AI から {brain.TIMEOUT_SECONDS} 秒たっても返事がありませんでした。インターネットにつながっているかを確かめて、もう一度送ってください。"
