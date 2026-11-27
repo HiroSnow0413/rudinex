@@ -92,7 +92,7 @@
 - delegate の引数に `agent`（任せる相手の名前）を足す。省いたら、今と同じ名前のない同僚に任せる。
 - 親のシステムプロンプトに、サブエージェントの一覧（名前と説明）を足す。スキルの一覧と同じ見せ方にする。コンテキストの内訳にも1行で出す。
 - Claude Code から持ち込んだファイルの読み替え
-  - `tools` の名前は対応表で読み替える：Read → read_file、Write と Edit → write_file、Bash → run_command、Glob と LS → list_files。対応のない名前（Grep など）は使わず、編集画面に「この道具は Rudinex にありません」と出す。
+  - `tools` の名前は対応表で読み替える：Read → read_file、Write → write_file、Edit と MultiEdit → edit_file、Bash → run_command、Glob と LS → list_files、Grep → search_files（edit_file と search_files は docs/design-tools-v2.md で足した）。対応のない名前（WebFetch など）は使わず、編集画面に「この道具は Rudinex にありません」と出す。
   - `model` が選べるモデルでなければ（`sonnet`、`inherit` など）、親と同じモデルで動かし、編集画面にそう出す。
 - サブエージェントは、基本ルール、AGENTS.md、本文の順に台本を組んで動く。道具は `tools` に書いたものだけを渡す。delegate は、今どおり渡さない。上限は今の 5 回のまま（§8 の2で設定にする）。
 - 部屋の同僚のロボットは1体のまま。吹き出しに名前とアイコンを出す。
