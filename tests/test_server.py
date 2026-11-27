@@ -1,5 +1,6 @@
 import http.client
 import json
+import queue
 import threading
 import time
 from pathlib import Path
@@ -282,3 +283,63 @@ def test_allow_all_switch_and_reset(srv):
     request(srv, "POST", "/allow_all", {"on": True})
     assert request(srv, "POST", "/allow_all", {"on": False}).status == 200
     assert not srv.session.approvals.all_allowed
+
+
+def get_json(srv, path):
+    res = request(srv, "GET", path)
+    assert res.status == 200, res.read().decode()
+    return json.loads(res.read())
+
+
+def test_parts_need_token(srv):
+    assert request(srv, "GET", "/parts/skills", token=None).status == 403
+    assert request(srv, "POST", "/parts/skills", {"name": "a"}, token=None).status == 403
+    assert request(srv, "POST", "/parts/skills/delete", {"name": "a"}, token=None).status == 403
+
+
+def test_parts_skills_crud(srv, tmp_path):
+    listed = get_json(srv, "/parts/skills")
+    assert listed["items"] == [] and "book-blue" in listed["icons"] and listed["default_icon"] == "book-blue"
+    skill = {"name": "weather-app", "description": "天気", "body": "手順\n", "icon": "scroll", "create": True}
+    assert request(srv, "POST", "/parts/skills", skill).status == 200
+    assert request(srv, "POST", "/parts/skills", skill).status == 409  # 同じ名前は作れない
+    item = get_json(srv, "/parts/skills")["items"][0]
+    assert {k: item[k] for k in ("name", "description", "body", "icon", "files", "legacy")} == {
+        "name": "weather-app", "description": "天気", "body": "手順\n", "icon": "scroll", "files": [], "legacy": False}
+    assert set(item) == {"name", "description", "body", "icon", "files", "legacy"}  # ファイルの場所は画面に渡さない
+    assert request(srv, "POST", "/parts/skills", {**skill, "description": "天気2", "create": False}).status == 200
+    assert get_json(srv, "/parts/skills")["items"][0]["description"] == "天気2"
+    assert request(srv, "POST", "/parts/skills/delete", {"name": "weather-app"}).status == 200
+    assert get_json(srv, "/parts/skills")["items"] == [] and not (tmp_path / "skills/weather-app").exists()
+    assert request(srv, "POST", "/parts/skills/delete", {"name": "weather-app"}).status == 404
+
+
+def test_parts_skills_come_from_root(srv, tmp_path):
+    # 作業フォルダを変えても、スキルは workspace の直下のものを使う
+    request(srv, "POST", "/folder", {"name": "app", "create": True})
+    request(srv, "POST", "/parts/skills", {"name": "a", "description": "d", "body": "", "icon": "", "create": True})
+    assert (tmp_path / "skills/a/SKILL.md").is_file()
+
+
+@pytest.mark.parametrize("body", [
+    {"name": "a", "description": "d", "body": "", "icon": "../room/bg", "create": True},  # 候補にないアイコン
+    {"name": "a", "description": "d", "body": 3, "icon": "", "create": True},  # 本文が文字でない
+    {"name": ["a"], "description": "d", "body": "", "icon": "", "create": True},  # 名前が文字でない
+])
+def test_parts_bad_request(srv, tmp_path, body):
+    assert request(srv, "POST", "/parts/skills", body).status == 400
+    assert not (tmp_path / "skills").exists()
+
+
+def test_parts_changed_event(srv):
+    q = queue.Queue()
+    srv.session.subscribe(q)
+    request(srv, "POST", "/parts/skills", {"name": "a", "description": "d", "body": "", "icon": "", "create": True}).read()
+    request(srv, "POST", "/parts/skills/delete", {"name": "a"}).read()
+    events = [json.loads(q.get(timeout=2)) for _ in range(2)]
+    assert [(m["event"], m["data"]) for m in events] == [("parts_changed", {"agent": "main", "kind": "skills"})] * 2
+
+
+def test_parts_unknown_kind(srv):
+    assert request(srv, "GET", "/parts/agents").status == 404  # ③で作る
+    assert request(srv, "POST", "/parts/nope", {}).status == 404
