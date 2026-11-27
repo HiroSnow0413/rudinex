@@ -13,8 +13,11 @@ from pathlib import Path
 from typing import Callable
 
 from rudinex import brain
+from rudinex.parts import load_agents, map_tools
 from rudinex.safety import Approvals
 from rudinex.tools import DECLARATIONS, ToolEnv, run_tool
+
+SUB_TOOLS = [d for d in DECLARATIONS if d["name"] != "delegate"]  # サブエージェントには delegate を渡さない（子がさらに子を作れないように）
 
 MAX_STEPS = 10  # 1つの指示で AI に問い合わせる回数の上限（親）
 SUB_MAX_STEPS = 5  # サブエージェントの上限
@@ -24,6 +27,8 @@ KIND_LABELS = {
     "rules": "基本ルール",
     "agents_md": "AGENTS.md",
     "skills_index": "スキルの一覧",
+    "agents_index": "サブエージェントの一覧",
+    "agent_prompt": "サブエージェントの指示",
     "tools": "道具の説明書",
     "user": "人の指示",
     "assistant": "AI の返事",
@@ -74,10 +79,12 @@ def run_agent(
     agent: str = "main",
     max_steps: int = MAX_STEPS,
     call: Callable | None = None,
+    profile: dict | None = None,
 ) -> str:
     """指示を1つ受け取り、Agent Loop を回して最終回答を返す。history はその場で書き足す。
 
-    workspace は AI がファイルを触れるフォルダ。rules は AGENTS.md と skills/ を読むフォルダ（None なら workspace）。
+    workspace は AI がファイルを触れるフォルダ。rules は AGENTS.md と skills/ と agents/ を読むフォルダ（None なら workspace）。
+    profile は名前のあるサブエージェントの設定 {"name", "body"（指示）, "tools"（None ならすべて）, "model"（None なら親と同じ）}。
     """
     call = call or brain.call_model
     rules = rules or workspace
@@ -85,10 +92,15 @@ def run_agent(
     def say(event: str, **data) -> None:  # 画面への知らせ。どのエージェントのものかを必ず付ける
         emit(event, {"agent": agent, **data})
 
-    # サブエージェントには delegate を渡さない（子がさらに子を作れないように）
-    tools = DECLARATIONS if agent == "main" else [d for d in DECLARATIONS if d["name"] != "delegate"]
+    tools = DECLARATIONS if agent == "main" else SUB_TOOLS
+    if profile and profile["tools"] is not None:  # 名前のあるサブエージェントは、選んだ道具だけ
+        tools = [d for d in tools if d["name"] in profile["tools"]]
+    given = {t["name"] for t in tools}
     env = ToolEnv(workspace, ask=lambda kind, detail: approvals.ask(agent, kind, detail), settings=settings, emit=emit, agent=agent, stop=stop, rules=rules)
-    system = brain.build_system_prompt(rules, folder="" if workspace.resolve() == rules.resolve() else workspace.name)
+    folder = "" if workspace.resolve() == rules.resolve() else workspace.name
+    system = brain.build_system_prompt(rules, folder=folder, with_agents=agent == "main")
+    if profile:  # 台本の最後に、そのサブエージェントへの指示（役割）を足す
+        system.append({"kind": "agent_prompt", "label": f"サブエージェント {profile['name']} の指示", "text": profile["body"]})
     history.append({"role": "user", "text": instruction})
 
     for step in range(1, max_steps + 1):
@@ -98,7 +110,7 @@ def run_agent(
         say("step", step=step, max_steps=max_steps)
 
         # ① 頭脳に問い合わせる（モデルは画面で選んだもの。途中で切り替えたら次のステップから変わる）
-        model = settings.get("model") or brain.model_name()
+        model = (profile or {}).get("model") or settings.get("model") or brain.model_name()
         say("thinking", model=model)
         try:
             reply = call(system, history, tools, model)
@@ -130,8 +142,12 @@ def run_agent(
                 history.append({"role": "tool", "name": c["name"], "result": "停止ボタンが押されたので、実行しませんでした。", "id": c.get("id")})
                 continue
             say("tool_start", name=c["name"], args=c["args"])
-            if c["name"] == "delegate" and agent == "main":
-                result = _delegate(str(c["args"].get("task", "")), emit=emit, approvals=approvals, settings=settings, stop=stop, workspace=workspace, rules=rules, call=call)
+            if c["name"] not in given:  # 渡していない道具は動かさない（説明書にない道具を、AI が呼ぶこともあるため）
+                result = f"エラー: {c['name']} は、渡されていない道具なので使えません。"
+            elif c["name"] == "delegate":
+                args = c["args"]
+                result = _delegate(str(args.get("task", "")), str(args.get("agent") or ""), emit=emit, approvals=approvals,
+                                   settings=settings, stop=stop, workspace=workspace, rules=rules, call=call)
             else:
                 result = run_tool(c["name"], c["args"], env)
             say("tool_end", name=c["name"], result=result[:2000])
@@ -143,14 +159,31 @@ def run_agent(
     return f"{last}\n（ステップの上限に達したので、ここまでの報告です）" if last else ""
 
 
-def _delegate(task: str, *, emit, approvals, settings, stop, workspace, rules, call) -> str:
-    """サブエージェント：まっさらな履歴で同じループを回し、最後の報告だけを親に返す。"""
+def _delegate(task: str, name: str, *, emit, approvals, settings, stop, workspace, rules, call) -> str:
+    """サブエージェント：まっさらな履歴で同じループを回し、最後の報告だけを親に返す。
+
+    name があれば、agents/<name>.md の指示・道具・モデルで動く。なければ、名前のない同僚（親と同じ道具とモデル）。
+    """
     if not task.strip():
         return "エラー: delegate には task（任せる仕事の内容）が必要です。"
-    emit("sub_start", {"agent": "sub", "task": task})
+    profile, icon = None, ""
+    if name:
+        agents = load_agents(rules)
+        found = agents.get(name)
+        if found is None:
+            return f"エラー: {name} というサブエージェントはありません。あるのは: {', '.join(agents) or 'なし'}（agent を省くと、名前のない同僚に任せます）"
+        mapped, _ = map_tools(found["tools"], [d["name"] for d in SUB_TOOLS])  # Claude Code の名前（Read など）も読み替える
+        profile = {
+            "name": name,
+            "body": found["body"],
+            "tools": mapped if found["tools"] else None,  # tools: を書いていなければ、すべての道具
+            "model": found["model"] if found["model"] in brain.available_models() else None,  # 選べないモデルなら、親と同じ
+        }
+        icon = found["icon"]
+    emit("sub_start", {"agent": "sub", "task": task, "name": name, "icon": icon})
     result = run_agent(
         task, [], emit=emit, approvals=approvals, settings=settings, stop=stop, workspace=workspace, rules=rules,
-        agent="sub", max_steps=SUB_MAX_STEPS, call=call,
+        agent="sub", max_steps=SUB_MAX_STEPS, call=call, profile=profile,
     )
     result = result or "サブエージェントは報告を返さずに終わりました（ステップの上限、停止、またはエラー）。"
     emit("sub_end", {"agent": "sub", "result": result})

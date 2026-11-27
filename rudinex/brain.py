@@ -18,7 +18,7 @@ from pathlib import Path
 from google import genai
 from google.genai import errors, types
 
-from rudinex.parts import load_skills
+from rudinex.parts import load_agents, load_skills
 
 # 画面で選べるモデル。性能と料金の違う2つを並べて、トークン数と値段を比べられるようにしています。
 MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
@@ -111,10 +111,11 @@ FOLDER_RULE = """
 - いまの作業フォルダは {path} です。ここがアプリのフォルダなので、ファイルは index.html のように、このフォルダの直下に作ってください。AGENTS.md やスキルに「weather/ に作る」のように書いてあっても、フォルダは作らないでください。"""
 
 
-def build_system_prompt(workspace: Path, folder: str = "") -> list[dict]:
+def build_system_prompt(workspace: Path, folder: str = "", with_agents: bool = False) -> list[dict]:
     """システムプロンプトを部分ごとに組み立てる（画面で内訳を見せるため、分けたまま返す）。
 
-    workspace は AGENTS.md と skills/ があるフォルダ。folder は、その中で選んだ作業フォルダの名前（空なら workspace そのもの）。
+    workspace は AGENTS.md と skills/ と agents/ があるフォルダ。folder は、その中で選んだ作業フォルダの名前（空なら workspace そのもの）。
+    with_agents なら、任せられるサブエージェントの一覧も入れる（親だけ。サブエージェントは、さらに任せられないため）。
     """
     rules = BASE_RULES.format(os=OS_NAMES.get(platform.system(), platform.system()))
     if folder:
@@ -128,6 +129,11 @@ def build_system_prompt(workspace: Path, folder: str = "") -> list[dict]:
         lines = [f"- {name}: {skill['description']}" for name, skill in skills.items()]
         text = "使えるスキル（必要になったら use_skill で本文を読み込むこと）:\n" + "\n".join(lines)
         sections.append({"kind": "skills_index", "label": "スキルの一覧", "text": text})
+    agents = load_agents(workspace) if with_agents else {}
+    if agents:
+        lines = [f"- {name}: {a['description']}" for name, a in agents.items()]
+        text = "任せられるサブエージェント（delegate の agent に名前を書くと、その相手に任せる。省くと、名前のない同僚に任せる）:\n" + "\n".join(lines)
+        sections.append({"kind": "agents_index", "label": "サブエージェントの一覧", "text": text})
     return sections
 
 
@@ -242,7 +248,7 @@ def call_model(system: list[dict], history: list[dict], tools: list[dict], model
                     for t in tools
                 ]
             )
-        ],
+        ] if tools else None,  # 道具が1つもないサブエージェントには、空の一覧を送らない
         # SDK には「道具を自動で実行する」機能があるが、Rudinex では切る。
         # ループは agent.py の for 文で、自分たちの目に見える形で回すため。
         automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),

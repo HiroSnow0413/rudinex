@@ -89,7 +89,7 @@ def test_delegate_runs_child_with_fresh_history(tmp_path):
     run_agent("x", h, **deps(tmp_path, events), call=call)
     assert seen[1][0] == 1 and "delegate" not in seen[1][1]  # 子は空の履歴に task だけ。孫は作れない
     assert h[2]["role"] == "tool" and h[2]["name"] == "delegate" and h[2]["result"] == "子の報告"
-    assert ("sub_start", {"agent": "sub", "task": "調べて"}) in events
+    assert ("sub_start", {"agent": "sub", "task": "調べて", "name": "", "icon": ""}) in events
 
 
 def test_model_from_settings_is_used_and_reported(tmp_path):
@@ -165,3 +165,85 @@ def test_agents_md_comes_from_rules_folder(tmp_path):
     assert len(systems) == 3
     assert all(any(s["text"] == "クラスのルール" for s in system) for system in systems)
     assert all("直下" in system[0]["text"] for system in systems)  # weather の中にいることも、親と同僚の両方に伝える
+
+
+# ── 名前のあるサブエージェント ──
+
+
+def write_agent(root, name, front, body="あなたは確かめ係です。"):
+    (root / "agents").mkdir(exist_ok=True)
+    (root / f"agents/{name}.md").write_text(f"---\nname: {name}\ndescription: 確かめる\n{front}---\n{body}\n", encoding="utf-8")
+
+
+def delegating(agent_name, child_calls=()):
+    """親が agent_name に任せ、子は child_calls の道具を使ってから報告する。呼ばれた (台本, 道具, モデル) を seen に残す。"""
+    seen = []
+
+    def call(system, hist, tools, model):
+        seen.append((system, [t["name"] for t in tools], model))
+        if len(seen) == 1:
+            return reply(tool_calls=[{"name": "delegate", "args": {"task": "見て", "agent": agent_name}}])
+        if len(seen) == 2 and child_calls:
+            return reply(tool_calls=child_calls)
+        if len(seen) <= 3 and hist[0]["text"] == "見て":
+            return reply(text="報告")
+        return reply(text="終わり")
+
+    return seen, call
+
+
+def test_delegate_to_named_agent(tmp_path):
+    write_agent(tmp_path, "checker", "tools: list_files, read_file\nmodel: gemini-3.5-flash-lite\nicon: robot-green\n")
+    seen, call = delegating("checker")
+    events = []
+    h = []
+    run_agent("x", h, **deps(tmp_path, events), call=call)
+    parent_system, _, _ = seen[0]
+    sub_system, sub_tools, sub_model = seen[1]
+    assert "agents_index" in [s["kind"] for s in parent_system]
+    assert "agents_index" not in [s["kind"] for s in sub_system]  # 子は任せられないので、一覧は要らない
+    assert sub_system[-1] == {"kind": "agent_prompt", "label": "サブエージェント checker の指示", "text": "あなたは確かめ係です。\n"}
+    assert sub_tools == ["list_files", "read_file"] and sub_model == "gemini-3.5-flash-lite"
+    assert ("sub_start", {"agent": "sub", "task": "見て", "name": "checker", "icon": "robot-green"}) in events
+    assert h[2]["result"] == "報告"
+
+
+def test_delegate_maps_claude_code_tools(tmp_path):
+    write_agent(tmp_path, "reviewer", "tools: Read, Grep, Bash(git:*)\n")
+    seen, call = delegating("reviewer")
+    run_agent("x", [], **deps(tmp_path), call=call)
+    assert seen[1][1] == ["read_file", "run_command"]
+
+
+def test_delegate_without_tools_field_gets_all_but_delegate(tmp_path):
+    write_agent(tmp_path, "helper", "")
+    seen, call = delegating("helper")
+    run_agent("x", [], **deps(tmp_path), call=call)
+    assert seen[1][1] == ["list_files", "read_file", "write_file", "run_command", "use_skill"]
+
+
+def test_delegate_unknown_model_uses_parent(tmp_path):
+    write_agent(tmp_path, "reviewer", "model: sonnet\n")
+    d = deps(tmp_path)
+    d["settings"]["model"] = "gemini-3.5-flash-lite"
+    seen, call = delegating("reviewer")
+    run_agent("x", [], **d, call=call)
+    assert seen[1][2] == "gemini-3.5-flash-lite"
+
+
+def test_delegate_unknown_agent(tmp_path):
+    write_agent(tmp_path, "checker", "")
+    seen, call = delegating("nobody")
+    events, h = [], []
+    run_agent("x", h, **deps(tmp_path, events), call=call)
+    assert h[2]["result"].startswith("エラー") and "checker" in h[2]["result"]
+    assert not [e for e in events if e[0] == "sub_start"] and len(seen) == 2  # 子は動かない
+
+
+def test_sub_cannot_call_tool_not_given(tmp_path):
+    write_agent(tmp_path, "checker", "tools: read_file\n")
+    seen, call = delegating("checker", child_calls=[{"name": "write_file", "args": {"path": "x.txt", "content": "x"}}])
+    events = []
+    run_agent("x", [], **deps(tmp_path, events), call=call)
+    results = [e[1]["result"] for e in events if e[0] == "tool_end" and e[1]["name"] == "write_file"]
+    assert results and results[0].startswith("エラー") and not (tmp_path / "x.txt").exists()

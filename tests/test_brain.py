@@ -157,3 +157,30 @@ def test_explain_timeout_and_offline():
     timeout = _explain(httpx2.ReadTimeout("timed out"))
     assert "秒" in timeout and "インターネット" in timeout
     assert "インターネット" in _explain(httpx2.ConnectError("nodename nor servname provided"))
+
+
+def test_parent_prompt_lists_agents(tmp_path):
+    (tmp_path / "agents").mkdir()
+    (tmp_path / "agents/checker.md").write_text("---\nname: checker\ndescription: 確かめる\n---\n指示\n", encoding="utf-8")
+    index = next(s for s in build_system_prompt(tmp_path, with_agents=True) if s["kind"] == "agents_index")
+    assert "- checker: 確かめる" in index["text"] and "delegate" in index["text"]
+    assert "agents_index" not in [s["kind"] for s in build_system_prompt(tmp_path)]
+
+
+def test_no_tools_sends_no_declarations(monkeypatch):
+    # 道具が1つもないサブエージェント：空の道具の一覧は送らない
+    from google.genai import types
+
+    from rudinex import brain
+
+    seen = {}
+
+    class Models:
+        def generate_content(self, model, contents, config):
+            seen["config"] = config
+            content = types.Content(role="model", parts=[types.Part(text="ok")])
+            return types.GenerateContentResponse(candidates=[types.Candidate(content=content)])
+
+    monkeypatch.setattr(brain, "_get_client", lambda: type("Client", (), {"models": Models()})())
+    out = brain.call_model([{"kind": "rules", "label": "基本ルール", "text": "r"}], [{"role": "user", "text": "hi"}], [], "m")
+    assert out["text"] == "ok" and not seen["config"].tools
