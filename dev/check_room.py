@@ -416,7 +416,7 @@ def check_settings_api_key(r: Room):
     r.page.fill("#api-key", "abc def")
     r.page.click("#save-key")
     r.until("document.querySelector('#settings-msg').textContent.includes('形が正しくありません')", why="形の悪いキーの案内が設定の画面に出ない")
-    assert not r.page.locator(".note.warn").count(), "設定の失敗が、チャットにも出ている"
+    assert not r.page.locator("#messages .note.warn").count(), "設定の失敗が、チャットにも出ている"
     r.errors[:] = [e for e in r.errors if "status of 400" not in e]  # 400 はわざと起こしたもの（ブラウザがログに出す）
     r.page.fill("#api-key", CHECK_KEY)
     r.page.click("#save-key")
@@ -610,6 +610,130 @@ def run_demo(browser) -> Path:
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(video), "-vf",
                     "fps=8,scale=960:-1:flags=neighbor,split[a][b];[a]palettegen[p];[b][p]paletteuse", str(gif)], check=True)
     return gif
+
+
+def put_skill(r: Room, rel: str, text: str) -> Path:
+    path = Path(r.tmp.name) / "skills" / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def open_skills(r: Room) -> None:
+    r.page.click("#open-skills")
+    r.until("document.querySelector('#editor').open", why="スキルの編集画面が開かない")
+
+
+ITEM = "document.querySelector('#editor-items [data-name=\"{}\"]')"
+
+
+@check
+def check_skills_editor(r: Room):
+    # 上の帯の［スキル］で開き、作って、AI に届く形を見て、保存して、消す
+    root = Path(r.tmp.name)
+    put_skill(r, "w/SKILL.md", "---\nname: w\ndescription: 天気\nmetadata:\n  icon: scroll\n---\n本文\n")
+    put_skill(r, "w/ref/a.md", "資料")
+    r.open()
+    open_skills(r)
+    r.until(ITEM.format("w") + " !== null", why="一覧に w が出ない")
+    assert (r.attr('#editor-items [data-name="w"] img', "src") or "").endswith("/img/icons/scroll.png"), "一覧にスキルのアイコンが出ない"
+    r.until("document.querySelector('#ed-files').innerText.includes('ref/a.md')", why="フォルダの中のファイルが出ない")
+    assert r.page.is_disabled("#ed-name"), "作ったあとの名前を書き換えられる"
+    r.page.click("#editor-new")
+    assert not r.page.is_disabled("#ed-name"), "新しく作るときに名前を書けない"
+    r.page.fill("#ed-name", "Todo App")
+    r.page.fill("#ed-desc", "ToDo アプリを作るとき")
+    r.page.click("#ed-save")
+    r.until("document.querySelector('#ed-msg').textContent.includes('英小文字')", why="名前の決まりの案内が出ない")
+    r.errors[:] = [e for e in r.errors if "status of 400" not in e]  # 400 はわざと起こしたもの
+    r.page.fill("#ed-name", "todo-app")
+    r.page.fill("#ed-body", "# 手順\n")
+    r.page.check("input[name=ed-icon][value=book-green]")
+    r.until("document.querySelector('#ed-preview').textContent === '- todo-app: ToDo アプリを作るとき'", why="AI に届く形が出ない")
+    broken = r.page.evaluate("[...document.querySelectorAll('#editor img')].filter((i) => !i.complete || i.naturalWidth === 0).map((i) => i.src)")
+    assert not broken, f"読み込めないアイコン: {broken}"
+    r.shot("-new")
+    r.page.click("#ed-save")
+    r.until(ITEM.format("todo-app") + " !== null", why="保存したスキルが一覧に出ない")
+    text = (root / "skills/todo-app/SKILL.md").read_text(encoding="utf-8")
+    assert "icon: book-green" in text and "# 手順" in text, text
+    r.until("document.querySelector('#ed-name').disabled", why="保存したあとも名前を書き換えられる")
+    r.page.once("dialog", lambda d: d.accept())
+    r.page.click("#ed-delete")
+    r.until(ITEM.format("todo-app") + " === null", why="消したスキルが一覧に残る")
+    assert not (root / "skills/todo-app").exists(), "消したスキルのフォルダが残る"
+    r.shot()
+
+
+@check
+def check_skills_editor_legacy(r: Room):
+    # 古い形（1つのファイル）のスキルは案内を出し、保存すると新しい形（フォルダ）に移す
+    old = put_skill(r, "old.md", "---\nname: old\ndescription: 古い形\n---\n本文\n")
+    r.open()
+    open_skills(r)
+    r.page.click('#editor-items [data-name="old"]')
+    r.until("!document.querySelector('#ed-legacy').hidden", why="古い形の案内が出ない")
+    r.page.click("#ed-save")
+    wait_for(lambda: (old.parent / "old/SKILL.md").is_file() and not old.exists(), "新しい形に移らない")
+    r.until("document.querySelector('#ed-legacy').hidden", why="移したあとも古い形の案内が残る")
+
+
+@check
+def check_skills_editor_dirty(r: Room):
+    # 書きかけのまま、別のスキルを選ぶ・閉じる・Esc を押すと確かめる。ほかの画面の保存でも、書きかけは消さない
+    for n in ("a", "b"):
+        put_skill(r, f"{n}/SKILL.md", f"---\nname: {n}\ndescription: {n}\n---\n本文\n")
+    r.open()
+    open_skills(r)
+    r.until(ITEM.format("b") + " !== null", why="一覧に b が出ない")
+    r.page.click('#editor-items [data-name="a"]')
+    r.page.fill("#ed-body", "書きかけ")
+    asked = []
+    r.page.on("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+    r.page.click('#editor-items [data-name="b"]')
+    r.page.click("#ed-close")
+    r.page.keyboard.press("Escape")
+    wait_for(lambda: len(asked) == 3, f"確かめが出ない: {asked}")
+    assert all("保存していない" in m for m in asked), asked
+    r.emit("parts_changed", kind="skills")
+    r.page.wait_for_timeout(300)
+    assert r.page.evaluate("document.querySelector('#editor').open"), "やめたのに閉じた"
+    assert r.page.input_value("#ed-body") == "書きかけ", "書きかけが消えた"
+
+
+@check
+def check_skills_editor_from_shelf(r: Room):
+    # 部屋の本棚の説明パネルからも、同じ編集画面を開ける。スキルがなければ、新しく作る形で開く
+    r.open()
+    r.page.evaluate("select('skills')")
+    r.page.click("#inspector .edit-part")
+    r.until("document.querySelector('#editor').open", why="本棚から編集画面が開かない")
+    r.until("!document.querySelector('#ed-name').disabled", why="スキルがないのに、新しく作る形で開かない")
+
+
+@check
+def check_skill_icon_flies(r: Room):
+    # スキルを読み込むと、そのスキルのアイコンが本棚から机へ飛ぶ。アイコンがなければ青い本
+    r.open()
+    r.page.evaluate("""() => {
+      window.__flown = [];
+      new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => n.classList?.contains('flying') && __flown.push(n.getAttribute('src')))))
+        .observe(document.querySelector('#stage'), { childList: true });
+    }""")
+    r.emit("skill_loaded", name="w", file="", chars=10, icon="scroll")
+    r.until("__flown.includes('/img/icons/scroll.png')", why="スキルのアイコンが飛ばない")
+    r.emit("skill_loaded", name="x", file="ref/a.md", chars=10, icon="")
+    r.until("__flown.includes('/img/icons/book-blue.png')", why="アイコンのないスキルで、青い本が飛ばない")
+    r.until("document.querySelector('#messages').innerText.includes('ref/a.md')", why="読み込んだ資料の名前がチャットに出ない")
+
+
+@check
+def check_header_one_row(r: Room):
+    # 幅 1440px で、上の帯の部品がすべて同じ段にある
+    r.open()
+    middles = r.page.evaluate("""[...document.querySelectorAll('header > *')].filter((e) => e.offsetParent !== null)
+      .map((e) => { const b = e.getBoundingClientRect(); return Math.round(b.top + b.height / 2); })""")
+    assert max(middles) - min(middles) <= 4, f"上の帯が1段に収まらない: {middles}"
 
 
 # ── 実行 ────────────────────────────────────────────────

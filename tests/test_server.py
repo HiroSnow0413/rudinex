@@ -299,7 +299,7 @@ def test_parts_need_token(srv):
 
 def test_parts_skills_crud(srv, tmp_path):
     listed = get_json(srv, "/parts/skills")
-    assert listed["items"] == [] and "book-blue" in listed["icons"] and listed["default_icon"] == "book-blue"
+    assert listed == {"items": [], "icons": listed["icons"]} and "book-blue" in listed["icons"]
     skill = {"name": "weather-app", "description": "天気", "body": "手順\n", "icon": "scroll", "create": True}
     assert request(srv, "POST", "/parts/skills", skill).status == 200
     assert request(srv, "POST", "/parts/skills", skill).status == 409  # 同じ名前は作れない

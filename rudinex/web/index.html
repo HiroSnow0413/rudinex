@@ -82,6 +82,36 @@
   .settings input[type=password] { flex: 1; min-width: 12rem; border: 2px solid var(--ink); padding: 4px 6px; font: inherit; }
   .settings .msg-line { min-height: 1.4em; margin: 12px 0 0; font-weight: 700; }
   .settings .close-row { display: flex; justify-content: flex-end; margin-top: 10px; }
+  /* ── 部品の編集画面 ── */
+  dialog.editor { width: min(64rem, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 16px 20px; border: 3px solid var(--ink); background: var(--paper); color: var(--ink); }
+  dialog.editor::backdrop { background: rgba(0, 0, 0, .35); }
+  .editor [hidden] { display: none !important; }
+  .editor h2 { margin: 0; font-size: 18px; }
+  .editor-cols { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 16px; margin-top: 8px; }
+  .editor-list, .editor-form { max-height: calc(100vh - 230px); overflow-y: auto; }
+  .editor-list { display: flex; flex-direction: column; gap: 4px; }
+  .part-item { width: 100%; display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 0 8px; align-items: center; text-align: left; border: 2px solid transparent; background: none; padding: 4px 6px; cursor: pointer; }
+  .part-item[aria-current="true"] { border-color: var(--ink); background: var(--blue-pale); }
+  .part-item img { grid-row: span 2; width: 32px; height: 32px; object-fit: contain; image-rendering: pixelated; }
+  .part-item small { color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .editor-form { display: grid; gap: 10px; padding-right: 4px; }
+  .editor-form > label { display: grid; gap: 2px; font-weight: 700; }
+  .editor-form input[type=text], .editor-form textarea { font: inherit; font-weight: 400; border: 2px solid var(--ink); padding: 4px 6px; background: #fff; }
+  .editor-form input:disabled { background: var(--wall); }
+  .editor-form textarea.body { min-height: 10rem; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
+  .editor-form .hint { font-weight: 400; }
+  .icon-pick { display: flex; flex-wrap: wrap; gap: 2px; border: 0; padding: 0; margin: 0; }
+  .icon-pick legend { font-weight: 700; padding: 0; margin-bottom: 2px; }
+  .icon-pick label { cursor: pointer; }
+  .icon-pick input { position: absolute; opacity: 0; }
+  .icon-pick img { display: block; width: 38px; height: 38px; object-fit: contain; image-rendering: pixelated; padding: 2px; border: 2px solid transparent; }
+  .icon-pick input:checked + img { border-color: var(--ink); background: var(--blue-pale); }
+  .icon-pick input:focus-visible + img { outline: 3px solid var(--orange); }
+  .ai-view { border: 2px dashed var(--ink-soft); padding: 6px 10px; }
+  .ai-view pre { margin: 4px 0; white-space: pre-wrap; }
+  .editor .msg-line { min-height: 1.4em; margin: 8px 0 0; font-weight: 700; }
+  .editor .close-row { display: flex; gap: 8px; margin-top: 6px; }
+  @media (max-width: 760px) { .editor-cols { grid-template-columns: 1fr; } }
   .spacer { flex: 1; }
   label.switch { display: flex; align-items: center; gap: 6px; font-size: 14px; cursor: pointer; }
   select { border: 2px solid var(--ink); background: var(--paper); padding: 3px 6px; }
@@ -309,6 +339,7 @@
     </label>
     <button class="btn" id="reset">会話をリセット</button>
     <button class="btn danger" id="stop" disabled>停止</button>
+    <button class="btn" id="open-skills" title="スキル（作業の手順書）を、一覧・作成・編集します">スキル</button>
     <button class="btn" id="open-settings">設定</button>
   </header>
 
@@ -349,6 +380,42 @@
     <div class="row">
       <button class="btn danger" id="allow-all-yes" type="button">はい</button>
       <button class="btn" id="allow-all-no" type="button">やめる</button>
+    </div>
+  </dialog>
+
+  <dialog class="editor win" id="editor" aria-labelledby="editor-title">
+    <h2 id="editor-title">スキル</h2>
+    <p class="hint">作業の手順書です。AI はふだん名前と説明だけを読み、必要になったときに本文を読み込みます。変更は次の指示から効きます。</p>
+    <div class="editor-cols">
+      <div class="editor-list">
+        <button class="btn" id="editor-new" type="button">＋ 新しく作る</button>
+        <div id="editor-items"></div>
+      </div>
+      <form class="editor-form" id="editor-form" autocomplete="off">
+        <p class="note warn" id="ed-legacy" hidden>古い形（1つのファイル）のスキルです。保存すると、新しい形（フォルダの中の SKILL.md）に移します。</p>
+        <label>名前 <input type="text" id="ed-name" maxlength="64" spellcheck="false">
+          <span class="hint">英小文字・数字・ハイフン（例：weather-app）。フォルダの名前になります。作ったあとは変えられません。</span></label>
+        <label>説明 <textarea id="ed-desc" rows="2" maxlength="1024"></textarea>
+          <span class="hint">AI はこの説明を読んで、スキルを使うかを決めます。何のために、いつ使うのかを書きます。</span></label>
+        <div class="ai-view"><b>AI に届く形</b>
+          <div class="hint">スキルの一覧の1行。毎回、資料の束に入ります：</div>
+          <pre id="ed-preview"></pre>
+          <div class="hint" id="ed-preview-note"></div>
+        </div>
+        <fieldset class="icon-pick" id="ed-icons"></fieldset>
+        <label>本文 <textarea class="body" id="ed-body" spellcheck="false"></textarea>
+          <span class="hint">手順を Markdown で書きます。</span></label>
+        <div id="ed-files-box"><b>フォルダの中のほかのファイル</b><ul id="ed-files"></ul>
+          <span class="hint">AI は use_skill の file で読めます。ここでは編集しません。</span></div>
+        <p class="hint" id="ed-path"></p>
+      </form>
+    </div>
+    <p class="msg-line" id="ed-msg" role="status"></p>
+    <div class="close-row">
+      <button class="btn danger" id="ed-delete" type="button">消す</button>
+      <span class="spacer"></span>
+      <button class="btn primary" id="ed-save" type="button">保存</button>
+      <button class="btn" id="ed-close" type="button">閉じる</button>
     </div>
   </dialog>
 
@@ -542,7 +609,7 @@ function setPose(el, pose) {
   el.src = `/img/room/${el.id}_${pose}.png`;
 }
 // ポーズを切り替えたときにちらつかないよう、絵を先に読んでおく
-["robot_idle", "robot_think", "robot_tool", "robot_ask", "robot_done", "sub_sleep", "sub_work", "toolbox_open", "book", "wrench"]
+["robot_idle", "robot_think", "robot_tool", "robot_ask", "robot_done", "sub_sleep", "sub_work", "toolbox_open", "wrench"]
   .forEach((n) => { new Image().src = `/img/room/${n}.png`; });
 function say(id, text, { think = false, ms = 0 } = {}) {
   const b = bubbles[id];
@@ -577,10 +644,9 @@ function openToolbox(on) {
   t.dataset.open = on ? "1" : "0";
   t.src = `/img/room/toolbox_${on ? "open" : "closed"}.png`;
 }
-// 小物（本や工具）を飛ばす。from と to は要素か、部屋の中の位置 [x%, y%]
+// 小物（スキルのアイコンや工具）を飛ばす。src は絵の URL、width は部屋の幅に対する %。from と to は要素か、部屋の中の位置 [x%, y%]
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const ITEM_WIDTH = { book: 2.6, wrench: 4 };
-function fly(item, from, to) {
+function fly(src, width, from, to) {
   if (reduced) return;  // 動きを減らす設定のときは、飛ばさずポーズだけ変える
   const at = (p) => {
     if (Array.isArray(p)) return p;
@@ -588,7 +654,7 @@ function fly(item, from, to) {
     return [((r.left + r.width / 2 - s.left) / s.width) * 100, ((r.top + r.height / 3 - s.top) / s.height) * 100];
   };
   const [x0, y0] = at(from), [x1, y1] = at(to);
-  const el = h("img", { class: "sprite flying", src: `/img/room/${item}.png`, alt: "", style: `left:${x0}%;top:${y0}%;width:${ITEM_WIDTH[item]}%` });
+  const el = h("img", { class: "sprite flying", src, alt: "", style: `left:${x0}%;top:${y0}%;width:${width}%` });
   stage.append(el);
   requestAnimationFrame(() => requestAnimationFrame(() => { el.style.left = x1 + "%"; el.style.top = y1 + "%"; }));
   setTimeout(() => el.remove(), 900);
@@ -702,8 +768,9 @@ function renderInspector() {
     el.append(S.lastPrompt ? h("pre", {}, S.lastPrompt) : h("p", { class: "hint" }, "まだ指示を送っていません。"));
   } else if (id === "skills") {
     const index = (ctx?.messages || []).find((m) => m.kind === "skills_index");
-    el.append(index ? h("pre", {}, index.text) : h("p", { class: "hint" }, "workspace/skills/ に Markdown ファイルを置くと、スキルとして使えます。"));
-    if (S.skillsLoaded.length) el.append(h("b", {}, "読み込んだスキル"), ...S.skillsLoaded.map((s) => h("div", { class: "log-item" }, whoTag(s.agent), `${s.name}（${fmt(s.chars)} 文字）`)));
+    el.append(h("p", {}, h("button", { class: "btn edit-part", type: "button", onclick: () => openEditor("skills") }, "スキルを編集する")));
+    el.append(index ? h("pre", {}, index.text) : h("p", { class: "hint" }, "指示を送ると、AI に届いたスキルの一覧がここに出ます。"));
+    if (S.skillsLoaded.length) el.append(h("b", {}, "読み込んだスキル"), ...S.skillsLoaded.map((s) => h("div", { class: "log-item" }, whoTag(s.agent), `${s.name}${s.file ? " の " + s.file : ""}（${fmt(s.chars)} 文字）`)));
   } else if (id === "tool") {
     if (!S.tools.length) el.append(h("p", { class: "hint" }, "道具を使うと、ここに記録が並びます。"));
     for (const t of S.tools.slice().reverse()) {
@@ -1014,7 +1081,7 @@ const HANDLERS = {
     }
     anim.push(`tool:${d.name}`, (it) => {
       openToolbox(true);
-      fly("wrench", $("toolbox"), [46, 47]);
+      fly("/img/room/wrench.png", 4, $("toolbox"), [46, 47]);
       setPose($("robot"), "tool");
       say("model", count(d.name, it));
     }, 900, (it) => say("model", count(d.name, it)));
@@ -1032,8 +1099,11 @@ const HANDLERS = {
   },
   skill_loaded(d) {
     S.skillsLoaded.push(d);
-    anim.push(null, () => { fly("book", [76, 30], [44, 50]); say("skills", `「${d.name}」を読み込み`, { ms: 1500 }); }, 1100);
-    note(`スキル「${d.name}」を読み込みました（${fmt(d.chars)} 文字が資料の束に増えます）`);
+    anim.push(null, () => { fly(iconUrl("skills", d.icon), 3, [76, 30], [44, 50]); say("skills", `「${d.name}」を読み込み`, { ms: 1500 }); }, 1100);
+    note(`スキル「${d.name}」${d.file ? "の資料 " + d.file + " " : ""}を読み込みました（${fmt(d.chars)} 文字が資料の束に増えます）`);
+  },
+  parts_changed(d) {
+    if ($("editor").open && d.kind === ED.kind) loadParts();  // 一覧だけを読み直す（書きかけのフォームは消さない）
   },
   sandbox_blocked(d) {
     S.guardLog.push(`workspace の外に出ようとしたので止めました：${d.path}`);
@@ -1160,6 +1230,86 @@ $("folder").addEventListener("change", async (e) => {
   await loadState();
   note(`作業フォルダを ${folderLabel(name)} にしました。AI は、このフォルダの中にファイルを作ります。`);
 });
+
+// ── 部品の編集画面（今はスキル。サブエージェントと道具も、ここに足す） ──
+const DEFAULT_ICONS = { skills: "book-blue" };  // アイコンを選んでいない部品の絵
+const iconUrl = (kind, icon) => `/img/icons/${icon || DEFAULT_ICONS[kind]}.png`;
+const ED = { kind: "skills", items: [], icons: [], current: null, dirty: false };  // current：選んでいる名前（null なら新しく作る）
+async function openEditor(kind) {
+  ED.kind = kind;
+  $("ed-msg").textContent = "";
+  if (!(await loadParts())) return;
+  showPart(ED.items[0]?.name ?? null);
+  if (!$("editor").open) $("editor").showModal();
+}
+async function loadParts() {
+  const res = await fetch(`/parts/${ED.kind}`, { headers: { "X-Rudinex-Token": token } });
+  if (!res.ok) {
+    const text = await res.text();
+    if (res.status === 403) showBanner(text); else note(text, "warn");
+    return false;
+  }
+  Object.assign(ED, await res.json());
+  renderPartList();
+  return true;
+}
+function renderPartList() {
+  $("editor-items").replaceChildren(...ED.items.map((it) => h("button", {
+    class: "part-item", type: "button", "data-name": it.name, "aria-current": String(it.name === ED.current), onclick: () => pickPart(it.name),
+  }, h("img", { src: iconUrl(ED.kind, it.icon), alt: "" }), h("b", {}, it.name), h("small", {}, it.description))));
+}
+function showPart(name) {
+  const it = ED.items.find((x) => x.name === name) || null;
+  ED.current = it?.name ?? null;
+  $("ed-name").value = it?.name ?? "";
+  $("ed-name").disabled = !!it;
+  $("ed-desc").value = it?.description ?? "";
+  $("ed-body").value = it?.body ?? "";
+  const icon = it?.icon || DEFAULT_ICONS[ED.kind];
+  $("ed-icons").replaceChildren(h("legend", {}, "アイコン"), ...ED.icons.map((n) => h("label", { title: n },
+    h("input", { type: "radio", name: "ed-icon", value: n, ...(n === icon ? { checked: "" } : {}) }), h("img", { src: iconUrl(ED.kind, n), alt: n }))));
+  $("ed-legacy").hidden = !it?.legacy;
+  $("ed-files").replaceChildren(...(it?.files || []).map((f) => h("li", {}, f)));
+  $("ed-files-box").hidden = !it?.files.length;
+  $("ed-delete").hidden = !it;
+  ED.dirty = false;
+  renderPartList();
+  updatePreview();
+}
+// AI に届く形：保存する前でも、書いている内容から作って見せる
+function updatePreview() {
+  const name = $("ed-name").value.trim() || "（名前）";
+  $("ed-preview").textContent = `- ${name}: ${$("ed-desc").value.replace(/\s*\n\s*/g, " ").trim() || "（説明）"}`;
+  $("ed-preview-note").textContent = `本文（${fmt($("ed-body").value.length)} 文字）は、AI が use_skill で読み込んだときだけ届きます。`;
+  $("ed-path").textContent = `保存先：${S.rootName}/skills/${name}/SKILL.md`;
+}
+const leaveOk = () => !ED.dirty || confirm("保存していない変更があります。捨てますか？");
+function pickPart(name) { if (name !== ED.current && leaveOk()) showPart(name); }
+$("editor-form").addEventListener("input", () => { ED.dirty = true; updatePreview(); });
+$("editor-form").addEventListener("submit", (e) => e.preventDefault());
+$("editor-new").addEventListener("click", () => { if (leaveOk()) { showPart(null); $("ed-name").focus(); } });
+$("ed-close").addEventListener("click", () => { if (leaveOk()) $("editor").close(); });
+$("editor").addEventListener("cancel", (e) => { if (!leaveOk()) e.preventDefault(); });  // Esc で閉じるとき
+$("ed-save").addEventListener("click", async () => {
+  const body = {
+    name: $("ed-name").value.trim(), description: $("ed-desc").value, body: $("ed-body").value,
+    icon: document.querySelector("input[name=ed-icon]:checked")?.value || "", create: ED.current === null,
+  };
+  const res = await api(`/parts/${ED.kind}`, body, true);
+  $("ed-msg").textContent = res.ok ? "保存しました。次の指示から AI に届きます。" : res.message || "保存できませんでした。";
+  if (!res.ok || !(await loadParts())) return;
+  showPart(body.name);
+});
+$("ed-delete").addEventListener("click", async () => {
+  const it = ED.items.find((x) => x.name === ED.current);
+  const files = it?.files.length ? `フォルダの中のファイル ${it.files.length} 個も消えます。` : "";
+  if (!it || !confirm(`スキル「${it.name}」を消しますか？${files}元には戻せません。`)) return;
+  const res = await api(`/parts/${ED.kind}/delete`, { name: it.name }, true);
+  $("ed-msg").textContent = res.ok ? `「${it.name}」を消しました。` : res.message || "消せませんでした。";
+  if (!res.ok || !(await loadParts())) return;
+  showPart(ED.items[0]?.name ?? null);
+});
+$("open-skills").addEventListener("click", () => openEditor("skills"));
 
 // ── 設定の画面 ──
 function syncSettings() {

@@ -47,8 +47,7 @@ LANGS = ("ja", "en")  # 画面の言語。今は金額の通貨（円かドル�
 API_KEY_FORM = re.compile(r"[A-Za-z0-9._-]{10,300}")  # 改行や記号を入れさせない（.env に別の行を書き込ませないため）
 FOLDER_NAME = re.compile(r"[\w\- ]{1,50}")  # 作業フォルダの名前。「.」や「/」を入れさせない（外に出ない、.app を開かない）
 HOME = Path(__file__).resolve().parent.parent  # rudinex フォルダ（pyproject.toml があるところ）
-ICONS = WEB / "img" / "icons"  # 部品のアイコンの候補
-DEFAULT_ICONS = {"skills": "book-blue"}  # アイコンを選んでいない部品に使う絵
+ICONS = WEB / "img" / "icons"  # 部品のアイコンの候補（選んでいない部品の絵は、画面が決める）
 CONTENT_TYPES = {".png": "image/png", ".gif": "image/gif", ".svg": "image/svg+xml", ".webp": "image/webp"}
 
 
@@ -277,7 +276,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(HTTPStatus.NOT_FOUND)
         skills = load_skills(self.server.session.root).values()
         items = [{k: s[k] for k in ("name", "description", "body", "icon", "files", "legacy")} for s in skills]
-        return self._json({"items": items, "icons": icon_names(), "default_icon": DEFAULT_ICONS[kind]})
+        return self._json({"items": items, "icons": icon_names()})
 
     def _image(self, name: str) -> None:
         try:
