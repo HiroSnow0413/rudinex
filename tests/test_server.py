@@ -360,7 +360,7 @@ def test_parts_agents_crud(srv, tmp_path):
     assert item == {"name": "checker", "description": "確かめる", "body": "あなたは確かめ係です。\n", "icon": "robot-green",
                     "tools": ["list_files", "read_file"], "model": "gemini-3.5-flash-lite",
                     "mapped": ["list_files", "read_file"], "unknown_tools": [], "model_ok": True,
-                    "tool_map": {"list_files": "list_files", "read_file": "read_file"}}
+                    "tool_map": {"list_files": "list_files", "read_file": "read_file"}, "off_tools": []}
     assert request(srv, "POST", "/parts/agents", {**AGENT, "tools": [], "model": "", "create": False}).status == 200
     item = get_json(srv, "/parts/agents")["items"][0]
     assert (item["mapped"], item["model_ok"]) == (["list_files", "read_file", "write_file", "run_command", "use_skill"], True)
@@ -467,3 +467,25 @@ def test_parts_tools_builtin_enabled_must_be_bool(srv, tmp_path):
 def test_parts_tools_cannot_delete_builtin(srv):
     res = request(srv, "POST", "/parts/tools/delete", {"name": "run_command"})
     assert res.status == 400 and "オフ" in res.read().decode()
+
+
+def test_parts_tools_with_new_builtin_without_icon(srv, monkeypatch):
+    # README の「道具を増やす」のとおり DECLARATIONS に足しても、編集画面が開ける（アイコンは工具）
+    from rudinex.tools import DECLARATIONS
+
+    new = {"name": "now", "description": "今の時刻", "parameters": {"type": "object", "properties": {}, "required": []}}
+    monkeypatch.setattr(server, "DECLARATIONS", [*DECLARATIONS, new])
+    items = get_json(srv, "/parts/tools")["items"]
+    assert items[-1]["name"] == "now" and items[-1]["icon"] == "wrench"
+
+
+def test_folder_named_like_tools_is_refused(srv, tmp_path):
+    assert request(srv, "POST", "/folder", {"name": "toolſ", "create": True}).status == 400
+
+
+def test_parts_agents_marks_disabled_tools(srv, tmp_path):
+    request(srv, "POST", "/parts/tools", {"name": "run_command", "kind": "builtin", "description": "", "enabled": False}).read()
+    (tmp_path / "agents").mkdir()
+    (tmp_path / "agents/r.md").write_text("---\nname: r\ndescription: d\ntools: Bash, Grep\n---\n", encoding="utf-8")
+    item = get_json(srv, "/parts/agents")["items"][0]
+    assert (item["unknown_tools"], item["off_tools"]) == (["Grep"], ["Bash"])

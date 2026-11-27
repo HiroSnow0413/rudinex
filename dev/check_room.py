@@ -941,7 +941,7 @@ def check_tools_editor_custom(r: Room):
     assert not r.page.is_disabled("#ed-name") and r.page.is_visible("#ed-command-box"), "新しい道具の欄が出ない"
     assert not r.page.evaluate("document.querySelector('#ed-params').readOnly"), "新しい道具の引数を書けない"
     r.page.fill("#ed-name", "count-lines")
-    r.page.fill("#ed-desc", "ファイルの行を数える")
+    r.page.fill("#ed-desc", "ファイルの\n行を数える")  # 改行は、保存するときと同じく空白にして見せる
     r.page.fill("#ed-params", "path: 数えるファイル")
     r.page.fill("#ed-command", "wc -l --x={path}")
     r.page.click("#ed-save")
@@ -950,6 +950,7 @@ def check_tools_editor_custom(r: Room):
     r.page.fill("#ed-command", "wc -l {path}")
     r.page.check("input[name=ed-icon][value=gear]")
     r.until("document.querySelector('#ed-preview').textContent.includes('\"required\": [')", why="AI に届く説明書が出ない")
+    assert '"description": "ファイルの 行を数える"' in r.page.inner_text("#ed-preview"), "説明書の説明が、保存するものとちがう"
     r.until("document.querySelector('#ed-preview-note').textContent.includes('wc -l ‹path›')", why="動かすときのコマンドが出ない")
     r.shot("-new")
     r.page.click("#ed-save")
@@ -995,6 +996,37 @@ def check_custom_tool_approval(r: Room):
         assert "count-lines" in text and "wc -l 'a b.txt'" in text, f"{sel} に道具の名前とコマンドが出ない: {text}"
     r.page.click(".approval .btn:not(.primary):not(.allow-all)")
     assert wait_answer(box) is False
+
+
+@check
+def check_tools_editor_reopen_keeps_fields(r: Room):
+    # 書きかけのまま閉じて開き直したとき、新しい道具の欄（オン・オフはなく、ひな形がある）のまま
+    put_tool = Path(r.tmp.name) / "tools" / "show.json"
+    put_tool.parent.mkdir(parents=True, exist_ok=True)
+    put_tool.write_text('{"description": "d", "parameters": {}, "command": "date", "icon": ""}', encoding="utf-8")
+    r.open()
+    open_tools(r)
+    r.until(ITEM.format("show") + " !== null", why="一覧に show が出ない")
+    r.page.click('#editor-items [data-name="show"]')
+    r.page.fill("#ed-desc", "書きかけ")
+    r.page.evaluate("document.querySelector('#editor').close()")
+    open_tools(r)
+    assert r.page.input_value("#ed-desc") == "書きかけ", "書きかけが消えた"
+    assert r.page.is_hidden("#ed-enabled-box") and r.page.is_visible("#ed-command-box"), "新しい道具の欄になっていない"
+
+
+@check
+def check_agents_editor_off_tool(r: Room):
+    # ［ツール］でオフにした道具を使うサブエージェントには、「オフになっている」と出す（「Rudinex にない」ではなく）
+    root = Path(r.tmp.name)
+    (root / "tools").mkdir()
+    (root / "tools/builtin.json").write_text('{"run_command": {"enabled": false}}', encoding="utf-8")
+    put_agent(r, "runner", "tools: Bash, read_file\n")
+    r.open()
+    open_agents(r)
+    r.until(ITEM.format("runner") + " !== null", why="一覧に runner が出ない")
+    r.until("document.querySelector('#ed-tools-note').textContent.includes('Bash は、［ツール］でオフ')", why="オフになっていることが出ない")
+    assert "Rudinex にない" not in r.page.inner_text("#ed-tools-note"), "オフの道具を、Rudinex にないと言っている"
 
 
 # ── 実行 ────────────────────────────────────────────────

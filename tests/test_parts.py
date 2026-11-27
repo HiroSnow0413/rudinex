@@ -520,3 +520,22 @@ def test_bad_tool_file_skipped(tmp_path):
     (tmp_path / "tools/builtin.json").write_text("{}", encoding="utf-8")
     (tmp_path / "tools/ok.json").write_text('{"description": "d", "parameters": {}, "command": "date"}', encoding="utf-8")
     assert list(load_custom_tools(tmp_path)) == ["ok"]
+
+
+@pytest.mark.parametrize("command", ["awk '{print $1}' {path}", "find {path} -exec wc -l {} +", "jq '{name: .x}' {path}"])
+def test_template_literal_braces(command):
+    # {英小文字} だけが引数。ほかの { } は、そのまま渡す（awk や find でよく使う）
+    assert "{path}" in check_template(command, {"path": "p"})
+
+
+@pytest.mark.parametrize("command", ["scripts/check.sh {path}", "./run {path}", "../x.exe {path}"])
+def test_template_refuses_relative_program(command):
+    # 作業フォルダのファイルは AI が書き換えられるので、プログラムは名前か、{tools}/… か、絶対パスで書く
+    with pytest.raises(PartError) as e:
+        check_template(command, {"path": "p"})
+    assert e.value.status == 400
+
+
+def test_template_allows_tools_folder_and_absolute_program():
+    assert check_template("{tools}/check.sh {path}", {"path": "p"})[0] == "{tools}/check.sh"
+    assert check_template("/usr/bin/wc -l {path}", {"path": "p"})[0] == "/usr/bin/wc"

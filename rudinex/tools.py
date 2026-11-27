@@ -19,6 +19,7 @@ import signal
 import subprocess
 import threading
 import time
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -93,6 +94,12 @@ BUILTIN_ICONS = {"list_files": "magnifier", "read_file": "scroll", "write_file":
 DEFAULT_TOOL_ICON = "wrench"
 
 
+def custom_tools(root: Path) -> dict[str, dict]:
+    """新しい道具。最初からある道具と同じ名前のファイル（手で書いた tools/delegate.json など）は使わない。"""
+    builtin = {d["name"] for d in DECLARATIONS}
+    return {name: tool for name, tool in load_custom_tools(root).items() if name not in builtin}
+
+
 def declarations(root: Path) -> list[dict]:
     """AI に渡す道具の説明書。最初からある道具（オフにしたものを除き、書き換えた説明を重ねる）と、新しい道具。
 
@@ -104,7 +111,7 @@ def declarations(root: Path) -> list[dict]:
         change = overrides.get(d["name"], {})
         if change.get("enabled") is not False:
             out.append({**d, "description": change.get("description", d["description"])})
-    out += [custom_declaration(name, tool) for name, tool in load_custom_tools(root).items()]
+    out += [custom_declaration(name, tool) for name, tool in custom_tools(root).items()]
     return out
 
 
@@ -117,7 +124,7 @@ def custom_declaration(name: str, tool: dict) -> dict:
 def tool_icon(root: Path, name: str) -> str:
     if name in BUILTIN_ICONS:
         return BUILTIN_ICONS[name]
-    tool = load_custom_tools(root).get(name)
+    tool = custom_tools(root).get(name)
     return (tool and tool["icon"]) or DEFAULT_TOOL_ICON
 
 
@@ -155,10 +162,15 @@ def read_file(env: ToolEnv, path: str) -> str:
 
 
 def _in_tools_folder(env: ToolEnv, target: Path) -> bool:
-    """target が workspace/tools/（道具の設定の置き場）の中か。大文字と小文字だけが違う書き方も同じとみなす。"""
+    """target が workspace/tools/（道具の設定の置き場）の中か。
+
+    macOS などのディスクは、大文字と小文字や、ſ（長い s）と s を同じとみなすので、casefold() でそろえて比べる。
+    """
     root = (env.rules or env.workspace).resolve()
+    if target.is_relative_to((root / "tools").resolve()):  # リンクをたどった先が tools/ のとき
+        return True
     parts = target.relative_to(root).parts if target.is_relative_to(root) else ()
-    return bool(parts) and parts[0].lower() == "tools"
+    return bool(parts) and parts[0].casefold() == "tools"
 
 
 def write_file(env: ToolEnv, path: str, content: str) -> str:
@@ -216,8 +228,12 @@ def run_custom_tool(env: ToolEnv, name: str, tool: dict, args: dict) -> str:
     if set(args) != set(params) or not all(isinstance(v, str) for v in args.values()):
         return f"エラー: 引数が正しくありません。この道具の引数は {', '.join(params) or 'なし'} です（どれも文字）。"
     for key, value in args.items():
-        if value.startswith("-"):
-            return f"エラー: 引数 {key} の値を「-」で始めることはできません（オプションとして読まれないように）。"
+        # - で始まる値はオプションとして、@ で始まる値は gcc や clang などが「オプションを書いたファイル」として読む。
+        # Windows のプログラムは / で始まる値もオプションとして読む
+        if value.startswith(("-", "@")) or (_windows() and value.startswith("/")):
+            return f"エラー: 引数 {key} の値を「{value[0]}」で始めることはできません（オプションとして読まれないように）。"
+        if any(unicodedata.category(c) in ("Cc", "Cf") for c in value):  # 改行、NUL、見えない文字、向きを変える文字
+            return f"エラー: 引数 {key} の値に、改行や見えない文字は使えません（承認で見たものと、動くものがちがわないように）。"
     tools_dir = str((env.rules or env.workspace).resolve() / "tools")
     argv = [args[w[1:-1]] if w[1:-1] in params and w == f"{{{w[1:-1]}}}" else w.replace("{tools}", tools_dir)
             for w in check_template(tool["command"], params)]
@@ -301,7 +317,7 @@ def run_tool(name: str, args: dict, env: ToolEnv) -> str:
     エラーを文章で返すと、AI はそれを読んで別のやり方を考えられます。
     """
     func = _TOOLS.get(name)
-    custom = None if func else load_custom_tools(env.rules or env.workspace).get(name)
+    custom = None if func else custom_tools(env.rules or env.workspace).get(name)
     if func is None and custom is None:
         return f"エラー: {name} という道具はありません。"
     try:

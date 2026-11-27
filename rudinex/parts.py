@@ -371,7 +371,7 @@ def delete_agent(root: Path, name: str) -> None:
 # ── 道具 ────────────────────────────────────────────────
 
 PARAM_NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")  # 引数の名前。{tools} は決まった名前なので使えない
-PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
+PLACEHOLDER = re.compile(r"\{([a-z][a-z0-9_]*)\}")  # {英小文字} だけが引数。ほかの { }（awk の {print $1} など）は、そのまま渡す
 MAX_PARAMS = 10
 MAX_COMMAND = 500
 
@@ -379,7 +379,7 @@ MAX_COMMAND = 500
 def _read_json(path: Path) -> dict | None:
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):  # RecursionError：深く入れ子にした JSON
         return None
     return data if isinstance(data, dict) else None
 
@@ -436,6 +436,7 @@ def check_template(command, parameters: dict) -> list[str]:
     - {引数名} は、語まるごとでだけ使える（値はそのまま1つの引数になり、シェルを通さないので、ほかのコマンドを足せない）
     - {tools} は workspace/tools/ の場所。語の一部でも使える（AI には変えられない決まった場所なので）
     - 最初の語（動かすプログラム）に引数は使えない。AI が動かすプログラムを選べてしまうため
+    - プログラムは、名前（wc）か、{tools}/…か、絶対パス。作業フォルダの中のファイルは、AI が書き換えられるため
     """
     if not isinstance(command, str) or not command.strip():
         raise PartError(400, "コマンドのひな形を書いてください（例：wc -l {path}）。")
@@ -445,6 +446,10 @@ def check_template(command, parameters: dict) -> list[str]:
         words = shlex.split(command)
     except ValueError:
         raise PartError(400, "コマンドのひな形の引用符が閉じていません。") from None
+    program = words[0] if words else ""
+    if ("/" in program or "\\" in program) and not (program.startswith(("{tools}", "/")) or os.path.isabs(program)):
+        raise PartError(400, "動かすプログラムは、名前（例：wc）か、{tools}/…（workspace/tools/ の中）か、絶対パスで書いてください。"
+                             "作業フォルダの中のファイルは、AI が書き換えられるためです。")
     used = set()
     for i, word in enumerate(words):
         for name in PLACEHOLDER.findall(word):

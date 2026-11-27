@@ -47,7 +47,7 @@ AからBに移れるように、ロボットは「置き場所」を持つ1つ�
 | `toolbox_closed.png` / `toolbox_open.png` | 道具箱 |
 | `sub_sleep.png` / `sub_work.png` | 同僚のロボットと机。寝ている、作業中 |
 | `guard.png` / `stop.png` | 柵と STOP の標識 |
-| `book.png` / `wrench.png` | 飛んでいく本と工具 |
+| `book.png` / `wrench.png` | 飛んでいく本と工具（2026-11-27 に、スキルと道具のアイコン `img/icons/` に置き換えて消した） |
 
 - 生成には Gemini の画像生成（nano-banana）を使う。絵柄をそろえるため、今の `office.png` を見本として渡す。
 - ロボットの5ポーズは1枚にまとめて描かせ、あとで切り分ける。同じ1回の生成のほうが、絵柄がそろうため。道具箱と同僚も同じようにする。

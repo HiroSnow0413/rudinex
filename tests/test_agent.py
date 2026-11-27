@@ -298,3 +298,14 @@ def test_tool_start_has_icon(tmp_path):
     d["approvals"].allow_all(True)
     run_agent("x", [], **d, call=lambda s, h, t, m: next(replies))
     assert [e[1]["icon"] for e in events if e[0] == "tool_start"] == ["magnifier", "gear"]
+
+
+def test_no_agent_list_when_delegate_is_off(tmp_path):
+    from rudinex.parts import save_builtin
+    from rudinex.tools import DECLARATIONS
+
+    write_agent(tmp_path, "checker", "")
+    save_builtin(tmp_path, name="delegate", description="", enabled=False, builtin_names=[d["name"] for d in DECLARATIONS])
+    seen = []
+    run_agent("x", [], **deps(tmp_path), call=lambda s, h, t, m: seen.append(s) or reply(text="ok"))
+    assert "agents_index" not in [x["kind"] for x in seen[0]]

@@ -36,11 +36,11 @@ from rudinex import __version__
 from rudinex.agent import run_agent, sub_tools
 from rudinex.brain import auth_method, available_models, key_hint, model_name, price_page, reset_client
 from rudinex.parts import (
-    PartError, delete_agent, delete_custom_tool, delete_skill, load_agents, load_builtin, load_custom_tools, load_skills,
+    PartError, delete_agent, delete_custom_tool, delete_skill, load_agents, load_builtin, load_skills,
     map_tools, save_agent, save_builtin, save_custom_tool, save_skill,
 )
 from rudinex.safety import Approvals, SandboxError, resolve_in_workspace
-from rudinex.tools import BUILTIN_ICONS, DECLARATIONS, custom_declaration
+from rudinex.tools import BUILTIN_ICONS, DECLARATIONS, DEFAULT_TOOL_ICON, custom_declaration, custom_tools
 
 WEB = Path(__file__).parent / "web"
 FORBIDDEN_TEXT = (
@@ -189,7 +189,7 @@ class Session:
         """作業フォルダに選べる、workspace の中のフォルダ（skills/ と、外を指すリンクは除く）。"""
         return sorted(
             p.name for p in self.root.iterdir()
-            if p.is_dir() and not p.is_symlink() and FOLDER_NAME.fullmatch(p.name) and p.name.lower() not in PART_FOLDERS
+            if p.is_dir() and not p.is_symlink() and FOLDER_NAME.fullmatch(p.name) and p.name.casefold() not in PART_FOLDERS
         )
 
     def state(self) -> dict:
@@ -288,13 +288,16 @@ class Handler(BaseHTTPRequestHandler):
         if kind == "agents":
             subs = sub_tools(root)
             known, models = [d["name"] for d in subs], available_models()
+            every = [d["name"] for d in DECLARATIONS if d["name"] != "delegate"] + list(custom_tools(root))  # オフのものも含む
             items = []
             for name, a in load_agents(root).items():
                 mapped, unknown = map_tools(a["tools"], known)
+                off = [t for t in unknown if map_tools([t], every)[0]]  # 道具はあるが、オフになっている
                 items.append({
                     "name": name, **{k: a[k] for k in ("description", "body", "icon", "tools", "model")},
                     "mapped": mapped if a["tools"] else known,  # 実際に渡す道具（tools: がなければ、すべて）
-                    "unknown_tools": unknown,  # Rudinex にない道具（使わない）
+                    "unknown_tools": [t for t in unknown if t not in off],  # Rudinex にない道具（使わない）
+                    "off_tools": off,  # ［ツール］でオフにした道具（使わない）
                     # 名前ごとの読み替え（Read → read_file、Grep → None）。画面が、もとの名前のまま保存できるように
                     "tool_map": {t: (map_tools([t], known)[0] or [None])[0] for t in a["tools"]},
                     "model_ok": not a["model"] or a["model"] in models,  # 選べないモデルなら、親と同じモデルで動く
@@ -316,10 +319,10 @@ class Handler(BaseHTTPRequestHandler):
                 "description": change.get("description", ""), "default_description": d["description"],  # 空なら元の説明
                 "enabled": change.get("enabled", True),
                 "parameters": {k: v["description"] for k, v in d["parameters"]["properties"].items()},
-                "command": "", "icon": BUILTIN_ICONS[d["name"]],
+                "command": "", "icon": BUILTIN_ICONS.get(d["name"], DEFAULT_TOOL_ICON),
                 "declaration": {**d, "description": change.get("description", d["description"])},
             })
-        for name, t in load_custom_tools(root).items():
+        for name, t in custom_tools(root).items():
             items.append({
                 "name": name, "kind": "custom", "description": t["description"], "default_description": "", "enabled": True,
                 "parameters": t["parameters"], "command": t["command"], "icon": t["icon"], "declaration": custom_declaration(name, t),
@@ -462,7 +465,7 @@ class Handler(BaseHTTPRequestHandler):
         name = str(body.get("name") or "").strip()
         target = session.root
         if name:
-            if not FOLDER_NAME.fullmatch(name) or name.lower() in PART_FOLDERS:
+            if not FOLDER_NAME.fullmatch(name) or name.casefold() in PART_FOLDERS:  # casefold：toolſ も tools とみなす
                 return bad("フォルダの名前に使えるのは、文字と数字と「-」「_」と空白です（50文字まで）")
             try:
                 target = resolve_in_workspace(session.root, name)  # リンクで外を指していたら、ここで弾く

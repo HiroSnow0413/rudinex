@@ -175,6 +175,8 @@ for step in 1..上限:
 - 認証に失敗したときは、画面に分かりやすい案内を出す。ADC なら `gcloud auth application-default login`、API キー方式なら［設定］でキーを入れ直す。
 - AI の返事を待つのは `TIMEOUT_SECONDS`（120 秒）まで。ネットにつながらないとき、「考え中」のまま止まらないようにするため（SDK の既定は上限なし）。
 
+画面の［ツール］で、上の道具の説明を書き換えたり、オフにしたりできる。コマンドのひな形で、新しい道具も作れる（2026-11-27 に追加。詳しくは `docs/design-editors.md` §7、`docs/plan-tools.md`）。
+
 ### 6.4 スキル
 
 - 形は Agent Skills。`workspace/skills/<name>/SKILL.md` の1フォルダが、スキル1つ（2026-11-27 に1ファイルの形から移した。前の形も読める。詳しくは `docs/design-editors.md` §5）。

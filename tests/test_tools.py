@@ -291,7 +291,8 @@ def test_write_file_cannot_touch_tools_folder(tmp_path):
     (tmp_path / "tools").mkdir()
     (tmp_path / "tools/a.json").write_text("{}", encoding="utf-8")
     events = []
-    for path in ["tools/builtin.json", "Tools/x.json", "./tools/../tools/a.json", "TOOLS/y.json"]:
+    # toolſ（ſ は長い s）は、macOS のディスクでは tools と同じフォルダになる
+    for path in ["tools/builtin.json", "Tools/x.json", "./tools/../tools/a.json", "TOOLS/y.json", "toolſ/builtin.json", "TOOLſ/z.json"]:
         out = run_tool("write_file", {"path": path, "content": "{}"}, env(tmp_path, confirm=False, events=events))
         assert out.startswith("エラー"), path
     assert sorted(p.name for p in (tmp_path / "tools").iterdir()) == ["a.json"]
@@ -304,3 +305,42 @@ def test_app_folder_named_tools_is_writable(tmp_path):
     (tmp_path / "app").mkdir()
     e = ToolEnv(tmp_path / "app", ask=lambda k, d: True, settings={"confirm_write": False}, emit=lambda n, d: None, rules=tmp_path)
     assert "書き込みました" in run_tool("write_file", {"path": "tools/x.js", "content": "x"}, e)
+
+
+def test_write_file_cannot_go_through_link_to_tools(tmp_path):
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "shortcut").symlink_to(tmp_path / "tools")
+    assert run_tool("write_file", {"path": "shortcut/builtin.json", "content": "{}"}, env(tmp_path, confirm=False)).startswith("エラー")
+    assert not (tmp_path / "tools/builtin.json").exists()
+
+
+@pytest.mark.parametrize("value", ["@opts.txt", "-x", "a\x00b", "a\u202eb", "a\u200bb", "a\nb"])
+def test_custom_tool_refuses_option_like_or_hidden_values(tmp_path, value):
+    # @file は gcc や clang がオプションのファイルとして読む。見えない文字は、承認で見たものと動くものを食いちがわせる
+    make_tool(tmp_path)
+    e, asked = ask_env(tmp_path)
+    assert run_tool("echo-it", {"text": value}, e).startswith("エラー") and asked == []
+
+
+def test_custom_tool_refuses_slash_value_on_windows(tmp_path, monkeypatch):
+    # Windows のプログラムは /X をオプションとして読む
+    make_tool(tmp_path)
+    monkeypatch.setattr(tools, "_windows", lambda: True)
+    e, asked = ask_env(tmp_path)
+    assert run_tool("echo-it", {"text": "/c"}, e).startswith("エラー") and asked == []
+
+
+def test_handwritten_builtin_name_is_not_a_custom_tool(tmp_path):
+    # 手で書いた tools/delegate.json で、オフにした delegate が戻ったり、2つ並んだりしない
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools/delegate.json").write_text('{"description": "d", "parameters": {}, "command": "date"}', encoding="utf-8")
+    names = [d["name"] for d in declarations(tmp_path)]
+    assert names.count("delegate") == 1
+    save_builtin(tmp_path, name="delegate", description="", enabled=False, builtin_names=BUILTIN_NAMES)
+    assert "delegate" not in [d["name"] for d in declarations(tmp_path)]
+
+
+def test_deeply_nested_builtin_json_is_ignored(tmp_path):
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools/builtin.json").write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
+    assert "run_command" in [d["name"] for d in declarations(tmp_path)]
