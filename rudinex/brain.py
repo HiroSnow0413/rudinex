@@ -1,12 +1,12 @@
-"""頭脳：AI（Gemini）を呼び出す部分。
+"""頭脳：AI を呼び出す部分。Gemini の呼び出しと、台本、モデル、料金をここに置きます。
 
-Gemini に関係するコードは、このファイルだけにまとめています。
-会話の履歴は Rudinex 独自の簡単な形（dict のリスト）で持ち、送る直前に Gemini の形に変換します。
-ほかのモデル（OpenAI、Anthropic など）に対応するときは、この変換を書き足せば済みます。
+会話の履歴は Rudinex 独自の簡単な形（dict のリスト）で持ち、送る直前に、その会社の形に変換します。
+Gemini はこのファイルの to_contents、OpenAI は brain_openai.py の to_input が変換します。
+call_model がモデルの名前を見て、どちらで呼ぶかを振り分けます（ほかの会社も、変換と呼び出しを足せば届きます）。
 
 履歴の形：
   {"role": "user", "text": "…"}                                    人の指示
-  {"role": "assistant", "text": "…", "tool_calls": [...], "raw": …}  AI の返事（raw は Gemini の返事そのもの）
+  {"role": "assistant", "text": "…", "tool_calls": [...], "raw": …}  AI の返事（raw はその会社の返事そのもの）
   {"role": "tool", "name": "…", "result": "…"}                     道具の実行結果
 """
 
@@ -20,17 +20,20 @@ from google.genai import errors, types
 
 from rudinex.parts import load_agents, load_skills
 
-# 画面で選べるモデル。性能と料金の違う2つを並べて、トークン数と値段を比べられるようにしています。
-MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+# 画面で選べるモデル。会社ごとに、性能と料金の違う2つを並べて、トークン数と値段を比べられるようにしています。
+MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gpt-6.1-sol", "gpt-6-luna"]
 
 # 料金表：100 万トークンあたりのドル（入力, キャッシュされた入力, 出力）。思考トークンは出力の単価で計算します。
 # 2026-11-26 に、Gemini（Antigravity CLI）に Vertex AI の公式料金ページ（global エンドポイント、200K トークン以下）を
 # 読ませて得た値です。2026-11-27 に Gemini API の料金ページ（有料枠の Standard）も読ませ、同じ値でした。
+# OpenAI の2つは、2026-11-27 に OpenAI の公式料金ページ（Standard、272K トークン以下）をエージェントに読ませて得た値です。
 # 人の目ではまだ確かめていません。授業の前に、下の PRICE_PAGES の公式ページで確かめてください。
 # 表にないモデルは、画面に「料金未設定」と出ます。
 PRICES: dict[str, tuple[float, float, float] | None] = {
     "gemini-3.8-flash": (0.75, 0.075, 3.75),  # 2026-12-31 までの導入価格
     "gemini-3.5-flash-lite": (0.30, 0.03, 2.50),
+    "gpt-6.1-sol": (2.00, 0.10, 10.00),
+    "gpt-6-luna": (0.10, 0.01, 0.50),
 }
 # 公式ページに書かれている値上げ：この日から、この単価になる
 PRICE_CHANGES: dict[str, tuple[date, tuple[float, float, float]]] = {
@@ -46,7 +49,7 @@ TIMEOUT_SECONDS = 120
 PRICE_PAGES = {
     "vertex": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
     "api_key": "https://aistudio.google.com/docs/pricing",  # Gemini API（ai.google.dev から移った先）
-    "openai": "https://openai.com/api/pricing/",
+    "openai": "https://developers.openai.com/api/docs/pricing",
 }
 
 
@@ -64,10 +67,19 @@ def auth_method() -> str:
     return "vertex" if os.getenv("GOOGLE_GENAI_USE_VERTEXAI", "").lower() in ("true", "1") else "api_key"
 
 
-def key_hint() -> str | None:
+def maker(model: str) -> str:
+    """モデルの会社。"openai"（gpt- で始まる）か "gemini"（それ以外）。"""
+    return "openai" if model.startswith("gpt-") else "gemini"
+
+
+def key_hint(name: str = "GEMINI_API_KEY") -> str | None:
     """保存してある API キーの末尾4文字（キーそのものは画面に出さない）。"""
-    key = os.getenv("GEMINI_API_KEY")
+    key = os.getenv(name)
     return "…" + key[-4:] if key else None
+
+
+def openai_key_hint() -> str | None:
+    return key_hint("OPENAI_API_KEY")
 
 
 def price_page(model: str) -> str | None:
@@ -155,7 +167,7 @@ def to_contents(history: list[dict]) -> list[types.Content]:
         if item["role"] == "user":
             contents.append(types.Content(role="user", parts=[types.Part(text=item["text"])]))
         elif item["role"] == "assistant":
-            if item.get("raw") is not None:
+            if isinstance(item.get("raw"), types.Content):  # Gemini の返事だけ。OpenAI の返事は下で作り直す
                 # Gemini の返事をそのまま送り返す。思考の署名（thought_signature）が付いていて、
                 # これを失うと Gemini 3 系はエラーを返すため。
                 contents.append(item["raw"])
@@ -245,8 +257,13 @@ def _explain(e: Exception) -> str:
 def call_model(system: list[dict], history: list[dict], tools: list[dict], model: str | None = None) -> dict:
     """AI に台本（system）と履歴を送り、返事を受け取る。
 
-    返り値：{"text": 返事の文章, "tool_calls": 使いたい道具, "raw": Gemini の返事そのもの, "usage": トークン数}
+    返り値：{"text": 返事の文章, "tool_calls": 使いたい道具, "raw": その会社の返事そのもの, "usage": トークン数}
+    OpenAI のモデルなら brain_openai.py で呼ぶ（返り値の形は同じ）。
     """
+    if maker(model or model_name()) == "openai":
+        from rudinex import brain_openai  # brain_openai が、このファイルの BrainError などを使うので、ここで読み込む
+
+        return brain_openai.call_openai(system, history, tools, model or model_name())
     config = types.GenerateContentConfig(
         system_instruction="\n\n".join(s["text"] for s in system),
         tools=[

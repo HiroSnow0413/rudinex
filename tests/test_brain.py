@@ -4,9 +4,10 @@ import pytest
 from google.auth.exceptions import RefreshError
 from google.genai import errors, types
 
+from rudinex import brain_openai
 from rudinex.brain import (
-    PRICE_PAGES, PRICES, _explain, available_models, build_system_prompt, cost_usd, key_hint, model_name, price_page,
-    to_contents,
+    PRICE_PAGES, PRICES, _explain, available_models, build_system_prompt, call_model, cost_usd, key_hint, maker,
+    model_name, openai_key_hint, price_page, to_contents,
 )
 
 
@@ -65,10 +66,38 @@ def test_model_name_default(monkeypatch):
     assert model_name() == "gemini-3.8-flash"
 
 
-def test_two_models_to_compare(monkeypatch):
+def test_models_from_two_makers(monkeypatch):
+    # 会社ごとに、性能と料金の違う2つを並べる
     monkeypatch.delenv("RUDINEX_MODEL", raising=False)
-    assert available_models() == ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+    assert available_models() == ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gpt-6.1-sol", "gpt-6-luna"]
     assert PRICES["gemini-3.5-flash-lite"] == (0.30, 0.03, 2.50)
+    assert PRICES["gpt-6.1-sol"] == (2.00, 0.10, 10.00) and PRICES["gpt-6-luna"] == (0.10, 0.01, 0.50)
+
+
+def test_maker_by_name():
+    assert maker("gpt-6-luna") == "openai"
+    assert maker("gemini-3.8-flash") == "gemini" and maker("my-model") == "gemini"
+
+
+def test_call_model_routes_openai(monkeypatch):
+    monkeypatch.setattr(brain_openai, "call_openai", lambda *a: {"marker": a[3]})
+    assert call_model([], [], [], "gpt-6-luna") == {"marker": "gpt-6-luna"}
+
+
+def test_to_contents_rebuilds_openai_raw():
+    # OpenAI の返事（dict）は、Gemini にはそのまま送らず、文章と道具の呼び出しから作り直す
+    raw = {"model": "gpt-6-luna", "output": [{"type": "reasoning", "encrypted_content": "x"}]}
+    h = [{"role": "assistant", "text": "やあ", "tool_calls": [{"name": "list_files", "args": {}, "id": "c1"}], "raw": raw}]
+    c = to_contents(h)
+    assert c[0].role == "model" and c[0].parts[0].text == "やあ"
+    assert c[0].parts[1].function_call.name == "list_files" and c[0].parts[1].function_call.id == "c1"
+
+
+def test_openai_key_hint(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-proj-abcd1234")
+    assert openai_key_hint() == "…1234"
+    monkeypatch.delenv("OPENAI_API_KEY")
+    assert openai_key_hint() is None
 
 
 def test_unknown_env_model_is_still_selectable(monkeypatch):
@@ -124,7 +153,7 @@ def test_price_page_follows_model_and_auth_method(monkeypatch):
     assert price_page("gemini-3.8-flash") == PRICE_PAGES["vertex"]
     monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", "false")
     assert price_page("gemini-3.8-flash") == PRICE_PAGES["api_key"]
-    assert price_page("gpt-5.5") == PRICE_PAGES["openai"]
+    assert price_page("gpt-6-luna") == PRICE_PAGES["openai"] == "https://developers.openai.com/api/docs/pricing"
     assert price_page("someone-elses-model") is None
 
 
