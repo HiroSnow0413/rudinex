@@ -14,6 +14,9 @@ workspace/*
 workspace/skills/*
 !workspace/skills/weather-app/
 !workspace/skills/todo-app/
+!workspace/agents/
+workspace/agents/*
+!workspace/agents/checker.md
 
 # 開発用
 _spike/
