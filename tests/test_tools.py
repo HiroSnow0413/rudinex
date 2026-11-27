@@ -601,3 +601,59 @@ def test_file_written_has_diff(tmp_path):
     edit(tmp_path, e=env(tmp_path, confirm=False, events=events))
     diffs = [d["diff"] for name, d in events if name == "file_written"]
     assert len(diffs) == 2 and "+b" in diffs[0] and "-b" in diffs[1] and "+B" in diffs[1]
+
+
+# ── 最後のレビューの指摘 ──────────────────────────
+
+
+@pytest.mark.skipif(os.name == "nt", reason="リンクを作るには権限が要る")
+def test_walk_skips_junction_like_dirs(tmp_path, monkeypatch):
+    # Windows のジャンクションは、is_symlink でも os.path.islink でもリンクに見えない。それでも外はたどらない
+    outside = tmp_path / "outside"
+    put(outside, "secret.txt", "TOKEN=abc\n")
+    ws = tmp_path / "ws"
+    put(ws, "a.txt", "x\n")
+    (ws / "share").symlink_to(outside, target_is_directory=True)
+    monkeypatch.setattr(tools.Path, "is_symlink", lambda self: False)
+    monkeypatch.setattr(os.path, "islink", lambda p: False)
+    assert "TOKEN" not in search(ws, pattern="abc") and "secret.txt" not in run_tool("list_files", {}, env(ws))
+
+
+def changes_during_approval(root, text):
+    """承認を待つあいだに、人がエディタでファイルを直して保存する。"""
+    return ToolEnv(root, ask=lambda kind, detail: (root / "a.txt").write_text(text) or True,
+                   settings={"confirm_write": True}, emit=lambda n, d: None)
+
+
+def test_edit_file_detects_change_during_approval(tmp_path):
+    (tmp_path / "a.txt").write_text("a\nb\n")
+    out = edit(tmp_path, e=changes_during_approval(tmp_path, "a\nb\nhuman\n"))
+    assert out.startswith("エラー:") and "変わりました" in out and (tmp_path / "a.txt").read_text() == "a\nb\nhuman\n"
+
+
+def test_write_file_detects_change_during_approval(tmp_path):
+    (tmp_path / "a.txt").write_text("a\n")
+    out = run_tool("write_file", {"path": "a.txt", "content": "ai\n"}, changes_during_approval(tmp_path, "human\n"))
+    assert out.startswith("エラー:") and "変わりました" in out and (tmp_path / "a.txt").read_text() == "human\n"
+
+
+def test_edit_file_overlapping_is_ambiguous(tmp_path):
+    (tmp_path / "a.txt").write_text("  }\n  }\n  }\n")
+    out = edit(tmp_path, old="  }\n  }", new="  };\n  }")
+    assert out.startswith("エラー:") and "か所" in out and (tmp_path / "a.txt").read_text() == "  }\n  }\n  }\n"
+
+
+def test_edit_file_last_line_without_newline(tmp_path):
+    (tmp_path / "a.txt").write_text("a\nb")
+    events = []
+    out = edit(tmp_path, old="b", new="c", e=env(tmp_path, confirm=False, events=events))
+    diff = next(d["diff"] for name, d in events if name == "file_written").splitlines()
+    assert "-b" in diff and "+c" in diff and "−1 行 +1 行" in out
+
+
+def test_search_glob_double_star(tmp_path):
+    put(tmp_path, "app.js", "hit\n")
+    put(tmp_path, "src/b.js", "hit\n")
+    put(tmp_path, "c.html", "hit\n")
+    out = search(tmp_path, pattern="hit", glob="**/*.js")
+    assert "app.js:1" in out and "src/b.js:1" in out and "c.html" not in out

@@ -40,13 +40,15 @@ def resolve_in_workspace(workspace: Path, path: str) -> Path:
 
 def make_diff(path: str, old: str, new: str) -> str:
     """書き込みの前後の違いを、unified diff（- が消える行、+ が増える行）で返す。"""
+    # 行の終わりの改行を外して比べる（最後に改行のないファイルでも、- の行と + の行がつながらないように）
     lines = difflib.unified_diff(
-        old.splitlines(keepends=True),
-        new.splitlines(keepends=True),
+        old.splitlines(),
+        new.splitlines(),
         fromfile=f"{path}（今）",
         tofile=f"{path}（書き込み後）",
+        lineterm="",
     )
-    return "".join(lines)
+    return "\n".join(lines)
 
 
 class Approvals:

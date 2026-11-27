@@ -66,7 +66,7 @@ DECLARATIONS = [
             {
                 "pattern": _text("探す文字（正規表現）"),
                 "path": _text("探すフォルダ（workspace からの相対パス）。省略すると workspace 全体。"),
-                "glob": _text("探すファイルの名前の形（例 *.js、src/*.html）。省略するとすべてのファイル。"),
+                "glob": _text("探すファイルの名前の形（例 *.js、src/*.html）。{a,b} の書き方は使えない。省略するとすべてのファイル。"),
             },
             ["pattern"],
         ),
@@ -197,6 +197,11 @@ def _skip(name: str) -> bool:
     return name.startswith(".") or name in SKIP_NAMES
 
 
+def _linked(path: Path) -> bool:
+    """リンクか。Windows のジャンクションは is_symlink() でリンクに見えないので、たどった先が同じ場所かでも見る。"""
+    return path.is_symlink() or path.resolve() != path
+
+
 def _walk(folder: Path) -> tuple[list[Path], bool]:
     """folder の下のファイルを名前の順に返す。2つ目は、何かを飛ばしたか。
 
@@ -206,11 +211,11 @@ def _walk(folder: Path) -> tuple[list[Path], bool]:
     files, skipped = [], False
     for here, dirs, names in os.walk(folder):
         base = Path(here)
-        keep = [d for d in dirs if not _skip(d) and not (base / d).is_symlink()]
+        keep = [d for d in dirs if not _skip(d) and not _linked(base / d)]
         skipped |= len(keep) < len(dirs)
         dirs[:] = keep
         for name in names:
-            if _skip(name) or (base / name).is_symlink():
+            if _skip(name) or _linked(base / name):
                 skipped = True
             else:
                 files.append(base / name)
@@ -266,10 +271,11 @@ def search_files(env: ToolEnv, pattern: str, path: str = ".", glob: str = "") ->
     except re.error:  # foo( のような文字でも止まらないように、そのままの文字として探す
         regex, literal = re.compile(re.escape(pattern)), True
     root = env.workspace.resolve()
+    globs = {glob, glob.removeprefix("**/")}  # **/*.js は、フォルダの直下の app.js にも当てる
     hits, size, stopped = [], 0, False
     for file in _walk(folder)[0]:
         rel = file.relative_to(root).as_posix()
-        if glob and not (fnmatch(file.name, glob) or fnmatch(rel, glob)):
+        if glob and not any(fnmatch(file.name, g) or fnmatch(rel, g) for g in globs):
             continue
         if file.stat().st_size > MAX_SEARCH_FILE_BYTES or not _is_text(file):
             continue
@@ -357,6 +363,10 @@ def _written(env: ToolEnv, target: Path, diff: str) -> None:
     env.emit("file_written", {"agent": env.agent, "path": target.relative_to(env.workspace.resolve()).as_posix(), "diff": diff})
 
 
+# 承認を待つあいだに人がエディタでファイルを直していたら、その変更を上書きで消さないように止める
+CHANGED_WHILE_ASKING = "エラー: 承認を待つあいだに {path} が変わりました。書き込みをやめました。read_file で今の中身を読み直してください。"
+
+
 def write_file(env: ToolEnv, path: str, content: str) -> str:
     target = _writable(env, path)
     old = target.read_text(encoding="utf-8", errors="replace") if target.exists() else ""
@@ -364,6 +374,8 @@ def write_file(env: ToolEnv, path: str, content: str) -> str:
     if env.settings.get("confirm_write", True):
         if not env.ask("write_file", {"path": path, "diff": diff, "new_file": not target.exists()}):
             return "ユーザーが書き込みを拒否しました。"
+        if (target.read_text(encoding="utf-8", errors="replace") if target.exists() else "") != old:
+            return CHANGED_WHILE_ASKING.format(path=path)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(content, encoding="utf-8")
     _written(env, target, diff)
@@ -389,16 +401,20 @@ def edit_file(env: ToolEnv, path: str, old_text: str, new_text: str) -> str:
         return f"エラー: {path} は改行に LF と CRLF が混ざっているので、書き換えません。write_file で全体を書き直してください。"
     if crlf:  # AI は LF で書いてくるので、ファイルに合わせて CRLF に直してから探す
         old_text, new_text = (s.replace("\r\n", "\n").replace("\n", "\r\n") for s in (old_text, new_text))
-    count = old.count(old_text)
-    if count == 0:
+    first = old.find(old_text)
+    if first == -1:
         return "エラー: old_text が見つかりません。read_file で今の中身を確かめて、空白や改行も同じに書いてください。"
-    if count > 1:
-        return f"エラー: old_text が {count} か所にあります。前後の行も含めて、1か所に決まるように書いてください。"
+    if old.find(old_text, first + 1) != -1:  # count() は重なった当たり（"}\n}" が3行の "}" に2回）を数えないので、find で探す
+        count = max(old.count(old_text), 2)
+        return f"エラー: old_text が {count} か所以上にあります。前後の行も含めて、1か所に決まるように書いてください。"
     content = old.replace(old_text, new_text, 1)
     diff = make_diff(path, old.replace("\r\n", "\n"), content.replace("\r\n", "\n"))
     if env.settings.get("confirm_write", True):
         if not env.ask("write_file", {"path": path, "diff": diff, "new_file": False, "tool": "edit_file"}):
             return "ユーザーが書き込みを拒否しました。"
+        with open(target, encoding="utf-8", newline="", errors="replace") as f:
+            if f.read() != old:
+                return CHANGED_WHILE_ASKING.format(path=path)
     with open(target, "w", encoding="utf-8", newline="") as f:  # 改行の形を変えずに書き戻す
         f.write(content)
     _written(env, target, diff)
