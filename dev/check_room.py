@@ -786,11 +786,11 @@ def check_agents_editor(r: Room):
     open_agents(r)
     r.until("!document.querySelector('#ed-name').disabled", why="サブエージェントがないのに、新しく作る形で開かない")
     assert r.page.is_hidden("#ed-files-box") and r.page.is_visible("#ed-tools-box"), "サブエージェントの欄に切り替わっていない"
-    assert r.page.evaluate(CHECKED_TOOLS) == ["list_files", "read_file", "write_file", "run_command", "use_skill"], "新しく作るとき、道具がすべて選ばれていない"
+    assert r.page.evaluate(CHECKED_TOOLS) == ["list_files", "search_files", "read_file", "edit_file", "write_file", "run_command", "use_skill"], "新しく作るとき、道具がすべて選ばれていない"
     r.page.fill("#ed-name", "checker")
     r.page.fill("#ed-desc", "作ったものを確かめる")
     r.page.fill("#ed-body", "あなたは確かめ係です。")
-    for t in ("write_file", "run_command", "use_skill"):
+    for t in ("search_files", "edit_file", "write_file", "run_command", "use_skill"):
         r.page.uncheck(f"input[name=ed-tool][value={t}]")
     r.page.select_option("#ed-model", "gemini-3.5-flash-lite")
     r.page.check("input[name=ed-icon][value=robot-green]")
