@@ -1235,11 +1235,14 @@ $("folder").addEventListener("change", async (e) => {
 const DEFAULT_ICONS = { skills: "book-blue" };  // アイコンを選んでいない部品の絵
 const iconUrl = (kind, icon) => `/img/icons/${icon || DEFAULT_ICONS[kind]}.png`;
 const ED = { kind: "skills", items: [], icons: [], current: null, dirty: false };  // current：選んでいる名前（null なら新しく作る）
+// 選んだアイコンが候補にないとき（消された絵など）は、既定の絵を使う
+const iconOf = (it) => (ED.icons.includes(it?.icon) ? it.icon : DEFAULT_ICONS[ED.kind]);
 async function openEditor(kind) {
+  const keep = ED.dirty && ED.kind === kind;  // 書きかけのまま閉じていたら、書きかけを出す
   ED.kind = kind;
   $("ed-msg").textContent = "";
   if (!(await loadParts())) return;
-  showPart(ED.items[0]?.name ?? null);
+  if (!keep) showPart(ED.items[0]?.name ?? null);
   if (!$("editor").open) $("editor").showModal();
 }
 async function loadParts() {
@@ -1256,7 +1259,7 @@ async function loadParts() {
 function renderPartList() {
   $("editor-items").replaceChildren(...ED.items.map((it) => h("button", {
     class: "part-item", type: "button", "data-name": it.name, "aria-current": String(it.name === ED.current), onclick: () => pickPart(it.name),
-  }, h("img", { src: iconUrl(ED.kind, it.icon), alt: "" }), h("b", {}, it.name), h("small", {}, it.description))));
+  }, h("img", { src: iconUrl(ED.kind, iconOf(it)), alt: "" }), h("b", {}, it.name), h("small", {}, it.description))));
 }
 function showPart(name) {
   const it = ED.items.find((x) => x.name === name) || null;
@@ -1265,7 +1268,7 @@ function showPart(name) {
   $("ed-name").disabled = !!it;
   $("ed-desc").value = it?.description ?? "";
   $("ed-body").value = it?.body ?? "";
-  const icon = it?.icon || DEFAULT_ICONS[ED.kind];
+  const icon = iconOf(it);
   $("ed-icons").replaceChildren(h("legend", {}, "アイコン"), ...ED.icons.map((n) => h("label", { title: n },
     h("input", { type: "radio", name: "ed-icon", value: n, ...(n === icon ? { checked: "" } : {}) }), h("img", { src: iconUrl(ED.kind, n), alt: n }))));
   $("ed-legacy").hidden = !it?.legacy;
@@ -1295,15 +1298,20 @@ $("ed-save").addEventListener("click", async () => {
     name: $("ed-name").value.trim(), description: $("ed-desc").value, body: $("ed-body").value,
     icon: document.querySelector("input[name=ed-icon]:checked")?.value || "", create: ED.current === null,
   };
-  const res = await api(`/parts/${ED.kind}`, body, true);
-  $("ed-msg").textContent = res.ok ? "保存しました。次の指示から AI に届きます。" : res.message || "保存できませんでした。";
-  if (!res.ok || !(await loadParts())) return;
-  showPart(body.name);
+  $("ed-save").disabled = true;  // 2回押しても、2回は送らない
+  try {
+    const res = await api(`/parts/${ED.kind}`, body, true);
+    $("ed-msg").textContent = res.ok ? "保存しました。次の指示から AI に届きます。" : res.message || "保存できませんでした。";
+    if (res.ok && (await loadParts())) showPart(body.name);
+  } finally {
+    $("ed-save").disabled = false;
+  }
 });
 $("ed-delete").addEventListener("click", async () => {
   const it = ED.items.find((x) => x.name === ED.current);
   const files = it?.files.length ? `フォルダの中のファイル ${it.files.length} 個も消えます。` : "";
-  if (!it || !confirm(`スキル「${it.name}」を消しますか？${files}元には戻せません。`)) return;
+  if (!it) { $("ed-msg").textContent = "このスキルはもうありません。ほかの画面で消されたのかもしれません。"; return; }
+  if (!confirm(`スキル「${it.name}」を消しますか？${files}元には戻せません。`)) return;
   const res = await api(`/parts/${ED.kind}/delete`, { name: it.name }, true);
   $("ed-msg").textContent = res.ok ? `「${it.name}」を消しました。` : res.message || "消せませんでした。";
   if (!res.ok || !(await loadParts())) return;

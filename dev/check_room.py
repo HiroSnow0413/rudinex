@@ -653,7 +653,10 @@ def check_skills_editor(r: Room):
     broken = r.page.evaluate("[...document.querySelectorAll('#editor img')].filter((i) => !i.complete || i.naturalWidth === 0).map((i) => i.src)")
     assert not broken, f"読み込めないアイコン: {broken}"
     r.shot("-new")
-    r.page.click("#ed-save")
+    r.page.dblclick("#ed-save")  # 2回押しても、2回は送らない（2回目が「もうあります」になって、保存したことが分からなくならないように）
+    r.until("document.querySelector('#ed-msg').textContent.includes('保存しました')", why="保存した案内が出ない")
+    r.page.wait_for_timeout(300)
+    assert "保存しました" in r.page.inner_text("#ed-msg"), f"保存した案内が、ほかの案内で消えた: {r.page.inner_text('#ed-msg')}"
     r.until(ITEM.format("todo-app") + " !== null", why="保存したスキルが一覧に出ない")
     text = (root / "skills/todo-app/SKILL.md").read_text(encoding="utf-8")
     assert "icon: book-green" in text and "# 手順" in text, text
@@ -699,6 +702,28 @@ def check_skills_editor_dirty(r: Room):
     r.page.wait_for_timeout(300)
     assert r.page.evaluate("document.querySelector('#editor').open"), "やめたのに閉じた"
     assert r.page.input_value("#ed-body") == "書きかけ", "書きかけが消えた"
+    # Esc を何度も押すと、ブラウザは確かめを待たずに閉じることがある。開き直したら、書きかけが残っている
+    r.page.evaluate("document.querySelector('#editor').close()")
+    r.page.click("#open-skills")
+    r.until("document.querySelector('#editor').open", why="開き直せない")
+    assert r.page.input_value("#ed-body") == "書きかけ", "開き直したら書きかけが消えた"
+
+
+@check
+def check_skills_editor_unknown_icon_and_gone(r: Room):
+    # 候補にないアイコンのスキルは、既定の本で見せる。ほかの画面で消されたスキルを消そうとしたら、そう伝える
+    path = put_skill(r, "w/SKILL.md", "---\nname: w\ndescription: d\nmetadata:\n  icon: no-such-icon\n---\n本文\n")
+    r.open()
+    open_skills(r)
+    r.until(ITEM.format("w") + " !== null", why="一覧に w が出ない")
+    assert (r.attr('#editor-items [data-name="w"] img', "src") or "").endswith("/img/icons/book-blue.png"), "候補にないアイコンが、既定の本にならない"
+    assert r.page.is_checked("input[name=ed-icon][value=book-blue]"), "アイコンの候補で、既定の本が選ばれていない"
+    path.unlink()
+    path.parent.rmdir()
+    r.emit("parts_changed", kind="skills")
+    r.until(ITEM.format("w") + " === null", why="ほかの画面で消したスキルが一覧に残る")
+    r.page.click("#ed-delete")
+    r.until("document.querySelector('#ed-msg').textContent.includes('もうありません')", why="消されたスキルを消そうとしても、何も出ない")
 
 
 @check

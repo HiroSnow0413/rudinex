@@ -158,3 +158,112 @@ def test_symlink_outside_refused(tmp_path):
             act()
         assert e.value.status == 400
     assert (outside / "SKILL.md").read_text(encoding="utf-8") == skill_md(name="ext")
+
+
+# ── レビューの指摘 ──
+
+
+def test_create_refuses_existing_folder(tmp_path):
+    # SKILL.md のないフォルダ（メモなど）に混ぜない。消すときに中のファイルまで消えてしまうため
+    write(tmp_path / "skills/drafts/my-notes.txt", "メモ")
+    with pytest.raises(PartError) as e:
+        save_skill(tmp_path, name="drafts", description="d", body="", icon="", create=True)
+    assert e.value.status == 409 and not (tmp_path / "skills/drafts/SKILL.md").exists()
+
+
+def test_create_refuses_name_differing_only_in_case(tmp_path):
+    write(tmp_path / "skills/PDF-Tools/SKILL.md", skill_md(name="PDF-Tools"))
+    if not (tmp_path / "skills/pdf-tools").exists():
+        pytest.skip("大文字と小文字を区別するディスク（Linux など）では、別のフォルダになる")
+    with pytest.raises(PartError) as e:
+        save_skill(tmp_path, name="pdf-tools", description="d", body="", icon="", create=True)
+    assert e.value.status == 409
+
+
+def test_migrate_refuses_existing_folder(tmp_path):
+    write(tmp_path / "skills/old.md", skill_md(name="old"))
+    write(tmp_path / "skills/old/notes.txt", "メモ")
+    with pytest.raises(PartError) as e:
+        save_skill(tmp_path, name="old", description="d", body="", icon="", create=False)
+    assert e.value.status == 409 and (tmp_path / "skills/old.md").exists()
+
+
+def test_metadata_lines_kept_as_written(tmp_path):
+    # metadata の値は、書いてあったとおりに残す（"1.0" を数の 1.0 に変えない、入れ子を消さない）
+    write(tmp_path / "skills/w/SKILL.md", (
+        '---\nname: w\ndescription: d\nmetadata:\n  version: "1.0"\n  date: "2024-01-01"\n'
+        "  tags:\n    - a\n    - b\n  icon: scroll\n---\n本文\n"
+    ))
+    save_skill(tmp_path, name="w", description="d", body="本文\n", icon="gear", create=False)
+    text = (tmp_path / "skills/w/SKILL.md").read_text(encoding="utf-8")
+    assert 'metadata:\n  version: "1.0"\n  date: "2024-01-01"\n  tags:\n    - a\n    - b\n  icon: gear\n---' in text
+    assert load_skills(tmp_path)["w"]["icon"] == "gear"
+
+
+def test_inline_metadata_kept(tmp_path):
+    # 1行で書いた metadata は、そのまま残す（metadata を2つ書くと、YAML として読めなくなる）
+    write(tmp_path / "skills/w/SKILL.md", "---\nname: w\ndescription: d\nmetadata: {author: a}\n---\n本文\n")
+    save_skill(tmp_path, name="w", description="d", body="本文\n", icon="gear", create=False)
+    text = (tmp_path / "skills/w/SKILL.md").read_text(encoding="utf-8")
+    assert "metadata: {author: a}\n" in text and text.count("metadata") == 1
+
+
+def test_block_description_with_blank_line(tmp_path):
+    write(tmp_path / "skills/w/SKILL.md", "---\nname: w\ndescription: |\n  第一段落\n\n  第二段落\nlicense: MIT\n---\n本文\n")
+    assert load_skills(tmp_path)["w"]["description"] == "第一段落\n\n第二段落"
+    save_skill(tmp_path, name="w", description="第一段落 第二段落", body="本文\n", icon="", create=False)
+    text = (tmp_path / "skills/w/SKILL.md").read_text(encoding="utf-8")
+    assert text.startswith('---\nname: w\ndescription: "第一段落 第二段落"\nlicense: MIT\n---\n'), text
+
+
+@pytest.mark.skipif(os.name == "nt", reason="シンボリックリンクを作るのに権限が要る")
+def test_save_refuses_linked_legacy_file(tmp_path):
+    root, shared = tmp_path / "ws", tmp_path / "shared.md"
+    shared.write_text(skill_md(name="house"), encoding="utf-8")
+    (root / "skills").mkdir(parents=True)
+    (root / "skills/house.md").symlink_to(shared)
+    with pytest.raises(PartError) as e:
+        save_skill(root, name="house", description="x", body="", icon="", create=False)
+    assert e.value.status == 400 and (root / "skills/house.md").is_symlink() and not (root / "skills/house").exists()
+
+
+def test_delete_removes_hidden_legacy_too(tmp_path):
+    # 同じ名前の古い形が隠れていたら、それも消す（消したはずのスキルが、古い中身で戻ってこないように）
+    write(tmp_path / "skills/w/SKILL.md", skill_md())
+    write(tmp_path / "skills/w.md", skill_md(description="古い"))
+    delete_skill(tmp_path, "w")
+    assert load_skills(tmp_path) == {}
+
+
+@pytest.mark.parametrize("name", ["true", "yes", "123", "2024-01-01"])
+def test_ambiguous_names_quoted(tmp_path, name):
+    # YAML で文字以外（真偽、数、日付）に読まれる名前は、引用符で囲む
+    save_skill(tmp_path, name=name, description="d", body="", icon="", create=True)
+    assert f'name: "{name}"\n' in (tmp_path / f"skills/{name}/SKILL.md").read_text(encoding="utf-8")
+
+
+def test_plain_name_not_quoted(tmp_path):
+    save_skill(tmp_path, name="weather-app", description="d", body="", icon="", create=True)
+    assert "name: weather-app\n" in (tmp_path / "skills/weather-app/SKILL.md").read_text(encoding="utf-8")
+
+
+def test_non_utf8_skill_still_loads(tmp_path):
+    (tmp_path / "skills/w").mkdir(parents=True)
+    (tmp_path / "skills/w/SKILL.md").write_bytes(b"---\nname: w\ndescription: \xff\n---\n")
+    assert "w" in load_skills(tmp_path)
+
+
+def test_bad_name_on_update_explains_how_to_fix(tmp_path):
+    write(tmp_path / "skills/tenki.md", skill_md(name="天気アプリ"))
+    with pytest.raises(PartError) as e:
+        save_skill(tmp_path, name="天気アプリ", description="d", body="", icon="", create=False)
+    assert e.value.status == 400 and "ファイルやフォルダの名前" in e.value.message
+
+
+def test_file_list_is_capped_and_skips_hidden_folders(tmp_path):
+    write(tmp_path / "skills/w/SKILL.md", skill_md())
+    for i in range(205):
+        write(tmp_path / f"skills/w/data/{i:03}.txt", "")
+    write(tmp_path / "skills/w/.git/HEAD", "")
+    files = load_skills(tmp_path)["w"]["files"]
+    assert len(files) == 200 and not any(".git" in f for f in files)
