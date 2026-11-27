@@ -80,6 +80,28 @@ def test_ask_after_stop_does_not_wait():
     assert result == [False] and events == [] and ap.pending() == []
 
 
+def test_allow_all_approves_waiting_and_later_requests():
+    # 全て許可：待っている承認も、このあとの承認も、人を待たずに許可する。何を許可したかは画面に知らせる
+    events = []
+    ap = Approvals(lambda name, data: events.append((name, data)))
+    result = []
+    t = threading.Thread(target=lambda: result.append(ap.ask("main", "run_command", {"command": "ls"})), daemon=True)
+    t.start()
+    wait_until(lambda: len(ap.pending()) == 1)
+    ap.allow_all(True)
+    t.join(2)
+    assert result == [True] and ap.all_allowed
+    assert ap.ask("sub", "write_file", {"path": "a.txt"}) is True
+    assert events[-1][0] == "auto_approved" and events[-1][1]["agent"] == "sub" and events[-1][1]["detail"] == {"path": "a.txt"}
+    ap.allow_all(False)  # やめたあとは、また人を待つ
+    t = threading.Thread(target=lambda: result.append(ap.ask("main", "run_command", {"command": "pwd"})), daemon=True)
+    t.start()
+    wait_until(lambda: len(ap.pending()) == 1)
+    ap.cancel_all()
+    t.join(2)
+    assert result[-1] is False
+
+
 if __name__ == "__main__":  # 素の python で実行したとき：test_ で始まる関数を順に動かす
     import inspect
     import tempfile

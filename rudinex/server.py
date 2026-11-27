@@ -165,7 +165,8 @@ class Session:
             self.emit("idle", {"agent": "main"})
 
     def reset(self) -> None:
-        """会話を消して、資料の束を空にする。"""
+        """会話を消して、資料の束を空にする。全て許可も元に戻す。"""
+        self.approvals.allow_all(False)
         self.history.clear()
         self.last_context = None
         self.emit("reset", {"agent": "main"})
@@ -195,6 +196,7 @@ class Session:
             "models": available_models(),
             "auth": {"method": auth_method(), "key_hint": key_hint()},  # キーそのものは返さない
             "price_pages": {m: price_page(m) for m in available_models()},
+            "allow_all": self.approvals.all_allowed,
             "root_name": self.root.name,
             "folder": "" if self.workspace == self.root else self.workspace.name,
             "folders": self.folders(),
@@ -323,6 +325,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True})
         if path == "/settings":
             return self._settings(body)
+        if path == "/allow_all":
+            on = bool(body.get("on"))
+            session.approvals.allow_all(on)
+            session.emit("allow_all", {"agent": "main", "on": on})
+            return self._json({"ok": True})
         if path == "/folder":
             return self._folder(body)
         if path == "/open":

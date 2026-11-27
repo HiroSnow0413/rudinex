@@ -268,6 +268,9 @@
   .approval { align-self: stretch; padding: 10px 12px; border-color: var(--red); box-shadow: 4px 4px 0 var(--red); }
   .approval h3 { margin: 0 0 4px; font-size: 16px; }
   .approval .row { display: flex; gap: 10px; margin-top: 8px; }
+  .approval .row .allow-all { margin-left: auto; }
+  dialog .row { display: flex; gap: 10px; justify-content: flex-end; margin-top: 14px; }
+  .tag.warn { background: var(--orange); color: #fff; }
   .approval .done { font-size: 13px; color: var(--ink-soft); margin-top: 6px; }
   .diff .add { color: #11683f; background: #e3f4ea; display: block; }
   .diff .del { color: #9b1c14; background: #fbe6e4; display: block; }
@@ -337,6 +340,16 @@
       <p class="msg-line" id="settings-msg" role="status"></p>
       <div class="close-row"><button class="btn" value="close">閉じる</button></div>
     </form>
+  </dialog>
+
+  <dialog class="settings win" id="allow-all-dialog" aria-labelledby="allow-all-title">
+    <h2 id="allow-all-title">全て許可にしますか？</h2>
+    <p>このあと AI は、あなたに確認しないで、ファイルを書き換えたり、コマンドを実行したりします。コマンドは、作業フォルダの外も含めて PC 全体に触れられます（ファイルを消す、設定ファイルを読む、など）。</p>
+    <p class="hint">会話をリセットするか、作業フォルダを変えるか、起動し直すと元に戻ります。途中でやめるときは、部屋の柵を押してください。</p>
+    <div class="row">
+      <button class="btn danger" id="allow-all-yes" type="button">はい</button>
+      <button class="btn" id="allow-all-no" type="button">やめる</button>
+    </div>
   </dialog>
 
   <div class="left">
@@ -454,6 +467,7 @@ const S = {
   lang: "ja",             // 画面の言語（今は金額の通貨だけが変わる）
   auth: { method: "vertex", key_hint: null },  // AI へのつなぎ方（キーそのものは来ない）
   rootName: "workspace", folder: "", folders: [],  // 作業フォルダ（folder が空なら workspace そのもの）
+  allowAll: false,        // 全て許可（承認を待たずに通す）
   pricePages: {},         // モデルごとの料金表の URL
   totals: { input: 0, output: 0, thoughts: 0, cost_usd: 0, cost_jpy: 0 },
   context: null,          // 親が最後に送った中身
@@ -516,7 +530,7 @@ for (const [id, p] of Object.entries(PARTS)) {
     stage.append(b);
     return b;
   });
-  stage.append(h("div", { class: "tag", style: `left:${p.tag[0]}%;top:${p.tag[1]}%` }, p.title.replace(/（.*）/, "")));
+  stage.append(h("div", { class: "tag", "data-part": id, style: `left:${p.tag[0]}%;top:${p.tag[1]}%` }, p.title.replace(/（.*）/, "")));
   const side = p.tag[0] > 80 ? " right" : p.tag[0] < 20 ? " left" : "";  // 端の部品は、吹き出しを内側に出す
   const bub = h("div", { class: "bubble" + side, style: `left:${p.tag[0]}%;top:${p.tag[1] - 5}%` });
   stage.append(bub);
@@ -699,6 +713,10 @@ function renderInspector() {
     el.append(contextView(S.subContext, "同僚"));
     for (const s of S.subLog.slice().reverse()) el.append(h("div", { class: "log-item" }, s));
   } else if (id === "guard") {
+    el.append(S.allowAll
+      ? h("div", { class: "note warn" }, h("b", {}, "いまは全て許可です。"), "コマンドの実行とファイルの書き込みを、確認なしで許可しています。",
+          h("button", { class: "btn allow-all-off", type: "button", onclick: () => api("/allow_all", { on: false }) }, "全て許可をやめる"))
+      : h("p", {}, "いまは、コマンドの実行とファイルの書き込みのたびに、あなたに確認します。"));
     el.append(h("p", { class: "hint" }, "注意：コマンドを許可すると、そのコマンドは PC 全体に触れられます（workspace の外のファイルも読めます）。許可する前に、必ず中身を読んでください。"));
     for (const g of S.guardLog.slice().reverse()) el.append(h("div", { class: "log-item" }, g));
   } else if (id === "loop") {
@@ -773,10 +791,31 @@ function approvalCard(req) {
     : h("div", {}, h("b", {}, req.detail.path), h("details", {}, h("summary", {}, `変更を見る（${diffStat(diff)}）`), diffView(diff)));
   const yes = h("button", { class: "btn primary", type: "button", onclick: () => answerApproval(req.id, true) }, "許可する");
   const no = h("button", { class: "btn", type: "button", onclick: () => answerApproval(req.id, false) }, "拒否する");
+  const all = h("button", { class: "btn allow-all", type: "button", title: "このあとの承認を、確認なしで許可します", onclick: askAllowAll }, "全て許可");
   addMsg(h("div", { class: "approval win", "data-id": req.id },
     h("h3", {}, askTitle(req)), h("div", { class: "hint" }, `${askWho(req)} が求めています`), body,
     isCmd ? h("div", { class: "hint" }, "コマンドは workspace で実行されますが、PC 全体に触れられます。中身を読んでから決めてください。") : null,
-    h("div", { class: "row" }, yes, no), h("div", { class: "done" })));
+    h("div", { class: "row" }, yes, no, all), h("div", { class: "done" })));
+}
+// 全て許可：注意を見せてから切り替える。オンの間は、柵の札とパネルでそれが分かるようにする
+const askAllowAll = () => $("allow-all-dialog").showModal();
+function setAllowAll(on) {
+  if (on !== S.allowAll) S.guardLog.push(on ? "全て許可にしました" : "全て許可をやめました");
+  S.allowAll = on;
+  const tag = document.querySelector('.tag[data-part="guard"]');
+  tag.textContent = on ? "Guardrails（全て許可中）" : "Guardrails";
+  tag.classList.toggle("warn", on);
+  if (on) {  // 待っていた承認は、サーバーが許可で解いた
+    for (const card of messages.querySelectorAll(".approval")) {
+      if ([...card.querySelectorAll(".row button")].some((b) => !b.disabled)) {
+        card.querySelectorAll(".row button").forEach((b) => (b.disabled = true));
+        card.querySelector(".done").textContent = "全て許可で許可しました";
+      }
+    }
+    hideAskBubble();
+  }
+  updateGuard();
+  if (S.selected === "guard") renderInspector();
 }
 function showAskBubble(req) {
   const b = $("ask-bubble");
@@ -789,7 +828,8 @@ function showAskBubble(req) {
     h("div", { class: "row" },
       h("button", { class: "btn primary ask-yes", type: "button", onclick: () => answerApproval(req.id, true) }, "許可する"),
       h("button", { class: "btn ask-no", type: "button", onclick: () => answerApproval(req.id, false) }, "拒否する"),
-      h("button", { class: "linkish ask-diff", type: "button", onclick: () => openCard(req.id) }, req.kind === "run_command" ? "チャットで見る" : "変更を見る")),
+      h("button", { class: "linkish ask-diff", type: "button", onclick: () => openCard(req.id) }, req.kind === "run_command" ? "チャットで見る" : "変更を見る"),
+      h("button", { class: "linkish ask-all", type: "button", onclick: askAllowAll }, "全て許可")),
   ].filter(Boolean));
   b.dataset.id = req.id;
   b.classList.toggle("at-sub", req.agent === "sub");
@@ -913,6 +953,7 @@ function renderState(st) {
   S.auth = st.auth;
   S.pricePages = st.price_pages;
   Object.assign(S, { rootName: st.root_name, folder: st.folder, folders: st.folders });
+  setAllowAll(st.allow_all);
   renderFolders();
   syncSettings();
   updatePriceLink();
@@ -1004,6 +1045,12 @@ const HANDLERS = {
     }, 1200);
     note(`柵が止めました：workspace の外（${d.path}）は触れません`, "warn");
   },
+  allow_all(d) { setAllowAll(d.on); },
+  auto_approved(d) {
+    const what = d.kind === "run_command" ? `コマンド「${d.detail.command}」` : `書き込み「${d.detail.path}」`;
+    S.guardLog.push(`全て許可で通しました：${what}`);
+    note(`全て許可：${askWho(d)} の${what}を、確認なしで許可しました`, "warn");
+  },
   approval_request(d) {
     anim.flush();  // エージェントは答えを待って止まっているので、たまった動きを飛ばしてすぐ出す
     $("stop-sign").classList.add("blink");
@@ -1059,6 +1106,7 @@ const HANDLERS = {
     if (!anim.busy()) rest();
   },
   reset() {
+    setAllowAll(false);
     S.context = null; S.subContext = null; S.lastPrompt = "";
     setPapers(0); emptyHint(); renderInspector();
   },
@@ -1101,6 +1149,8 @@ $("reset").addEventListener("click", () => api("/reset"));
 $("model").addEventListener("change", (e) => { api("/settings", { model: e.target.value }); updatePriceLink(); if (S.selected === "model") renderInspector(); });
 $("confirm-write").addEventListener("change", (e) => api("/settings", { confirm_write: e.target.checked }));
 $("open-folder").addEventListener("click", () => api("/open", {}));
+$("allow-all-no").addEventListener("click", () => $("allow-all-dialog").close());
+$("allow-all-yes").addEventListener("click", () => { $("allow-all-dialog").close(); $("input").focus(); api("/allow_all", { on: true }); });
 $("folder").addEventListener("change", async (e) => {
   const create = e.target.value === "/new";
   const name = create ? (prompt("新しいフォルダの名前（文字と数字と - _ と空白。50文字まで）") || "").trim() : e.target.value;

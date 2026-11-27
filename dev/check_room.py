@@ -509,6 +509,30 @@ def check_folder_switch_and_open(r: Room):
         rudinex.server.open_in_os = real
 
 
+@check
+def check_allow_all(r: Room):
+    # ［全て許可］→ 注意 →［はい］で、待っている承認も、このあとの承認も通る。柵を押すと、全て許可だと分かる
+    r.open()
+    box = ask_later(r, "main", "write_file", WRITE)
+    r.until(BUBBLE_SHOWN, 2.0, "承認の吹き出しが出ない")
+    r.page.click(".approval .allow-all")
+    r.until("document.querySelector('#allow-all-dialog').open", why="注意が出ない")
+    assert "PC 全体" in r.page.inner_text("#allow-all-dialog"), "注意にコマンドの危険が書いていない"
+    r.shot("-dialog")
+    r.page.click("#allow-all-yes")
+    assert wait_answer(box) is True, "待っていた承認が許可されない"
+    r.until("!document.querySelector('#stop-sign').classList.contains('blink') && document.querySelector('#ask-bubble').hidden", why="承認の表示が消えない")
+    assert r.session.approvals.ask("main", "run_command", {"command": "ls"}) is True, "このあとの承認が自動で通らない"
+    r.until("document.querySelector('#messages').innerText.includes('確認なしで許可')", why="自動で許可したことがチャットに出ない")
+    r.until("[...document.querySelectorAll('.tag')].some((t) => t.textContent.includes('全て許可中'))", why="柵の札に出ない")
+    r.page.evaluate("select('guard')")
+    r.until("document.querySelector('#inspector').innerText.includes('いまは全て許可')", why="柵のパネルに出ない")
+    r.shot()
+    r.page.click("#inspector .allow-all-off")
+    wait_for(lambda: not r.session.approvals.all_allowed, "全て許可をやめられない")
+    r.until("![...document.querySelectorAll('.tag')].some((t) => t.textContent.includes('全て許可中'))", why="やめたのに札が戻らない")
+
+
 def fake_agent(text, history, *, emit, approvals, settings, stop, workspace, **_):
     """本物の AI の代わりに、それらしい知らせを流すエージェント（録画用）。承認は本物と同じく、画面の答えを待つ。"""
     model = settings["model"]

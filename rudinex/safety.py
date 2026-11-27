@@ -4,6 +4,7 @@
   1. resolve_in_workspace  … ファイルを触れるのは workspace の中だけにする
   2. make_diff             … 書き込む前に「どこがどう変わるか」を見せる
   3. Approvals             … 人が［許可］か［拒否］を押すまで待つ（Human-in-the-Loop）
+                             人が［全て許可］を選んだら、そのあとは待たずに許可する
 
 【安全装置の限界】
 run_command はコマンドを workspace の中で実行するだけです。コマンド自体は
@@ -59,17 +60,22 @@ class Approvals:
         self._stop = stop  # 停止ボタンの合図。押されたあとの承認は、待たずに「拒否」にする
         self._lock = threading.Lock()
         self._waiting: dict[str, dict] = {}  # id → {"event", "ok", "request"}
+        self.all_allowed = False  # 全て許可（人が選んでから、会話をリセットするまで）
 
     def ask(self, agent: str, kind: str, detail: dict) -> bool:
         request = {"id": uuid.uuid4().hex[:8], "agent": agent, "kind": kind, "detail": detail}
         slot = {"event": threading.Event(), "ok": False, "request": request}
         with self._lock:
             self._waiting[request["id"]] = slot
-        # 登録してから停止を確かめる。停止と同時でも、cancel_all() かここのどちらかで必ず解ける
-        if self._stop is not None and self._stop.is_set():
+        # 登録してから停止と全て許可を確かめる。同時に切り替わっても、cancel_all() や allow_all() か、ここのどちらかで必ず解ける
+        stopped = self._stop is not None and self._stop.is_set()
+        if stopped or self.all_allowed:
             with self._lock:
                 self._waiting.pop(request["id"], None)
-            return False
+            if stopped:
+                return False
+            self._emit("auto_approved", request)  # 何を確認なしで許可したかは、画面に残す
+            return True
         self._emit("approval_request", request)
         slot["event"].wait()  # ここで人の答えを待つ
         with self._lock:
@@ -82,6 +88,16 @@ class Approvals:
         if slot:
             slot["ok"] = ok
             slot["event"].set()
+
+    def allow_all(self, on: bool) -> None:
+        """全て許可を切り替える。オンにしたら、いま待っている承認も許可で解く。"""
+        self.all_allowed = on
+        if on:
+            with self._lock:
+                slots = list(self._waiting.values())
+            for slot in slots:
+                slot["ok"] = True
+                slot["event"].set()
 
     def cancel_all(self) -> None:
         """停止ボタン用：待っているものを全部「拒否」で解く。"""

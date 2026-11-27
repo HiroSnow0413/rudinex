@@ -271,3 +271,14 @@ def test_home_dir_is_repo_root_wherever_started(tmp_path, monkeypatch):
     # workspace の中などで起動しても、rudinex フォルダの .env と workspace を使う
     monkeypatch.chdir(tmp_path)
     assert server.home_dir() == Path(server.__file__).resolve().parent.parent
+
+
+def test_allow_all_switch_and_reset(srv):
+    assert state_of(srv)["allow_all"] is False
+    assert request(srv, "POST", "/allow_all", {"on": True}).status == 200
+    assert state_of(srv)["allow_all"] is True and srv.session.approvals.all_allowed
+    assert request(srv, "POST", "/reset", {}).status == 200  # 会話をリセットしたら（作業フォルダを変えたときも）、元に戻す
+    assert state_of(srv)["allow_all"] is False
+    request(srv, "POST", "/allow_all", {"on": True})
+    assert request(srv, "POST", "/allow_all", {"on": False}).status == 200
+    assert not srv.session.approvals.all_allowed
