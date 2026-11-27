@@ -60,8 +60,12 @@ DECLARATIONS = [
     },
     {
         "name": "use_skill",
-        "description": "スキル（作業の手順書）の本文を読み込む。スキルの一覧はシステムプロンプトにある。",
-        "parameters": _params({"name": _text("読み込むスキルの名前")}, ["name"]),
+        "description": "スキル（作業の手順書）の本文を読み込む。スキルの一覧はシステムプロンプトにある。"
+        "本文の最後に、スキルのフォルダにある資料の一覧が付いていれば、file でその資料も読める。",
+        "parameters": _params(
+            {"name": _text("読み込むスキルの名前"), "file": _text("スキルのフォルダの中の資料のパス。省略すると本文を読み込む。")},
+            ["name"],
+        ),
     },
     {
         "name": "delegate",
@@ -174,13 +178,24 @@ def run_command(env: ToolEnv, command: str) -> str:
     return f"終了コード: {proc.returncode}\n--- 出力 ---\n{_decode(out)}\n--- エラー出力 ---\n{_decode(err)}"
 
 
-def use_skill(env: ToolEnv, name: str) -> str:
+def use_skill(env: ToolEnv, name: str, file: str = "") -> str:
     skills = load_skills(env.rules or env.workspace)
     if name not in skills:
         return f"エラー: {name} というスキルはありません。あるのは: {', '.join(skills) or 'なし'}"
-    body = skills[name]["body"]
-    env.emit("skill_loaded", {"agent": env.agent, "name": name, "chars": len(body)})
-    return body
+    skill = skills[name]
+    if file:
+        if skill["dir"] is None:
+            return f"エラー: {name} は1つのファイルだけのスキルなので、ほかの資料はありません。"
+        try:  # 読めるのは、そのスキルのフォルダの中だけ（作業フォルダの柵と同じ仕組みを使う）
+            text = resolve_in_workspace(skill["dir"], file).read_text(encoding="utf-8", errors="replace")
+        except SandboxError:
+            raise SandboxError(f"スキル {name} のフォルダの外は読めません: {file}") from None
+    else:
+        text = skill["body"]
+        if skill["files"]:
+            text += "\n\n（このスキルのフォルダにある資料。use_skill の file で読めます）\n" + "\n".join(skill["files"])
+    env.emit("skill_loaded", {"agent": env.agent, "name": name, "file": file, "chars": len(text), "icon": skill["icon"]})
+    return text
 
 
 _TOOLS = {f.__name__: f for f in (list_files, read_file, write_file, run_command, use_skill)}
@@ -197,7 +212,7 @@ def run_tool(name: str, args: dict, env: ToolEnv) -> str:
     try:
         result = func(env, **args)
     except SandboxError as e:
-        env.emit("sandbox_blocked", {"agent": env.agent, "path": str(args.get("path", ""))})
+        env.emit("sandbox_blocked", {"agent": env.agent, "path": str(args.get("path") or args.get("file") or "")})
         return f"エラー: {e}"
     except TypeError as e:
         return f"エラー: 引数が正しくありません（{e}）"

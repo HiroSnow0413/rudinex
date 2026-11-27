@@ -147,3 +147,43 @@ def test_skills_come_from_rules_folder(tmp_path):
     sub.mkdir()
     e = ToolEnv(sub, ask=lambda kind, detail: True, settings={}, emit=lambda name, data: None, rules=tmp_path)
     assert run_tool("use_skill", {"name": "w"}, e) == "本文\n"
+
+
+def folder_skill(root):
+    """skills/w/SKILL.md と、その資料 ref/a.md。隣に、別のスキル other も置く。"""
+    for rel, text in {
+        "skills/w/SKILL.md": "---\nname: w\ndescription: d\nmetadata:\n  icon: scroll\n---\n本文\n",
+        "skills/w/ref/a.md": "資料の中身",
+        "skills/other/SKILL.md": "---\nname: other\ndescription: d\n---\n別のスキル\n",
+    }.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text, encoding="utf-8")
+
+
+def test_use_skill_lists_folder_files(tmp_path):
+    folder_skill(tmp_path)
+    out = run_tool("use_skill", {"name": "w"}, env(tmp_path))
+    assert out.startswith("本文\n") and out.rstrip().endswith("ref/a.md")
+
+
+def test_use_skill_reads_file_in_folder(tmp_path):
+    folder_skill(tmp_path)
+    events = []
+    assert run_tool("use_skill", {"name": "w", "file": "ref/a.md"}, env(tmp_path, events=events)) == "資料の中身"
+    assert ("skill_loaded", {"agent": "main", "name": "w", "file": "ref/a.md", "chars": 5, "icon": "scroll"}) in events
+
+
+@pytest.mark.parametrize("file", ["../other/SKILL.md", "/etc/hosts"])
+def test_use_skill_file_outside_blocked(tmp_path, file):
+    folder_skill(tmp_path)
+    events = []
+    out = run_tool("use_skill", {"name": "w", "file": file}, env(tmp_path, events=events))
+    assert out.startswith("エラー") and "別のスキル" not in out
+    assert ("sandbox_blocked", {"agent": "main", "path": file}) in events
+
+
+def test_use_skill_file_on_legacy(tmp_path):
+    (tmp_path / "skills").mkdir()
+    (tmp_path / "skills/w.md").write_text("---\nname: w\ndescription: d\n---\n本文\n", encoding="utf-8")
+    out = run_tool("use_skill", {"name": "w", "file": "a.md"}, env(tmp_path))
+    assert out.startswith("エラー") and "1つのファイル" in out
