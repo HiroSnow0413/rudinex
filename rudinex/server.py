@@ -16,7 +16,9 @@ Python に最初から入っている http.server だけで作っています。
 import argparse
 import hmac
 import json
+import os
 import queue
+import re
 import secrets
 import threading
 import webbrowser
@@ -25,11 +27,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from dotenv import load_dotenv
+from dotenv import load_dotenv, set_key
 
 from rudinex import __version__
 from rudinex.agent import run_agent
-from rudinex.brain import available_models, model_name
+from rudinex.brain import auth_method, available_models, key_hint, model_name, price_page, reset_client
 from rudinex.safety import Approvals, SandboxError, resolve_in_workspace
 
 WEB = Path(__file__).parent / "web"
@@ -37,7 +39,19 @@ FORBIDDEN_TEXT = (
     "合言葉（トークン）が違います。Rudinex を起動し直した場合は、"
     "ターミナルに出た新しい URL（?token= で終わるもの）から開き直してください。"
 ).encode()
+LANGS = ("ja", "en")  # 画面の言語。今は金額の通貨（円かドルか）だけが変わる
+API_KEY_FORM = re.compile(r"[A-Za-z0-9._-]{10,300}")  # 改行や記号を入れさせない（.env に別の行を書き込ませないため）
 CONTENT_TYPES = {".png": "image/png", ".gif": "image/gif", ".svg": "image/svg+xml", ".webp": "image/webp"}
+
+
+def save_env(path: Path | None, **values: str) -> None:
+    """設定を、いまの起動に効かせ、.env にも書いて次の起動に残す（path が None なら書かない）。"""
+    if path is not None and path.exists():
+        path.chmod(0o600)  # API キーが入るので、書く前に自分だけが読めるようにしておく（新しく作るときは最初から 600）
+    for key, value in values.items():
+        os.environ[key] = value
+        if path is not None:
+            set_key(path, key, value, quote_mode="never")
 
 
 class Session:
@@ -47,7 +61,8 @@ class Session:
         self.workspace = workspace
         self.history: list[dict] = []
         self.totals = {"input": 0, "cached": 0, "output": 0, "thoughts": 0, "cost_usd": 0.0, "cost_known": True}
-        self.settings = {"confirm_write": True, "model": model_name()}
+        lang = os.getenv("RUDINEX_LANG")
+        self.settings = {"confirm_write": True, "model": model_name(), "lang": lang if lang in LANGS else "ja"}
         self.stop = threading.Event()
         self.running = False
         self.last_context: dict | None = None
@@ -136,6 +151,8 @@ class Session:
             "turn": self.turn,
             "seq": seq,
             "models": available_models(),
+            "auth": {"method": auth_method(), "key_hint": key_hint()},  # キーそのものは返さない
+            "price_pages": {m: price_page(m) for m in available_models()},
             "version": __version__,
         }
 
@@ -262,29 +279,61 @@ class Handler(BaseHTTPRequestHandler):
             session.emit("reset", {"agent": "main"})
             return self._json({"ok": True})
         if path == "/settings":
-            if "model" in body:
-                if body["model"] not in available_models():  # 決めたモデル以外は受け付けない
-                    return self._send(HTTPStatus.BAD_REQUEST, "そのモデルは選べません".encode())
-                session.settings["model"] = body["model"]
-            if "confirm_write" in body:
-                session.settings["confirm_write"] = bool(body["confirm_write"])
-            return self._json({"ok": True, "settings": session.settings})
+            return self._settings(body)
+        self._send(HTTPStatus.NOT_FOUND)
+
+    def _settings(self, body: dict) -> None:
+        """設定を変える。先に全部を確かめてから変える（途中まで変わった状態を残さない）。"""
+        session, env_path = self.server.session, self.server.env_path
+        bad = lambda text: self._send(HTTPStatus.BAD_REQUEST, text.encode())  # noqa: E731
+        if "model" in body and body["model"] not in available_models():  # 決めたモデル以外は受け付けない
+            return bad("そのモデルは選べません")
+        lang, key, auth = body.get("lang"), body.get("api_key"), body.get("auth")
+        if lang is not None and lang not in LANGS:
+            return bad("その言語は選べません")
+        if key is not None or auth is not None:
+            if session.running:
+                return self._send(HTTPStatus.CONFLICT, "AI が動いている間は、つなぎ方を変えられません".encode())
+            if key is not None:
+                key = key.strip() if isinstance(key, str) else ""
+                if not API_KEY_FORM.fullmatch(key):
+                    return bad("API キーの形が正しくありません。コピーし直して、もう一度貼り付けてください")
+            if auth not in (None, "vertex", "api_key"):
+                return bad("そのつなぎ方は選べません")
+            if auth == "api_key" and key is None and not os.getenv("GEMINI_API_KEY"):
+                return bad("先に API キーを入れてください")
+
+        if "model" in body:
+            session.settings["model"] = body["model"]
+        if "confirm_write" in body:
+            session.settings["confirm_write"] = bool(body["confirm_write"])
+        if lang is not None:
+            session.settings["lang"] = lang
+            save_env(env_path, RUDINEX_LANG=lang)
+        if key is not None:  # キーを入れたら、そのキーで動かす
+            save_env(env_path, GEMINI_API_KEY=key, GOOGLE_GENAI_USE_VERTEXAI="false")
+            reset_client()
+        elif auth is not None:
+            save_env(env_path, GOOGLE_GENAI_USE_VERTEXAI="true" if auth == "vertex" else "false")
+            reset_client()
+        return self._json({"ok": True, "settings": session.settings})
         self._send(HTTPStatus.NOT_FOUND)
 
 
 class RudinexServer(ThreadingHTTPServer):
     daemon_threads = True  # 終了するときに、SSE のスレッドを待たない
 
-    def __init__(self, port: int, workspace: Path, token: str):
+    def __init__(self, port: int, workspace: Path, token: str, env_path: Path | None = None):
         super().__init__(("127.0.0.1", port), Handler)
         self.token = token
+        self.env_path = env_path  # 設定を書き込む .env（None なら、起動している間だけ変える）
         self.session = Session(workspace)
         real_port = self.server_address[1]
         self.allowed_hosts = {f"127.0.0.1:{real_port}", f"localhost:{real_port}"}
 
 
-def make_server(port: int, workspace: Path, token: str) -> RudinexServer:
-    return RudinexServer(port, workspace, token)
+def make_server(port: int, workspace: Path, token: str, env_path: Path | None = None) -> RudinexServer:
+    return RudinexServer(port, workspace, token, env_path)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -293,12 +342,13 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--no-browser", action="store_true", help="ブラウザを自動で開かない")
     args = parser.parse_args(argv)
 
-    load_dotenv(Path.cwd() / ".env")  # 起動したフォルダの .env を読む
+    env_path = Path.cwd() / ".env"
+    load_dotenv(env_path)  # 起動したフォルダの .env を読む（画面の［設定］も、ここに書き込む）
     workspace = Path.cwd() / "workspace"
     workspace.mkdir(exist_ok=True)
     token = secrets.token_urlsafe(16)
     try:
-        server = make_server(args.port, workspace, token)
+        server = make_server(args.port, workspace, token, env_path)
     except OSError:
         raise SystemExit(f"ポート {args.port} はほかのプログラムが使っています。--port 8766 のように別の番号で起動してください。")
 

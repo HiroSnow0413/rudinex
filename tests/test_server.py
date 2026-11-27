@@ -12,8 +12,12 @@ TOKEN = "t0ken"
 
 
 @pytest.fixture
-def srv(tmp_path):
-    s = make_server(0, tmp_path, TOKEN)
+def srv(tmp_path, monkeypatch):
+    # 設定の保存は os.environ も書き換えるので、テストのあとで元に戻るようにしておく
+    monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", "true")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("RUDINEX_LANG", raising=False)
+    s = make_server(0, tmp_path, TOKEN, env_path=tmp_path / ".env")
     threading.Thread(target=s.serve_forever, daemon=True).start()
     yield s
     s.shutdown()
@@ -129,3 +133,64 @@ def test_usage_log_survives_reload(srv, monkeypatch):
     state = json.loads(request(srv, "GET", "/state").read())
     assert state["usage"] == [{**usage, "turn": 1}]
     assert state["turn"] == 1  # 画面は、動いている途中の指示かどうかをこれで知る
+
+
+KEY = "AIzaTEST_key-0123456789"
+
+
+def test_saving_api_key_writes_env_and_switches(srv, tmp_path):
+    env = tmp_path / ".env"
+    env.write_text("GOOGLE_GENAI_USE_VERTEXAI=true\nGOOGLE_CLOUD_PROJECT=p\n")
+    res = request(srv, "POST", "/settings", {"api_key": KEY})
+    assert res.status == 200
+    assert KEY not in res.read().decode()  # キーそのものは画面に返さない
+    text = env.read_text()
+    assert f"GEMINI_API_KEY={KEY}" in text and "GOOGLE_GENAI_USE_VERTEXAI=false" in text
+    assert "GOOGLE_CLOUD_PROJECT=p" in text  # 元の方式の設定は残す（戻せるように）
+    assert env.stat().st_mode & 0o777 == 0o600  # 自分だけが読める
+    state = json.loads(request(srv, "GET", "/state").read())
+    assert state["auth"] == {"method": "api_key", "key_hint": "…6789"}
+    assert KEY not in json.dumps(state)
+
+
+def test_api_key_with_newline_is_rejected(srv, tmp_path):
+    # 改行を混ぜて .env に別の設定を書き込ませない
+    assert request(srv, "POST", "/settings", {"api_key": "abcdefghijkl\nRUDINEX_MODEL=x"}).status == 400
+    assert not (tmp_path / ".env").exists()
+
+
+def test_switch_back_to_vertex_keeps_key(srv, tmp_path):
+    request(srv, "POST", "/settings", {"api_key": KEY})
+    assert request(srv, "POST", "/settings", {"auth": "vertex"}).status == 200
+    text = (tmp_path / ".env").read_text()
+    assert "GOOGLE_GENAI_USE_VERTEXAI=true" in text and f"GEMINI_API_KEY={KEY}" in text
+    assert json.loads(request(srv, "GET", "/state").read())["auth"]["method"] == "vertex"
+
+
+def test_api_key_method_needs_a_key(srv):
+    assert request(srv, "POST", "/settings", {"auth": "api_key"}).status == 400
+
+
+def test_auth_change_while_running_is_conflict(srv):
+    srv.session.running = True
+    assert request(srv, "POST", "/settings", {"api_key": KEY}).status == 409
+
+
+def test_auth_switch_rebuilds_client(srv, monkeypatch):
+    from rudinex import brain
+
+    monkeypatch.setattr(brain, "_client", object())
+    request(srv, "POST", "/settings", {"api_key": KEY})
+    assert brain._client is None  # 次の呼び出しで、新しい方式の Client を作り直す
+
+
+def test_language_setting_is_saved(srv, tmp_path):
+    assert request(srv, "POST", "/settings", {"lang": "en"}).status == 200
+    assert "RUDINEX_LANG=en" in (tmp_path / ".env").read_text()
+    assert json.loads(request(srv, "GET", "/state").read())["settings"]["lang"] == "en"
+    assert request(srv, "POST", "/settings", {"lang": "fr"}).status == 400
+
+
+def test_state_has_price_page_per_model(srv):
+    pages = json.loads(request(srv, "GET", "/state").read())["price_pages"]
+    assert pages["gemini-3.8-flash"].startswith("https://cloud.google.com/vertex-ai/")

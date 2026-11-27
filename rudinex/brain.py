@@ -25,8 +25,8 @@ MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
 
 # 料金表：100 万トークンあたりのドル（入力, キャッシュされた入力, 出力）。思考トークンは出力の単価で計算します。
 # 2026-11-26 に、Gemini（Antigravity CLI）に Vertex AI の公式料金ページ（global エンドポイント、200K トークン以下）を
-# 読ませて得た値です。人の目ではまだ確かめていません。授業の前に、公式ページで確かめてください。
-#   https://cloud.google.com/vertex-ai/generative-ai/pricing
+# 読ませて得た値です。2026-11-27 に Gemini API の料金ページ（有料枠の Standard）も読ませ、同じ値でした。
+# 人の目ではまだ確かめていません。授業の前に、下の PRICE_PAGES の公式ページで確かめてください。
 # 表にないモデルは、画面に「料金未設定」と出ます。
 PRICES: dict[str, tuple[float, float, float] | None] = {
     "gemini-3.8-flash": (0.75, 0.075, 3.75),  # 2026-12-31 までの導入価格
@@ -38,6 +38,17 @@ PRICE_CHANGES: dict[str, tuple[date, tuple[float, float, float]]] = {
 }
 USD_TO_JPY = 150.0  # 為替（1 ドル何円か）。授業の前に更新してください。
 
+# AI の返事を待つ上限（秒）。ネットにつながらないときに「考え中」のまま止まらないように。
+# 長いファイルを一度に書くときは返事に1分ほどかかることがあるので、余裕をみています。
+TIMEOUT_SECONDS = 120
+
+# 公式の料金表。画面の「推定」のリンク先です。Gemini は、つなぎ方で料金表が分かれています。
+PRICE_PAGES = {
+    "vertex": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+    "api_key": "https://aistudio.google.com/docs/pricing",  # Gemini API（ai.google.dev から移った先）
+    "openai": "https://openai.com/api/pricing/",
+}
+
 
 class BrainError(Exception):
     """AI の呼び出しに失敗したとき。メッセージは画面にそのまま出せる日本語の案内。"""
@@ -46,6 +57,26 @@ class BrainError(Exception):
 def model_name() -> str:
     """既定のモデル（.env の RUDINEX_MODEL。なければ gemini-3.8-flash）。"""
     return os.getenv("RUDINEX_MODEL") or MODELS[0]
+
+
+def auth_method() -> str:
+    """AI へのつなぎ方。"vertex"（Google Cloud にログイン）か "api_key"（Gemini API キー）。"""
+    return "vertex" if os.getenv("GOOGLE_GENAI_USE_VERTEXAI", "").lower() in ("true", "1") else "api_key"
+
+
+def key_hint() -> str | None:
+    """保存してある API キーの末尾4文字（キーそのものは画面に出さない）。"""
+    key = os.getenv("GEMINI_API_KEY")
+    return "…" + key[-4:] if key else None
+
+
+def price_page(model: str) -> str | None:
+    """そのモデルの料金表の URL。分からないモデルは None。"""
+    if model.startswith("gemini"):
+        return PRICE_PAGES[auth_method()]
+    if model.startswith("gpt-"):
+        return PRICE_PAGES["openai"]
+    return None
 
 
 def available_models() -> list[str]:
@@ -132,26 +163,40 @@ def _get_client() -> genai.Client:
     """最初に呼ばれたときに Client を作る。認証の方式は .env の環境変数で決まる（キーはコードに書かない）。"""
     global _client
     if _client is None:
-        _client = genai.Client()
+        _client = genai.Client(http_options=types.HttpOptions(timeout=TIMEOUT_SECONDS * 1000))  # ミリ秒で渡す
     return _client
+
+
+def reset_client() -> None:
+    """つなぎ方を変えたあとに呼ぶ。次の呼び出しで、新しい設定の Client を作る。"""
+    global _client
+    _client = None
 
 
 def _explain(e: Exception) -> str:
     """よくある失敗を、画面に出す日本語の案内に変える。"""
     login = (
         "Vertex AI 方式なら、ターミナルで「gcloud auth application-default login」を実行してください。"
-        "API キー方式なら、.env の GEMINI_API_KEY を確かめてください。"
+        "画面の右上の［設定］で API キーを入れて、API キー方式に切り替えることもできます。"
     )
     env_help = (
-        ".env の設定が足りません。.env.example をコピーして .env を作り、"
-        "方式A なら GOOGLE_CLOUD_PROJECT、方式B なら GEMINI_API_KEY を書いてから、Rudinex を起動し直してください。"
+        ".env の設定が足りません。画面の右上の［設定］で API キー（GEMINI_API_KEY）を入れるか、"
+        ".env.example をコピーして .env を作り、方式A なら GOOGLE_CLOUD_PROJECT を書いてから、Rudinex を起動し直してください。"
     )
+    names = {c.__name__ for c in type(e).__mro__}  # HTTP の部品（httpx2 など）に依らず、例外の名前で見分ける
+    if "TimeoutException" in names:
+        return (
+            f"AI から {TIMEOUT_SECONDS} 秒たっても返事がありませんでした。"
+            "インターネットにつながっているかを確かめて、もう一度送ってください。"
+        )
+    if names & {"ConnectError", "TransportError"}:
+        return "AI のサーバーにつながりません。インターネットにつながっているかを確かめて、もう一度送ってください。"
     if type(e).__name__ == "DefaultCredentialsError":
         return "Google Cloud にログインしていません。" + login
     if type(e).__name__ == "RefreshError":
         return "Google Cloud のログインの期限が切れています。" + login
     if isinstance(e, errors.ClientError) and e.code == 400 and "api key" in (e.message or "").lower():
-        return "API キーが正しくありません（400）。.env の GEMINI_API_KEY を確かめてください。"
+        return "API キーが正しくありません（400）。画面の右上の［設定］で、API キーを入れ直してください。"
     if isinstance(e, errors.ClientError):
         if e.code in (401, 403):
             return (

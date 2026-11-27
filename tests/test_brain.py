@@ -4,7 +4,10 @@ import pytest
 from google.auth.exceptions import RefreshError
 from google.genai import errors, types
 
-from rudinex.brain import PRICES, _explain, available_models, build_system_prompt, cost_usd, model_name, to_contents
+from rudinex.brain import (
+    PRICE_PAGES, PRICES, _explain, available_models, build_system_prompt, cost_usd, key_hint, model_name, price_page,
+    to_contents,
+)
 
 
 def test_to_contents_groups_tool_results_and_keeps_raw():
@@ -106,3 +109,44 @@ def test_rules_ask_for_plain_text(tmp_path):
 def test_agents_md_with_bom(tmp_path):
     (tmp_path / "AGENTS.md").write_text("ルール", encoding="utf-8-sig")
     assert build_system_prompt(tmp_path)[1]["text"] == "ルール"
+
+
+def test_price_page_follows_model_and_auth_method(monkeypatch):
+    # 料金表のリンクは、モデルの会社と、つなぎ方（Vertex AI か API キーか）で変わる
+    monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", "true")
+    assert price_page("gemini-3.8-flash") == PRICE_PAGES["vertex"]
+    monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", "false")
+    assert price_page("gemini-3.8-flash") == PRICE_PAGES["api_key"]
+    assert price_page("gpt-5.5") == PRICE_PAGES["openai"]
+    assert price_page("someone-elses-model") is None
+
+
+def test_key_hint_shows_only_last_four(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "AIzaSecretSecret1234")
+    assert key_hint() == "…1234"
+    monkeypatch.delenv("GEMINI_API_KEY")
+    assert key_hint() is None
+
+
+def test_expired_login_suggests_api_key_in_settings():
+    msg = _explain(RefreshError("Reauthentication is needed"))
+    assert "［設定］" in msg and "API キー" in msg
+
+
+def test_client_has_timeout(monkeypatch):
+    # 返事が来ないときに「考え中」のまま止まらないよう、待つ時間に上限を付ける
+    from rudinex import brain
+
+    seen = {}
+    monkeypatch.setattr(brain, "_client", None)
+    monkeypatch.setattr(brain.genai, "Client", lambda **kw: seen.update(kw) or object())
+    brain._get_client()
+    assert seen["http_options"].timeout == brain.TIMEOUT_SECONDS * 1000
+
+
+def test_explain_timeout_and_offline():
+    import httpx2  # SDK が使っている HTTP の部品（httpx の分家）
+
+    timeout = _explain(httpx2.ReadTimeout("timed out"))
+    assert "秒" in timeout and "インターネット" in timeout
+    assert "インターネット" in _explain(httpx2.ConnectError("nodename nor servname provided"))

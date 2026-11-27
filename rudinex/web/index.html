@@ -70,6 +70,18 @@
   .meter { display: flex; align-items: baseline; gap: 10px; padding: 4px 12px; font-variant-numeric: tabular-nums; }
   .meter b { font-size: 18px; }
   .meter span { color: var(--ink-soft); font-size: 13px; }
+  .meter a { font-size: 13px; color: var(--blue); }
+
+  /* ── 設定 ── */
+  dialog.settings { width: min(34rem, calc(100vw - 32px)); padding: 18px 22px; border: 3px solid var(--ink); background: var(--paper); color: var(--ink); }
+  dialog.settings::backdrop { background: rgba(0, 0, 0, .35); }
+  .settings h2 { margin: 0 0 12px; font-size: 18px; }
+  .settings fieldset { border: 2px solid var(--ink); margin: 14px 0 0; padding: 8px 12px 12px; display: grid; gap: 8px; }
+  .settings legend { font-weight: 700; padding: 0 4px; }
+  .settings .key-row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .settings input[type=password] { flex: 1; min-width: 12rem; border: 2px solid var(--ink); padding: 4px 6px; font: inherit; }
+  .settings .msg-line { min-height: 1.4em; margin: 12px 0 0; font-weight: 700; }
+  .settings .close-row { display: flex; justify-content: flex-end; margin-top: 10px; }
   .spacer { flex: 1; }
   label.switch { display: flex; align-items: center; gap: 6px; font-size: 14px; cursor: pointer; }
   select { border: 2px solid var(--ink); background: var(--paper); padding: 3px 6px; }
@@ -281,9 +293,9 @@
     <label class="switch" title="AI の頭脳を切り替えます。モデルによって、使うトークンの数と値段が変わります">
       モデル <select id="model"></select>
     </label>
-    <div class="meter win" title="この起動からの合計。料金は有料枠の単価で計算した概算です">
+    <div class="meter win" title="この起動からの合計。料金は有料枠の単価で計算した推定です">
       <span>合計</span><b id="tot-tokens">0</b><span>トークン</span>
-      <span>概算</span><b id="tot-yen">¥0</b><span id="tot-usd">($0)</span>
+      <b id="tot-cost">¥0</b><a id="price-link" target="_blank" rel="noopener noreferrer" title="公式の料金表を開きます">推定</a>
     </div>
     <div class="spacer"></div>
     <label class="switch" title="オフにすると、AI はファイルを確認なしで書き込みます（コマンドの実行は、いつも確認します）">
@@ -291,7 +303,38 @@
     </label>
     <button class="btn" id="reset">会話をリセット</button>
     <button class="btn danger" id="stop" disabled>停止</button>
+    <button class="btn" id="open-settings">設定</button>
   </header>
+
+  <dialog class="settings win" id="settings" aria-labelledby="settings-title">
+    <form method="dialog">
+      <h2 id="settings-title">設定</h2>
+      <label>表示の言語
+        <select id="lang">
+          <option value="ja">日本語（金額は円）</option>
+          <option value="en">English（金額はドル）</option>
+        </select>
+      </label>
+      <p class="hint">今は、金額の通貨だけが変わります。</p>
+      <fieldset>
+        <legend>AI へのつなぎ方</legend>
+        <label><input type="radio" name="auth" value="vertex"> Google Cloud にログイン（Vertex AI）</label>
+        <label><input type="radio" name="auth" value="api_key"> API キー（Gemini API）</label>
+      </fieldset>
+      <fieldset>
+        <legend>Gemini API キー</legend>
+        <span id="key-hint"></span>
+        <div class="key-row">
+          <input type="password" id="api-key" autocomplete="off" spellcheck="false" aria-label="Gemini API キー" placeholder="ここに貼り付ける">
+          <button type="button" class="btn primary" id="save-key">保存して使う</button>
+        </div>
+        <p class="hint">キーは <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a> で作れます。
+          保存先は Rudinex のフォルダの .env です。画面には、キーの末尾の4文字だけを出します。</p>
+      </fieldset>
+      <p class="msg-line" id="settings-msg" role="status"></p>
+      <div class="close-row"><button class="btn" value="close">閉じる</button></div>
+    </form>
+  </dialog>
 
   <div class="left">
     <div class="stage win" id="stage">
@@ -399,6 +442,10 @@ const KIND_HELP = {
 const token = new URLSearchParams(location.search).get("token");
 const S = {
   selected: "context",
+  lang: "ja",             // 画面の言語（今は金額の通貨だけが変わる）
+  auth: { method: "vertex", key_hint: null },  // AI へのつなぎ方（キーそのものは来ない）
+  pricePages: {},         // モデルごとの料金表の URL
+  totals: { input: 0, output: 0, thoughts: 0, cost_usd: 0, cost_jpy: 0 },
   context: null,          // 親が最後に送った中身
   subContext: null,       // サブエージェントが最後に送った中身
   usage: [],              // ステップごとのトークンと料金
@@ -426,7 +473,8 @@ function h(tag, attrs = {}, ...children) {
 const fmt = (n) => Number(n || 0).toLocaleString("ja-JP");
 const k = (n) => (n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n));
 const yen = (v) => (v == null ? "料金未設定" : "¥" + (v < 1 ? v.toFixed(2) : v.toFixed(1)));
-const usd = (v) => (v == null ? "" : "$" + v.toFixed(4));
+const usd = (v) => (v == null ? "料金未設定" : "$" + v.toFixed(4));
+const money = (jpy, dollars) => (S.lang === "en" ? usd(dollars) : yen(jpy));  // 日本語は円、英語はドル
 // 1つの指示で使った量。同僚（サブエージェント）の分も足し込み、別にも数える
 function turnCost(turn) {
   const rows = S.usage.filter((u) => u.turn === turn);
@@ -437,11 +485,11 @@ function turnCost(turn) {
   return {
     steps: rows.length, tokens: tokens(rows), subTokens: tokens(sub), hasSub: sub.length > 0,
     jpy: known ? sum(rows, (u) => u.cost_jpy) : null, usd: known ? sum(rows, (u) => u.cost_usd) : null,
-    subJpy: known ? sum(sub, (u) => u.cost_jpy) : null,
+    subJpy: known ? sum(sub, (u) => u.cost_jpy) : null, subUsd: known ? sum(sub, (u) => u.cost_usd) : null,
   };
 }
-const costText = (c) => `${fmt(c.tokens)} トークン、概算 ${yen(c.jpy)}${c.usd == null ? "" : `（${usd(c.usd)}）`}`
-  + (c.hasSub ? `。うち同僚 ${fmt(c.subTokens)} トークン、${yen(c.subJpy)}` : "");
+const costText = (c) => `${fmt(c.tokens)} トークン、推定 ${money(c.jpy, c.usd)}`
+  + (c.hasSub ? `。うち同僚 ${fmt(c.subTokens)} トークン、${money(c.subJpy, c.subUsd)}` : "");
 const lastTurn = () => S.usage.reduce((a, u) => Math.max(a, u.turn || 0), 0);
 const whoTag = (agent) => h("span", { class: "who" + (agent === "sub" ? " sub" : "") }, agent === "sub" ? "同僚" : "Rudinex");
 
@@ -605,10 +653,10 @@ function renderInspector() {
       for (let turn = lastTurn(); turn >= 1; turn--) {
         if (S.usage.some((u) => u.turn === turn)) el.append(h("div", { class: "log-item" }, `指示 ${turn}：${costText(turnCost(turn))}`));
       }
-      const t = h("table", {}, h("tr", {}, ...["", "モデル", "入力", "うちキャッシュ", "出力", "思考", "料金（概算）"].map((x) => h("th", {}, x))));
+      const t = h("table", {}, h("tr", {}, ...["", "モデル", "入力", "うちキャッシュ", "出力", "思考", "料金（推定）"].map((x) => h("th", {}, x))));
       for (const u of S.usage) {
         t.append(h("tr", {}, h("td", {}, whoTag(u.agent), `指示 ${u.turn}・Step ${u.step}`), h("td", {}, u.model), h("td", {}, fmt(u.input)),
-          h("td", {}, fmt(u.cached)), h("td", {}, fmt(u.output)), h("td", {}, fmt(u.thoughts)), h("td", {}, `${yen(u.cost_jpy)} ${usd(u.cost_usd)}`)));
+          h("td", {}, fmt(u.cached)), h("td", {}, fmt(u.output)), h("td", {}, fmt(u.thoughts)), h("td", {}, money(u.cost_jpy, u.cost_usd))));
       }
       el.append(h("div", { class: "scroll-x" }, t), h("p", { class: "hint" }, "思考トークンは、答えを出す前にモデルが考えた分です。出力と同じ単価で課金されます。"));
     }
@@ -635,7 +683,7 @@ function renderInspector() {
     if (turn) {
       el.append(h("b", {}, `指示 ${turn} のくり返し（合計 ${costText(turnCost(turn))}）`));
       const steps = S.usage.filter((u) => u.turn === turn).map((u) => h("div", { class: "log-item" }, whoTag(u.agent),
-        `Step ${u.step}：入力 ${fmt(u.input)} / 出力 ${fmt(u.output + u.thoughts)} トークン、${yen(u.cost_jpy)}`));
+        `Step ${u.step}：入力 ${fmt(u.input)} / 出力 ${fmt(u.output + u.thoughts)} トークン、${money(u.cost_jpy, u.cost_usd)}`));
       el.append(...steps);
     }
   }
@@ -770,10 +818,12 @@ function showBanner(text) {
   document.querySelector(".app").prepend(h("div", { class: "banner win" }, text));
   $("send").disabled = true;
 }
-async function api(path, body) {
+// quiet：失敗の案内をチャットに出さない（設定の画面は、自分の中に出すため）
+async function api(path, body, quiet = false) {
   const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Rudinex-Token": token }, body: JSON.stringify(body || {}) });
-  if (res.status === 403) showBanner(await res.text());
-  else if (!res.ok) note(await res.text(), "warn");
+  if (!res.ok) res.message = await res.text();
+  if (res.status === 403) showBanner(res.message);
+  else if (!res.ok && !quiet) note(res.message, "warn");
   return res;
 }
 function setRunning(on) {
@@ -787,9 +837,15 @@ function setRunning(on) {
   }
 }
 function setTotals(t) {
+  S.totals = t;
   $("tot-tokens").textContent = fmt(t.input + t.output + t.thoughts);
-  $("tot-yen").textContent = t.cost_jpy == null ? "料金未設定" : yen(t.cost_jpy);
-  $("tot-usd").textContent = t.cost_jpy == null ? "" : `(${usd(t.cost_usd)})`;
+  $("tot-cost").textContent = t.cost_jpy == null ? "料金未設定" : money(t.cost_jpy, t.cost_usd);
+}
+// 「推定」のリンク先は、モデルとつなぎ方で変わる（Vertex AI、Gemini API、OpenAI の料金表）
+function updatePriceLink() {
+  const url = S.pricePages?.[$("model").value];
+  const a = $("price-link");
+  if (url) a.href = url; else a.removeAttribute("href");
 }
 // /state を読み込んでいる間に届いた知らせは、ここにためておき、描き直したあとで足し込む
 let buffered = null;
@@ -813,6 +869,11 @@ function renderState(st) {
   sel.replaceChildren(...st.models.map((m) => h("option", { value: m }, m)));
   sel.value = st.settings.model;
   $("confirm-write").checked = st.settings.confirm_write;
+  S.lang = st.settings.lang;
+  S.auth = st.auth;
+  S.pricePages = st.price_pages;
+  syncSettings();
+  updatePriceLink();
   setTotals(st.totals);
   S.usage = st.usage;
   S.reportedTurn = st.running ? st.turn - 1 : st.turn;  // 動いている途中の指示は、終わったときにまとめる
@@ -990,8 +1051,34 @@ $("input").addEventListener("keydown", (e) => {
 });
 $("stop").addEventListener("click", () => api("/stop"));
 $("reset").addEventListener("click", () => api("/reset"));
-$("model").addEventListener("change", (e) => { api("/settings", { model: e.target.value }); if (S.selected === "model") renderInspector(); });
+$("model").addEventListener("change", (e) => { api("/settings", { model: e.target.value }); updatePriceLink(); if (S.selected === "model") renderInspector(); });
 $("confirm-write").addEventListener("change", (e) => api("/settings", { confirm_write: e.target.checked }));
+
+// ── 設定の画面 ──
+function syncSettings() {
+  $("lang").value = S.lang;
+  for (const r of document.querySelectorAll("input[name=auth]")) r.checked = r.value === S.auth.method;
+  $("key-hint").textContent = S.auth.key_hint ? `保存してあるキー：${S.auth.key_hint}` : "キーはまだ保存していません。";
+}
+async function saveSetting(body, done) {
+  const res = await api("/settings", body, true);
+  $("settings-msg").textContent = res.ok ? done : res.message || "保存できませんでした。";
+  if (!res.ok) return syncSettings();  // 選んだものを、保存されている値に戻す
+  if ("lang" in body) { S.lang = body.lang; setTotals(S.totals); renderInspector(); return; }
+  $("api-key").value = "";
+  await loadState();  // つなぎ方が変わった（AI が止まっているときだけ受け付ける）。リンク先も描き直す
+}
+$("open-settings").addEventListener("click", () => { $("settings-msg").textContent = ""; $("settings").showModal(); });
+$("lang").addEventListener("change", (e) => saveSetting({ lang: e.target.value }, "言語を変えました。"));
+for (const r of document.querySelectorAll("input[name=auth]")) {
+  r.addEventListener("change", (e) => saveSetting({ auth: e.target.value }, "つなぎ方を切り替えました。次の指示から使います。"));
+}
+$("save-key").addEventListener("click", () => {
+  const key = $("api-key").value.trim();
+  if (!key) { $("settings-msg").textContent = "キーを貼り付けてから押してください。"; return; }
+  saveSetting({ api_key: key }, "キーを保存しました。次の指示から、このキーで動きます。");
+});
+$("api-key").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); $("save-key").click(); } });
 
 if (!token) {
   showBanner("この画面は、ターミナルに表示された URL（?token= で終わるもの）から開いてください。");

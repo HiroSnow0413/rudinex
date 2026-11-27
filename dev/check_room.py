@@ -10,6 +10,7 @@ Rudinex のサーバーをこのプロセスの中で立て、知らせ（SSE）
 スクリーンショットは dev/out/ に保存します（git の管理外）。
 """
 
+import os
 import subprocess
 import sys
 import tempfile
@@ -39,7 +40,11 @@ class Room:
     def __init__(self, browser, name: str, width: int = 1440, video: bool = False):
         self.name = name
         self.tmp = tempfile.TemporaryDirectory()
-        self.server = make_server(0, Path(self.tmp.name), TOKEN)
+        self.environ = dict(os.environ)  # 設定の保存は os.environ も変えるので、終わったら戻す
+        os.environ["GOOGLE_GENAI_USE_VERTEXAI"] = "true"
+        os.environ.pop("GEMINI_API_KEY", None)
+        self.env_path = Path(self.tmp.name) / ".env"
+        self.server = make_server(0, Path(self.tmp.name), TOKEN, env_path=self.env_path)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.session = self.server.session
         size = {"width": width, "height": 900}
@@ -81,6 +86,8 @@ class Room:
         self.server.shutdown()
         self.server.server_close()
         self.tmp.cleanup()
+        os.environ.clear()
+        os.environ.update(self.environ)
 
 
 # ── 確認 ────────────────────────────────────────────────
@@ -394,6 +401,50 @@ def check_reconnect_resets(r: Room):
     r.page.wait_for_timeout(300)
     r.page.evaluate("loadState()")  # つなぎ直したときと同じ描き直し
     r.until("!(" + BUBBLE_SHOWN + ")", 2.0, "つなぎ直したあとも、答え済みの吹き出しが残っている")
+
+
+CHECK_KEY = "AIzaCHECK_key-0123456789"
+
+
+@check
+def check_settings_api_key(r: Room):
+    # 設定の画面でキーを入れると、.env に保存され、API キー方式に切り替わる。キーそのものは画面に残らない
+    r.open()
+    assert "cloud.google.com" in (r.attr("#price-link", "href") or ""), "Vertex AI のときの料金表のリンクが違う"
+    r.page.click("#open-settings")
+    r.until("document.querySelector('#settings').open", why="設定の画面が開かない")
+    r.page.fill("#api-key", "abc def")
+    r.page.click("#save-key")
+    r.until("document.querySelector('#settings-msg').textContent.includes('形が正しくありません')", why="形の悪いキーの案内が設定の画面に出ない")
+    assert not r.page.locator(".note.warn").count(), "設定の失敗が、チャットにも出ている"
+    r.errors[:] = [e for e in r.errors if "status of 400" not in e]  # 400 はわざと起こしたもの（ブラウザがログに出す）
+    r.page.fill("#api-key", CHECK_KEY)
+    r.page.click("#save-key")
+    r.until("document.querySelector('#key-hint').textContent.includes('…6789')", why="保存したキーの末尾が出ない")
+    assert r.page.is_checked("input[name=auth][value=api_key]"), "API キー方式に切り替わっていない"
+    assert "aistudio.google.com" in (r.attr("#price-link", "href") or ""), "API キーのときの料金表のリンクが違う"
+    assert r.page.input_value("#api-key") == "", "保存したあとも、入力欄にキーが残っている"
+    assert CHECK_KEY not in r.page.content(), "キーそのものがページに残っている"
+    assert f"GEMINI_API_KEY={CHECK_KEY}" in r.env_path.read_text(), ".env に保存されていない"
+    r.shot()
+    r.page.click("input[name=auth][value=vertex]")
+    r.until("document.querySelector('#price-link').href.includes('cloud.google.com')", why="Vertex AI に戻したのにリンクが戻らない")
+
+
+@check
+def check_currency_follows_lang(r: Room):
+    # 日本語なら円、英語ならドル。表（モデルのパネル）も同じ通貨にそろえる
+    r.open()
+    r.emit("usage", step=1, model="gemini-3.8-flash", input=1000, cached=0, output=100, thoughts=0, cost_usd=0.0012, cost_jpy=0.18)
+    r.until("document.querySelector('#tot-cost').textContent.startsWith('¥')", why="日本語なのに円で出ていない")
+    r.page.click("#open-settings")
+    r.page.select_option("#lang", "en")
+    r.until("document.querySelector('#tot-cost').textContent === '$0.0012'", why="英語にしたのにドルにならない")
+    r.page.click("#settings button[value=close]")
+    r.page.evaluate("select('model')")  # モデルのパネル（ステップごとの料金の表）を開く
+    r.until("document.querySelector('#inspector').innerText.includes('$0.0012')", why="表がドルになっていない")
+    r.until("!document.body.innerText.includes('¥0.18')", why="英語なのに、どこかに円が残っている")
+    assert "RUDINEX_LANG=en" in r.env_path.read_text(), "言語が .env に保存されていない"
 
 
 def fake_agent(text, history, *, emit, approvals, settings, stop, workspace, **_):
