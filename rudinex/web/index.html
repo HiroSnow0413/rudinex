@@ -152,7 +152,6 @@
     background: repeating-linear-gradient(to top, #ffffff 0 3px, #b9c2d6 3px 4px);
     border: 2px solid var(--ink);
     border-bottom-width: 3px;
-    transition: height .6s steps(6);
     pointer-events: none;
     z-index: 2;
   }
@@ -168,7 +167,7 @@
   @keyframes bob { 50% { transform: translateY(-2%); } }
   @keyframes hop { 50% { transform: translateY(-6%); } }
   @keyframes shake { 50% { transform: translateX(4%); } }
-  @keyframes blink { 50% { filter: brightness(1.5) drop-shadow(0 0 6px #ff4d40); } }
+  @keyframes blink { 50% { filter: brightness(1.2) drop-shadow(0 0 4px rgb(255 77 64 / .6)); } }
   /* 承認の吹き出し（ロボットか同僚の頭の上に出る） */
   .ask-bubble {
     position: absolute;
@@ -528,11 +527,25 @@ function say(id, text, { think = false, ms = 0 } = {}) {
   clearTimeout(b._t);
   if (ms) b._t = setTimeout(() => b.classList.remove("show"), ms);
 }
+// トークンの数を 1000 ずつ数え上げて draw(数) を呼ぶ。一気に変わると、使っている感じが出ないため。
+// 減るとき（リセット）と、最初に描くときは、すぐ描く
+function countUp(name, to, draw) {
+  const c = (countUp[name] ||= { now: to });
+  clearInterval(c.timer);
+  if (reduced || to <= c.now) { c.now = to; draw(to); return; }
+  const step = Math.ceil((to - c.now) / 60000) * 1000;  // 増える量が多くても、60 コマ（3秒）で数え終わる
+  c.timer = setInterval(() => {
+    c.now = Math.min(to, c.now + step);
+    draw(c.now);
+    if (c.now === to) clearInterval(c.timer);
+  }, 50);
+}
 function setPapers(tokens) {
-  const el = $("papers");
-  const height = tokens ? Math.min(19, 2 + Math.log2(1 + tokens / 800) * 2.6) : 0;
-  el.style.height = height + "%";
-  el.classList.toggle("empty", !tokens);
+  countUp("papers", tokens, (n) => {
+    const el = $("papers");
+    el.style.height = (n ? Math.min(19, 2 + Math.log2(1 + n / 800) * 2.6) : 0) + "%";
+    el.classList.toggle("empty", !n);
+  });
 }
 function openToolbox(on) {
   const t = $("toolbox");
@@ -838,8 +851,12 @@ function setRunning(on) {
 }
 function setTotals(t) {
   S.totals = t;
-  $("tot-tokens").textContent = fmt(t.input + t.output + t.thoughts);
-  $("tot-cost").textContent = t.cost_jpy == null ? "料金未設定" : money(t.cost_jpy, t.cost_usd);
+  const total = t.input + t.output + t.thoughts;
+  countUp("totals", total, (n) => {
+    const r = total ? n / total : 1;  // 数えている途中の料金は、トークンの割合で出す
+    $("tot-tokens").textContent = fmt(n);
+    $("tot-cost").textContent = t.cost_jpy == null ? "料金未設定" : money(t.cost_jpy * r, t.cost_usd * r);
+  });
 }
 // 「推定」のリンク先は、モデルとつなぎ方で変わる（Vertex AI、Gemini API、OpenAI の料金表）
 function updatePriceLink() {

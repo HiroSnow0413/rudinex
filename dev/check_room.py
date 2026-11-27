@@ -432,6 +432,28 @@ def check_settings_api_key(r: Room):
 
 
 @check
+def check_tokens_count_up(r: Room):
+    # トークンの合計と資料の束は、一気に変わらず 1000 トークンずつ増える（使っている感じを出す）
+    r.open()
+    r.page.evaluate("""() => {
+      window.__seen = { tokens: new Set(), heights: new Set() };
+      setInterval(() => {
+        __seen.tokens.add(Number(document.querySelector('#tot-tokens').textContent.replace(/,/g, '')));
+        __seen.heights.add(document.querySelector('#papers').style.height);
+      }, 10);
+    }""")
+    r.emit("totals", input=4000, cached=0, output=1000, thoughts=0, cost_usd=0.01, cost_jpy=1.5)
+    r.emit("context", total=5000, sections=[], messages=[])
+    r.until("document.querySelector('#tot-tokens').textContent === '5,000'", why="合計が 5,000 にならない")
+    r.page.wait_for_timeout(300)
+    tokens, heights = r.page.evaluate("[[...__seen.tokens], [...__seen.heights]]")
+    middle = sorted(t for t in tokens if 0 < t < 5000)
+    assert len(middle) >= 3 and all(t % 1000 == 0 for t in middle), f"合計が 1000 ずつ増えていない: {sorted(tokens)}"
+    assert len(heights) >= 4, f"資料の束が少しずつ高くならない: {heights}"
+    assert r.page.evaluate("document.querySelector('#tot-cost').textContent") == "¥1.5", "数え終わった料金が合わない"
+
+
+@check
 def check_currency_follows_lang(r: Room):
     # 日本語なら円、英語ならドル。表（モデルのパネル）も同じ通貨にそろえる
     r.open()
