@@ -122,10 +122,11 @@ def split_frontmatter(text: str, keys: tuple[str, ...] = ("name", "description")
     if not m:
         return {}, [], text
     # 字下げのない行から、次の字下げのない行の手前までが1つの項目。
-    # 空行も前の項目の続きにする（| や > の説明は、段落の間に空行を入れられるため）
+    # 空行も前の項目の続きにする（| や > の説明は、段落の間に空行を入れられるため）。
+    # 字下げしない「- Read」も前の項目の続き（YAML のリストは、字下げせずに書いてもよいため）
     groups: list[list[str]] = []
     for line in m.group(1).split("\n"):
-        if groups and (line[:1] in (" ", "\t") or not line.strip()):
+        if groups and (line[:1] in (" ", "\t") or not line.strip() or line == "-" or line.startswith("- ")):
             groups[-1].append(line)
         else:
             groups.append([line])
@@ -200,6 +201,8 @@ def load_skills(root: Path) -> dict[str, dict]:
     if not folder.is_dir():
         return skills
     for path in sorted(folder.iterdir()):
+        if path.name.startswith("."):  # macOS が作る「._名前」のファイルなどは、スキルではない
+            continue
         if path.is_dir() and (path / "SKILL.md").is_file():
             skills[path.name] = _read_skill(path / "SKILL.md", path)  # 同じ名前の古い形があっても、こちらを使う
         elif path.is_file() and path.suffix == ".md":
@@ -302,7 +305,7 @@ def load_agents(root: Path) -> dict[str, dict]:
     if not folder.is_dir():
         return agents
     for path in sorted(folder.glob("*.md")):
-        if not path.is_file():
+        if not path.is_file() or path.name.startswith("."):  # macOS が作る「._名前」のファイルなどは、サブエージェントではない
             continue
         meta, raw, body = split_frontmatter(path.read_text(encoding="utf-8-sig", errors="replace"), AGENT_KEYS)
         icon = meta.get("icon", "")
@@ -323,7 +326,8 @@ def join_agent(name: str, description: str, tools: list[str], model: str, icon: 
     lines = ["---", f"name: {_scalar(name)}", f"description: {json.dumps(description, ensure_ascii=False)}"]
     if tools:
         value = ", ".join(tools)
-        lines.append(f"tools: {value if TOOLS_PLAIN.fullmatch(value) else json.dumps(value, ensure_ascii=False)}")
+        plain = TOOLS_PLAIN.fullmatch(value) and value.lower() not in YAML_WORDS
+        lines.append(f"tools: {value if plain else json.dumps(value, ensure_ascii=False)}")
     if model:
         lines.append(f"model: {_scalar(model)}")
     if icon:

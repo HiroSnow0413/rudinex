@@ -33,9 +33,8 @@ from urllib.parse import parse_qs, urlparse
 from dotenv import load_dotenv, set_key
 
 from rudinex import __version__
-from rudinex.agent import run_agent
+from rudinex.agent import SUB_TOOLS, run_agent
 from rudinex.brain import auth_method, available_models, key_hint, model_name, price_page, reset_client
-from rudinex.agent import SUB_TOOLS
 from rudinex.parts import PartError, delete_agent, delete_skill, load_agents, load_skills, map_tools, save_agent, save_skill
 from rudinex.safety import Approvals, SandboxError, resolve_in_workspace
 
@@ -49,8 +48,9 @@ API_KEY_FORM = re.compile(r"[A-Za-z0-9._-]{10,300}")  # 改行や記号を入れ
 FOLDER_NAME = re.compile(r"[\w\- ]{1,50}")  # 作業フォルダの名前。「.」や「/」を入れさせない（外に出ない、.app を開かない）
 HOME = Path(__file__).resolve().parent.parent  # rudinex フォルダ（pyproject.toml があるところ）
 PART_FOLDERS = ("skills", "agents")  # 部品の置き場所（workspace の直下）。作業フォルダには選ばせない
-TOOL_NAME = re.compile(r"[^\r\n,\"'#\[\]]{1,100}")  # サブエージェントの tools: の1つ。カンマや改行で、ほかの項目を書かせない
-MODEL_NAME = re.compile(r"[\w.\-:/@]{1,100}")
+# サブエージェントの tools: の1つと model:。改行（や改行として読まれる文字）とカンマは断る。ほかの記号は引用符で囲んで書く
+TOOL_NAME = re.compile(r"[^\x00-\x1f\x7f\x85\u2028\u2029,]{1,100}")
+MODEL_NAME = re.compile(r"[^\x00-\x1f\x7f\x85\u2028\u2029]{1,100}")
 ICONS = WEB / "img" / "icons"  # 部品のアイコンの候補（選んでいない部品の絵は、画面が決める）
 CONTENT_TYPES = {".png": "image/png", ".gif": "image/gif", ".svg": "image/svg+xml", ".webp": "image/webp"}
 
@@ -290,6 +290,8 @@ class Handler(BaseHTTPRequestHandler):
                     "name": name, **{k: a[k] for k in ("description", "body", "icon", "tools", "model")},
                     "mapped": mapped if a["tools"] else known,  # 実際に渡す道具（tools: がなければ、すべて）
                     "unknown_tools": unknown,  # Rudinex にない道具（使わない）
+                    # 名前ごとの読み替え（Read → read_file、Grep → None）。画面が、もとの名前のまま保存できるように
+                    "tool_map": {t: (map_tools([t], known)[0] or [None])[0] for t in a["tools"]},
                     "model_ok": not a["model"] or a["model"] in models,  # 選べないモデルなら、親と同じモデルで動く
                 })
             tools = [{"name": d["name"], "description": d["description"]} for d in SUB_TOOLS]
@@ -375,7 +377,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(HTTPStatus.NOT_FOUND)
 
     def _parts_save(self, path: str, body: dict) -> None:
-        """部品を作る・書き換える（skills）、消す（skills/delete）。
+        """部品を作る・書き換える（skills、agents）、消す（skills/delete、agents/delete）。
 
         AI が動いている間も受け付ける。効くのは次の指示から（システムプロンプトは指示ごとに組み立て直すため）。
         """

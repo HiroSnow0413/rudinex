@@ -380,3 +380,27 @@ def test_agent_symlink_refused(tmp_path):
             act()
         assert e.value.status == 400
     assert (root / "agents/ext.md").is_symlink() and shared.read_text(encoding="utf-8") == "---\nname: ext\ndescription: d\n---\n"
+
+
+def test_agent_tools_yaml_list_at_column_zero(tmp_path):
+    # 字下げしない「- Read」も YAML のリスト（PyYAML の書き出しの形）。別の項目と読みちがえない
+    (tmp_path / "agents").mkdir()
+    (tmp_path / "agents/c.md").write_text("---\nname: c\ndescription: d\ntools:\n- Read\n- Grep\ncolor: blue\n---\n", encoding="utf-8")
+    assert load_agents(tmp_path)["c"]["tools"] == ["Read", "Grep"]
+    save_agent(tmp_path, name="c", description="d", body="", icon="", tools=["Read"], model="", create=False)
+    text = (tmp_path / "agents/c.md").read_text(encoding="utf-8")
+    assert "tools: Read\n" in text and "- Read" not in text and "- Grep" not in text and "color: blue\n" in text
+
+
+def test_hidden_files_are_not_parts(tmp_path):
+    # macOS が外付けのディスクなどに作る「._名前」のファイルを、部品として読まない
+    (tmp_path / "agents").mkdir()
+    (tmp_path / "agents/._checker.md").write_bytes(b"\x00\x05")
+    (tmp_path / "skills").mkdir()
+    (tmp_path / "skills/._w.md").write_bytes(b"\x00\x05")
+    assert load_agents(tmp_path) == {} and load_skills(tmp_path) == {}
+
+
+def test_agent_tools_yaml_words_quoted(tmp_path):
+    save_agent(tmp_path, name="a", description="d", body="", icon="", tools=["True"], model="", create=True)
+    assert 'tools: "True"\n' in (tmp_path / "agents/a.md").read_text(encoding="utf-8")

@@ -809,12 +809,13 @@ def check_agents_editor(r: Room):
 @check
 def check_agents_editor_claude_code(r: Room):
     # Claude Code から持ち込んだファイル：読み替えた道具に印が付き、使えない道具とモデルを知らせる。保存しても消さない
-    path = put_agent(r, "reviewer", "tools: Read, Grep\nmodel: sonnet\ncolor: blue\n")
+    path = put_agent(r, "reviewer", "tools: Read, Grep, Bash(git:*)\nmodel: sonnet\ncolor: blue\n")
     r.open()
     open_agents(r)
     r.until(ITEM.format("reviewer") + " !== null", why="一覧に reviewer が出ない")
-    assert r.page.evaluate(CHECKED_TOOLS) == ["read_file"], f"Read が read_file に読み替わっていない: {r.page.evaluate(CHECKED_TOOLS)}"
+    assert r.page.evaluate(CHECKED_TOOLS) == ["read_file", "run_command"], f"読み替わっていない: {r.page.evaluate(CHECKED_TOOLS)}"
     r.until("document.querySelector('#ed-tools-note').textContent.includes('Grep')", why="Rudinex にない道具を知らせない")
+    r.until("document.querySelector('#ed-tools-note').textContent.includes('Bash(git:*) は run_command')", why="括弧の中の制限を使わないことを知らせない")
     r.until("document.querySelector('#ed-model-note').textContent.includes('sonnet')", why="選べないモデルを知らせない")
     assert r.page.input_value("#ed-model") == "sonnet", "選べないモデルが、選んだままになっていない"
     r.shot()
@@ -822,7 +823,13 @@ def check_agents_editor_claude_code(r: Room):
     r.page.click("#ed-save")
     r.until("document.querySelector('#ed-msg').textContent.includes('保存しました')", why="保存できない")
     text = path.read_text(encoding="utf-8")
-    assert "Grep" in text and "model: sonnet" in text and "color: blue" in text, text
+    # Claude Code に持ち帰れるように、もとの名前（Read、Bash(git:*)）のまま残す
+    assert 'tools: "Read, Grep, Bash(git:*)"\n' in text and "model: sonnet" in text and "color: blue" in text, text
+    r.page.uncheck("input[name=ed-tool][value=read_file]")
+    r.page.check("input[name=ed-tool][value=list_files]")
+    r.page.click("#ed-save")
+    wait_for(lambda: 'tools: "Grep, Bash(git:*), list_files"\n' in path.read_text(encoding="utf-8"),
+             f"印を外した Read が消えない、または足した道具が入らない: {path.read_text(encoding='utf-8')}")
 
 
 @check
@@ -842,6 +849,17 @@ def check_agents_editor_switch_kind(r: Room):
     open_skills(r)
     r.until("document.querySelector('#ed-body').value === '本文\\n'", why="捨てた書きかけが戻ってきた")
     assert r.page.is_hidden("#ed-tools-box"), "サブエージェントの欄が、スキルの編集画面に残っている"
+    # 書きかけのまま（ブラウザが Esc で）閉じたあと、別の種類を開こうとしたら確かめる。やめたら書きかけが残る
+    r.page.fill("#ed-body", "残す書きかけ")
+    r.page.evaluate("document.querySelector('#editor').close()")
+    asked = []
+    r.page.once("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+    r.page.click("#open-agents")
+    wait_for(lambda: asked, "別の種類を開くときに、書きかけを確かめない")
+    r.page.wait_for_timeout(300)
+    assert not r.page.evaluate("document.querySelector('#editor').open"), "やめたのに、別の種類が開いた"
+    open_skills(r)
+    assert r.page.input_value("#ed-body") == "残す書きかけ", "書きかけが消えた"
 
 
 @check
@@ -863,6 +881,11 @@ def check_sub_bubble_shows_name(r: Room):
     r.until("[...document.querySelectorAll('.bubble')].some((b) => b.textContent.includes('checker'))", why="吹き出しに名前が出ない")
     r.until("document.querySelector('#messages').innerText.includes('checker')", why="チャットに名前が出ない")
     r.shot()
+    r.emit("sub_end", agent="sub", result="報告")
+    r.emit("sub_start", agent="sub", task="見て", name="x", icon="no-such-icon")  # 候補にないアイコンは、既定の絵にする
+    r.until("[...document.querySelectorAll('.bubble img.bubble-icon')].some((i) => i.getAttribute('src') === '/img/icons/robot-blue.png')",
+            why="候補にないアイコンが、既定の絵にならない")
+    r.errors[:] = [e for e in r.errors if "404" not in e]  # 候補にない絵を読もうとした 404 はわざと
 
 
 @check
@@ -873,6 +896,10 @@ def check_confirm_write_in_settings(r: Room):
     r.page.click("#open-settings")
     r.page.uncheck("#confirm-write")
     wait_for(lambda: r.session.settings["confirm_write"] is False, "設定からオフにできない")
+    # オフの間は、部屋の柵の札でそれが分かる（上の帯から見えなくなったため）
+    r.until("document.querySelector('.tag[data-part=\"guard\"]').textContent.includes('確認なし')", why="オフにしたことが柵の札に出ない")
+    r.page.check("#confirm-write")
+    r.until("!document.querySelector('.tag[data-part=\"guard\"]').textContent.includes('確認なし')", why="オンに戻しても札が戻らない")
 
 
 # ── 実行 ────────────────────────────────────────────────

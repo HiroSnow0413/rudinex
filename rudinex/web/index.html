@@ -548,6 +548,7 @@ const S = {
   auth: { method: "vertex", key_hint: null },  // AI へのつなぎ方（キーそのものは来ない）
   rootName: "workspace", folder: "", folders: [],  // 作業フォルダ（folder が空なら workspace そのもの）
   allowAll: false,        // 全て許可（承認を待たずに通す）
+  confirmWrite: true,     // 書き込みを毎回確認する（［設定］で変える）
   pricePages: {},         // モデルごとの料金表の URL
   totals: { input: 0, output: 0, thoughts: 0, cost_usd: 0, cost_jpy: 0 },
   context: null,          // 親が最後に送った中身
@@ -624,9 +625,11 @@ function setPose(el, pose) {
 // ポーズを切り替えたときにちらつかないよう、絵を先に読んでおく
 ["robot_idle", "robot_think", "robot_tool", "robot_ask", "robot_done", "sub_sleep", "sub_work", "toolbox_open", "wrench"]
   .forEach((n) => { new Image().src = `/img/room/${n}.png`; });
-function say(id, text, { think = false, ms = 0, icon = null } = {}) {
+// fallback：絵が読めないとき（候補にないアイコンなど）に使う絵
+const useFallback = (fallback) => (e) => { if (fallback && e.target.getAttribute("src") !== fallback) e.target.setAttribute("src", fallback); };
+function say(id, text, { think = false, ms = 0, icon = null, fallback = null } = {}) {
   const b = bubbles[id];
-  b.replaceChildren(...(icon ? [h("img", { class: "bubble-icon", src: icon, alt: "" })] : []), text);
+  b.replaceChildren(...(icon ? [h("img", { class: "bubble-icon", src: icon, alt: "", onerror: useFallback(fallback) })] : []), text);
   b.classList.toggle("think", think);
   b.classList.toggle("show", !!text);
   clearTimeout(b._t);
@@ -659,7 +662,7 @@ function openToolbox(on) {
 }
 // 小物（スキルのアイコンや工具）を飛ばす。src は絵の URL、width は部屋の幅に対する %。from と to は要素か、部屋の中の位置 [x%, y%]
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-function fly(src, width, from, to) {
+function fly(src, width, from, to, fallback = null) {
   if (reduced) return;  // 動きを減らす設定のときは、飛ばさずポーズだけ変える
   const at = (p) => {
     if (Array.isArray(p)) return p;
@@ -667,7 +670,7 @@ function fly(src, width, from, to) {
     return [((r.left + r.width / 2 - s.left) / s.width) * 100, ((r.top + r.height / 3 - s.top) / s.height) * 100];
   };
   const [x0, y0] = at(from), [x1, y1] = at(to);
-  const el = h("img", { class: "sprite flying", src, alt: "", style: `left:${x0}%;top:${y0}%;width:${width}%` });
+  const el = h("img", { class: "sprite flying", src, alt: "", style: `left:${x0}%;top:${y0}%;width:${width}%`, onerror: useFallback(fallback) });
   stage.append(el);
   requestAnimationFrame(() => requestAnimationFrame(() => { el.style.left = x1 + "%"; el.style.top = y1 + "%"; }));
   setTimeout(() => el.remove(), 900);
@@ -797,7 +800,8 @@ function renderInspector() {
     el.append(S.allowAll
       ? h("div", { class: "note warn" }, h("b", {}, "いまは全て許可です。"), "コマンドの実行とファイルの書き込みを、確認なしで許可しています。",
           h("button", { class: "btn allow-all-off", type: "button", onclick: () => api("/allow_all", { on: false }) }, "全て許可をやめる"))
-      : h("p", {}, "いまは、コマンドの実行とファイルの書き込みのたびに、あなたに確認します。"));
+      : h("p", {}, S.confirmWrite ? "いまは、コマンドの実行とファイルの書き込みのたびに、あなたに確認します。"
+        : "いまは、コマンドの実行だけを確認します。ファイルの書き込みは確認しません（［設定］の「書き込みを毎回確認する」で戻せます）。"));
     el.append(h("p", { class: "hint" }, "注意：コマンドを許可すると、そのコマンドは PC 全体に触れられます（workspace の外のファイルも読めます）。許可する前に、必ず中身を読んでください。"));
     for (const g of S.guardLog.slice().reverse()) el.append(h("div", { class: "log-item" }, g));
   } else if (id === "loop") {
@@ -883,9 +887,7 @@ const askAllowAll = () => $("allow-all-dialog").showModal();
 function setAllowAll(on) {
   if (on !== S.allowAll) S.guardLog.push(on ? "全て許可にしました" : "全て許可をやめました");
   S.allowAll = on;
-  const tag = document.querySelector('.tag[data-part="guard"]');
-  tag.textContent = on ? "Guardrails（全て許可中）" : "Guardrails";
-  tag.classList.toggle("warn", on);
+  updateGuardTag();
   if (on) {  // 待っていた承認は、サーバーが許可で解いた
     for (const card of messages.querySelectorAll(".approval")) {
       if ([...card.querySelectorAll(".row button")].some((b) => !b.disabled)) {
@@ -897,6 +899,12 @@ function setAllowAll(on) {
   }
   updateGuard();
   if (S.selected === "guard") renderInspector();
+}
+// 柵の札：守りをゆるめている間は、それが分かるようにする（全て許可、書き込みの確認なし）
+function updateGuardTag() {
+  const tag = document.querySelector('.tag[data-part="guard"]');
+  tag.textContent = S.allowAll ? "Guardrails（全て許可中）" : S.confirmWrite ? "Guardrails" : "Guardrails（書き込みは確認なし）";
+  tag.classList.toggle("warn", S.allowAll || !S.confirmWrite);
 }
 function showAskBubble(req) {
   const b = $("ask-bubble");
@@ -1030,6 +1038,7 @@ function renderState(st) {
   sel.replaceChildren(...st.models.map((m) => h("option", { value: m }, m)));
   sel.value = st.settings.model;
   $("confirm-write").checked = st.settings.confirm_write;
+  S.confirmWrite = st.settings.confirm_write;
   S.lang = st.settings.lang;
   S.auth = st.auth;
   S.pricePages = st.price_pages;
@@ -1113,7 +1122,7 @@ const HANDLERS = {
   },
   skill_loaded(d) {
     S.skillsLoaded.push(d);
-    anim.push(null, () => { fly(iconUrl("skills", d.icon), 3, [76, 30], [44, 50]); say("skills", `「${d.name}」を読み込み`, { ms: 1500 }); }, 1100);
+    anim.push(null, () => { fly(iconUrl("skills", d.icon), 3, [76, 30], [44, 50], iconUrl("skills", "")); say("skills", `「${d.name}」を読み込み`, { ms: 1500 }); }, 1100);
     note(`スキル「${d.name}」${d.file ? "の資料 " + d.file + " " : ""}を読み込みました（${fmt(d.chars)} 文字が資料の束に増えます）`);
   },
   parts_changed(d) {
@@ -1145,7 +1154,7 @@ const HANDLERS = {
   sub_start(d) {
     room.subWorking = true;
     const icon = d.name ? iconUrl("agents", d.icon) : null;  // 名前のあるサブエージェントなら、名前とアイコンを出す
-    anim.push(null, () => { setPose($("sub"), "work"); say("sub", `${d.name ? d.name + "：" : ""}引き受けました`, { think: true, icon }); });
+    anim.push(null, () => { setPose($("sub"), "work"); say("sub", `${d.name ? d.name + "：" : ""}引き受けました`, { think: true, icon, fallback: iconUrl("agents", "") }); });
     S.subLog.push(`任された仕事${d.name ? "（" + d.name + "）" : ""}：${d.task}`);
     note(`${d.name ? "サブエージェント「" + d.name + "」" : "同僚（サブエージェント）"}に任せました：${d.task}`);
   },
@@ -1232,7 +1241,12 @@ $("input").addEventListener("keydown", (e) => {
 $("stop").addEventListener("click", () => api("/stop"));
 $("reset").addEventListener("click", () => api("/reset"));
 $("model").addEventListener("change", (e) => { api("/settings", { model: e.target.value }); updatePriceLink(); if (S.selected === "model") renderInspector(); });
-$("confirm-write").addEventListener("change", (e) => api("/settings", { confirm_write: e.target.checked }));
+$("confirm-write").addEventListener("change", (e) => {
+  S.confirmWrite = e.target.checked;
+  updateGuardTag();
+  if (S.selected === "guard") renderInspector();
+  api("/settings", { confirm_write: e.target.checked });
+});
 $("open-folder").addEventListener("click", () => api("/open", {}));
 $("allow-all-no").addEventListener("click", () => $("allow-all-dialog").close());
 $("allow-all-yes").addEventListener("click", () => { $("allow-all-dialog").close(); $("input").focus(); api("/allow_all", { on: true }); });
@@ -1267,7 +1281,7 @@ const EDITORS = {
       + "任された同僚は、まっさらな資料の束で動き、報告だけを返します。変更は次の指示から効きます。",
     previewLead: "親に届く、サブエージェントの一覧の1行：",
     path: (name) => `${S.rootName}/agents/${name}.md`,
-    note: () => `任されたとき、この同僚に届く台本は、基本ルール → AGENTS.md → スキルの一覧 → 下の指示（${fmt($("ed-body").value.length)} 文字）の順です。`
+    note: () => `任されたとき、この同僚に届く台本は、基本ルール → AGENTS.md → ${checkedTools().includes("use_skill") ? "スキルの一覧 → " : ""}下の指示（${fmt($("ed-body").value.length)} 文字）の順です。`
       + `道具：${checkedTools().join(", ") || "なし"}。モデル：${modelText($("ed-model").value)}。`,
   },
 };
@@ -1278,6 +1292,7 @@ const ED = { kind: "skills", items: [], icons: [], tools: [], models: [], curren
 // 選んだアイコンが候補にないとき（消された絵など）は、既定の絵を使う
 const iconOf = (it) => (ED.icons.includes(it?.icon) ? it.icon : DEFAULT_ICONS[ED.kind]);
 async function openEditor(kind) {
+  if (ED.dirty && ED.kind !== kind && !leaveOk()) return;  // 別の種類の書きかけがあれば、捨ててよいかを確かめる
   const keep = ED.dirty && ED.kind === kind;  // 書きかけのまま閉じていたら、書きかけを出す
   ED.kind = kind;
   const E = EDITORS[kind];
@@ -1290,18 +1305,20 @@ async function openEditor(kind) {
   $("ed-preview-lead").textContent = E.previewLead;
   for (const el of $("editor").querySelectorAll("[data-kind]")) el.hidden = el.dataset.kind !== kind;  // 種類ごとの欄だけを出す
   $("ed-msg").textContent = "";
-  if (!(await loadParts())) return;
+  if (!(await loadParts(kind))) return;
   if (!keep) showPart(ED.items[0]?.name ?? null);
   if (!$("editor").open) $("editor").showModal();
 }
-async function loadParts() {
-  const res = await fetch(`/parts/${ED.kind}`, { headers: { "X-Rudinex-Token": token } });
+async function loadParts(kind = ED.kind) {
+  const res = await fetch(`/parts/${kind}`, { headers: { "X-Rudinex-Token": token } });
   if (!res.ok) {
     const text = await res.text();
     if (res.status === 403) showBanner(text); else note(text, "warn");
     return false;
   }
-  Object.assign(ED, await res.json());
+  const data = await res.json();
+  if (kind !== ED.kind) return false;  // 読み込んでいる間に、別の種類が開かれた
+  Object.assign(ED, data);
   renderPartList();
   return true;
 }
@@ -1337,8 +1354,11 @@ function showAgentFields(it) {
   const on = it ? it.mapped : ED.tools.map((t) => t.name);
   $("ed-tools").replaceChildren(...ED.tools.map((t) => h("label", { title: t.description },
     h("input", { type: "checkbox", name: "ed-tool", value: t.name, ...(on.includes(t.name) ? { checked: "" } : {}) }), " ", t.name)));
-  $("ed-tools-note").textContent = it?.unknown_tools.length
-    ? `${it.unknown_tools.join("、")} は Rudinex にないので使いません（保存しても、ファイルには残します）。` : "印を外した道具は、この同僚には渡しません。";
+  const notes = [];
+  if (it?.unknown_tools.length) notes.push(`${it.unknown_tools.join("、")} は Rudinex にないので使いません。`);
+  for (const t of (it?.tools || []).filter((x) => x.includes("(") && it.tool_map[x])) notes.push(`${t} は ${it.tool_map[t]} として、括弧の中の制限なしで使います。`);
+  if (notes.length) notes.push("保存しても、ファイルにはもとの名前のまま残します。");
+  $("ed-tools-note").textContent = notes.join("") || "印を外した道具は、この同僚には渡しません。";
   const model = it?.model || "";
   const options = [["", "親と同じモデル"], ...ED.models.map((m) => [m, m])];
   if (model && !ED.models.includes(model)) options.push([model, `${model}（選べないので、親と同じモデル）`]);
@@ -1346,6 +1366,15 @@ function showAgentFields(it) {
   $("ed-model").value = model;
   $("ed-model-note").textContent = it && !it.model_ok
     ? `${model} は Rudinex で選べないので、親と同じモデルで動きます（保存しても、ファイルには残します）。` : "";
+}
+// 保存する tools：もとの名前（Read や Bash(git:*)）は、印が付いている道具のものと、Rudinex にないものを、そのまま残す
+// （Claude Code に持ち帰れるように）。新しく印を付けた道具は、Rudinex の名前で足す
+function agentTools(it, checked) {
+  const map = it?.tool_map || {};
+  if (!it?.tools.length && checked.length === ED.tools.length) return [];  // 全部に印なら、書かない（すべての意味）
+  const kept = (it?.tools || []).filter((t) => map[t] == null || checked.includes(map[t]));
+  const covered = kept.map((t) => map[t]).filter(Boolean);
+  return [...kept, ...checked.filter((t) => !covered.includes(t))];
 }
 // AI に届く形：保存する前でも、書いている内容から作って見せる
 function updatePreview() {
@@ -1367,13 +1396,12 @@ $("ed-save").addEventListener("click", async () => {
     icon: document.querySelector("input[name=ed-icon]:checked")?.value || "", create: ED.current === null,
   };
   if (ED.kind === "agents") {
-    const unknown = ED.items.find((x) => x.name === ED.current)?.unknown_tools || [];  // Rudinex にない道具の名前は、消さずに残す
-    const tools = checkedTools();
-    if (!tools.length && !unknown.length) {
+    const checked = checkedTools();
+    body.tools = agentTools(ED.items.find((x) => x.name === ED.current), checked);
+    if (!checked.length && !body.tools.length) {
       $("ed-msg").textContent = "道具を1つ以上選んでください（すべての道具を使わせるときは、全部に印を付けます）。";
       return;
     }
-    body.tools = tools.length === ED.tools.length && !unknown.length ? [] : [...tools, ...unknown];  // 全部なら書かない（すべての意味）
     body.model = $("ed-model").value;
   }
   $("ed-save").disabled = true;  // 2回押しても、2回は送らない

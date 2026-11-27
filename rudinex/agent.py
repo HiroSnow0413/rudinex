@@ -98,7 +98,7 @@ def run_agent(
     given = {t["name"] for t in tools}
     env = ToolEnv(workspace, ask=lambda kind, detail: approvals.ask(agent, kind, detail), settings=settings, emit=emit, agent=agent, stop=stop, rules=rules)
     folder = "" if workspace.resolve() == rules.resolve() else workspace.name
-    system = brain.build_system_prompt(rules, folder=folder, with_agents=agent == "main")
+    system = brain.build_system_prompt(rules, folder=folder, with_agents=agent == "main", with_skills="use_skill" in given)
     if profile:  # 台本の最後に、そのサブエージェントへの指示（役割）を足す
         system.append({"kind": "agent_prompt", "label": f"サブエージェント {profile['name']} の指示", "text": profile["body"]})
     history.append({"role": "user", "text": instruction})

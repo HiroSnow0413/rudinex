@@ -359,7 +359,8 @@ def test_parts_agents_crud(srv, tmp_path):
     item = get_json(srv, "/parts/agents")["items"][0]
     assert item == {"name": "checker", "description": "確かめる", "body": "あなたは確かめ係です。\n", "icon": "robot-green",
                     "tools": ["list_files", "read_file"], "model": "gemini-3.5-flash-lite",
-                    "mapped": ["list_files", "read_file"], "unknown_tools": [], "model_ok": True}
+                    "mapped": ["list_files", "read_file"], "unknown_tools": [], "model_ok": True,
+                    "tool_map": {"list_files": "list_files", "read_file": "read_file"}}
     assert request(srv, "POST", "/parts/agents", {**AGENT, "tools": [], "model": "", "create": False}).status == 200
     item = get_json(srv, "/parts/agents")["items"][0]
     assert (item["mapped"], item["model_ok"]) == (["list_files", "read_file", "write_file", "run_command", "use_skill"], True)
@@ -379,7 +380,7 @@ def test_parts_agents_claude_code_file(srv, tmp_path):
     {"tools": [3]},  # 文字でない
     {"tools": ["a, b"]},  # カンマを含む
     {"tools": ["a\nb"]},  # 改行を含む
-    {"model": "a b"},  # 空白を含む
+    {"model": "a\nb"},  # 改行を含む
     {"model": 3},
 ])
 def test_parts_agents_bad_request(srv, tmp_path, change):
@@ -392,3 +393,24 @@ def test_parts_agents_changed_event(srv):
     srv.session.subscribe(q)
     request(srv, "POST", "/parts/agents", AGENT).read()
     assert json.loads(q.get(timeout=2))["data"] == {"agent": "main", "kind": "agents"}
+
+
+def test_parts_agents_tool_map(srv, tmp_path):
+    # 画面が、もとの名前（Read など）のまま保存できるように、名前ごとの読み替えを返す
+    (tmp_path / "agents").mkdir()
+    (tmp_path / "agents/r.md").write_text("---\nname: r\ndescription: d\ntools: Read, Grep, Bash(git:*)\n---\n", encoding="utf-8")
+    item = get_json(srv, "/parts/agents")["items"][0]
+    assert item["tool_map"] == {"Read": "read_file", "Grep": None, "Bash(git:*)": "run_command"}
+
+
+@pytest.mark.parametrize("change, status", [
+    ({"tools": ["it's #1 [x]"]}, 200),  # 引用符や # を含む名前も、引用符で囲んで書ける
+    ({"model": "my model"}, 200),
+    ({"tools": ["a\x85b"]}, 400),  # 改行のように読まれる文字は断る
+    ({"model": "a b"}, 400),
+])
+def test_parts_agents_names_with_symbols(srv, tmp_path, change, status):
+    assert request(srv, "POST", "/parts/agents", {**AGENT, **change}).status == status
+    if status == 200:
+        item = get_json(srv, "/parts/agents")["items"][0]
+        assert item["tools"] == change.get("tools", AGENT["tools"]) and item["model"] == change.get("model", AGENT["model"])

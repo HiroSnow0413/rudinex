@@ -247,3 +247,15 @@ def test_sub_cannot_call_tool_not_given(tmp_path):
     run_agent("x", [], **deps(tmp_path, events), call=call)
     results = [e[1]["result"] for e in events if e[0] == "tool_end" and e[1]["name"] == "write_file"]
     assert results and results[0].startswith("エラー") and not (tmp_path / "x.txt").exists()
+
+
+def test_skill_list_only_when_use_skill_is_given(tmp_path):
+    # use_skill を渡さないサブエージェントには、読めないスキルの一覧を送らない（トークンのむだ）
+    (tmp_path / "skills/w").mkdir(parents=True)
+    (tmp_path / "skills/w/SKILL.md").write_text("---\nname: w\ndescription: d\n---\n本文\n", encoding="utf-8")
+    for tools, expected in (("tools: read_file\n", False), ("tools: read_file, use_skill\n", True)):
+        write_agent(tmp_path, "checker", tools)
+        seen, call = delegating("checker")
+        run_agent("x", [], **deps(tmp_path), call=call)
+        assert ("skills_index" in [s["kind"] for s in seen[1][0]]) is expected
+        assert "skills_index" in [s["kind"] for s in seen[0][0]]  # 親には送る
