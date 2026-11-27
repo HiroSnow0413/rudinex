@@ -26,16 +26,11 @@ from fnmatch import fnmatch
 from pathlib import Path
 from typing import Callable
 
+from rudinex import limits
 from rudinex.parts import check_template, load_builtin, load_custom_tools, load_skills
 from rudinex.safety import SandboxError, make_diff, resolve_in_workspace
 
-# 上限（あとで設定から変えられるように、ここに集めておく）
-MAX_RESULT_CHARS = 10_000  # 道具の結果はこの文字数まで（資料の束を厚くしすぎないため）
-MAX_LIST_FILES = 200  # list_files で出すファイルの数
-MAX_SEARCH_MATCHES = 100  # search_files で出す件数
-MAX_LINE_CHARS = 200  # search_files の結果の1行の長さ
-MAX_SEARCH_FILE_BYTES = 1_000_000  # search_files は、これより大きいファイルを読まない
-COMMAND_TIMEOUT = 60  # コマンドは 60 秒で打ち切る
+# 道具の上限（結果の長さ、一覧と検索の件数、コマンドの時間）は rudinex/limits.py にある。画面の［設定］で変えられる
 SKIP_NAMES = {"node_modules", "__pycache__"}  # 一覧と検索で飛ばすフォルダ（. で始まるものも飛ばす）
 
 
@@ -55,12 +50,12 @@ def _int(description: str) -> dict:
 DECLARATIONS = [
     {
         "name": "list_files",
-        "description": f"workspace の中にあるファイルの一覧を返す（{MAX_LIST_FILES} 件まで。. で始まるもの、node_modules、__pycache__ は出さない）。",
+        "description": "workspace の中にあるファイルの一覧を返す（多いときは途中で止め、残りの数を書く。. で始まるもの、node_modules、__pycache__ は出さない）。",
         "parameters": _params({"path": _text("一覧を見るフォルダ（workspace からの相対パス）。省略すると workspace 全体。")}, []),
     },
     {
         "name": "search_files",
-        "description": f"workspace の中のファイルの中身を、正規表現で探す。当たった行を「パス:行番号: その行」で返す（{MAX_SEARCH_MATCHES} 件まで）。"
+        "description": "workspace の中のファイルの中身を、正規表現で探す。当たった行を「パス:行番号: その行」で返す（多いときは途中で止める）。"
         "大文字と小文字を区別しないときは、pattern の頭に (?i) を付ける。",
         "parameters": _params(
             {
@@ -248,9 +243,10 @@ def list_files(env: ToolEnv, path: str = ".") -> str:
     root = env.workspace.resolve()
     files, skipped = _walk(folder)
     names = [p.relative_to(root).as_posix() for p in files]
+    most, budget = limits.get(env.settings, "list_files"), limits.get(env.settings, "result_chars") - 200
     shown, size = [], 0
     for name in names:  # 件数と文字数の上限で止める（書き置きのぶんを残しておく）
-        if len(shown) == MAX_LIST_FILES or size + len(name) + 1 > MAX_RESULT_CHARS - 200:
+        if len(shown) == most or size + len(name) + 1 > budget:
             break
         shown.append(name)
         size += len(name) + 1
@@ -272,19 +268,21 @@ def search_files(env: ToolEnv, pattern: str, path: str = ".", glob: str = "") ->
         regex, literal = re.compile(re.escape(pattern)), True
     root = env.workspace.resolve()
     globs = {glob, glob.removeprefix("**/")}  # **/*.js は、フォルダの直下の app.js にも当てる
+    most, budget = limits.get(env.settings, "search_matches"), limits.get(env.settings, "result_chars") - 200
+    line_chars, max_bytes = limits.get(env.settings, "line_chars"), limits.get(env.settings, "search_file_mb") * 1_000_000
     hits, size, stopped = [], 0, False
     for file in _walk(folder)[0]:
         rel = file.relative_to(root).as_posix()
         if glob and not any(fnmatch(file.name, g) or fnmatch(rel, g) for g in globs):
             continue
-        if file.stat().st_size > MAX_SEARCH_FILE_BYTES or not _is_text(file):
+        if file.stat().st_size > max_bytes or not _is_text(file):
             continue
         # ponytail: 終わらない正規表現（(a+)+$ など）は停止ボタンでも止まらない。大きいファイルを読まないことで小さくしてある
         for number, line in enumerate(file.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
             if not regex.search(line):
                 continue
-            hit = f"{rel}:{number}: {line[:MAX_LINE_CHARS]}"
-            if len(hits) == MAX_SEARCH_MATCHES or size + len(hit) + 1 > MAX_RESULT_CHARS - 200:
+            hit = f"{rel}:{number}: {line[:line_chars]}"
+            if len(hits) == most or size + len(hit) + 1 > budget:
                 stopped = True
                 break
             hits.append(hit)
@@ -315,7 +313,7 @@ def read_file(env: ToolEnv, path: str, start_line=None, end_line=None) -> str:
     if end is not None and first > end:
         return "エラー: start_line が end_line より大きいです。"
     last = min(end or total, total)
-    budget = MAX_RESULT_CHARS - 100 - len(path)  # 書き置きのぶんを残しておく
+    budget = limits.get(env.settings, "result_chars") - 100 - len(path)  # 書き置きのぶんを残しておく
     out, size, shown, cut = [], 0, first - 1, False
     for line in lines[first - 1:last]:  # 上限を超える手前の、行の切れ目で止める
         if size + len(line) > budget:
@@ -489,7 +487,7 @@ def run_custom_tool(env: ToolEnv, name: str, tool: dict, args: dict) -> str:
 
 
 def _execute(env: ToolEnv, command: str | list[str], shell: bool) -> str:
-    """コマンドを作業フォルダで動かし、出力を返す。60 秒で打ち切り、停止ボタンで止まる。"""
+    """コマンドを作業フォルダで動かし、出力を返す。上限の時間（既定は 60 秒）で打ち切り、停止ボタンで止まる。"""
     # 新しいプロセスグループで起動しておくと、時間切れのときに子プロセスまでまとめて止められる
     group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
     with subprocess.Popen(
@@ -503,7 +501,8 @@ def _execute(env: ToolEnv, command: str | list[str], shell: bool) -> str:
         **group,
     ) as proc:
         # 少しずつ待ちながら、停止ボタンと時間切れを確かめる
-        deadline = time.monotonic() + COMMAND_TIMEOUT
+        seconds = limits.get(env.settings, "command_seconds")
+        deadline = time.monotonic() + seconds
         while True:
             try:
                 out, err = proc.communicate(timeout=0.2)
@@ -516,7 +515,7 @@ def _execute(env: ToolEnv, command: str | list[str], shell: bool) -> str:
                     reason = (
                         "停止ボタンが押されたので、コマンドを止めました。"
                         if stopped
-                        else f"エラー: {COMMAND_TIMEOUT} 秒たっても終わらないので止めました。"
+                        else f"エラー: {seconds} 秒たっても終わらないので止めました。"
                         "サーバーのように動き続けるプログラムは、人に実行を任せてください。"
                     )
                     return f"{reason}\n--- 止めるまでの出力 ---\n{_decode(out)}\n--- エラー出力 ---\n{_decode(err)}"
@@ -564,7 +563,7 @@ def run_tool(name: str, args: dict, env: ToolEnv) -> str:
         return f"エラー: 引数が正しくありません（{e}）"
     except Exception as e:  # ファイルが無い、など
         return f"エラー: {type(e).__name__}: {e}"
-    if len(result) > MAX_RESULT_CHARS:
-        cut = len(result) - MAX_RESULT_CHARS
-        result = result[:MAX_RESULT_CHARS] + f"\n…（長すぎるので残りの {cut} 文字を切り詰めました）"
+    most = limits.get(env.settings, "result_chars")
+    if len(result) > most:
+        result = result[:most] + f"\n…（長すぎるので残りの {len(result) - most} 文字を切り詰めました）"
     return result

@@ -326,3 +326,29 @@ def test_checker_gets_no_edit_line(tmp_path):
     parent, child = seen[0][0][0]["text"], seen[1][0][0]["text"]
     assert "edit_file" in parent and "search_files" in parent
     assert "edit_file" not in child and "search_files" in child
+
+
+def test_step_limit_from_settings(tmp_path):
+    events = []
+    d = deps(tmp_path, events)
+    d["settings"]["limits"] = {"max_steps": 2}
+    always_tool = lambda s, h, t, m: reply(tool_calls=[{"name": "list_files", "args": {}}])  # noqa: E731
+    run_agent("x", [], **d, call=always_tool)
+    assert [e[1]["step"] for e in events if e[0] == "step"] == [1, 2]
+    assert events[-1] == ("limit", {"agent": "main", "max_steps": 2})
+
+
+def test_sub_steps_from_settings(tmp_path):
+    # 親は1回目に delegate、子はずっと道具を呼ぶ。子は sub_max_steps（2）で止まる
+    events = []
+    d = deps(tmp_path, events)
+    d["settings"]["limits"] = {"sub_max_steps": 2}
+
+    def call(s, hist, tools, model):
+        if "delegate" in [t["name"] for t in tools]:
+            return reply(tool_calls=[{"name": "delegate", "args": {"task": "調べて"}}]) if len(hist) == 1 else reply(text="親の答え")
+        return reply(tool_calls=[{"name": "list_files", "args": {}}])
+
+    run_agent("x", [], **d, call=call)
+    assert [e[1]["step"] for e in events if e[0] == "step" and e[1]["agent"] == "sub"] == [1, 2]
+    assert ("limit", {"agent": "sub", "max_steps": 2}) in events

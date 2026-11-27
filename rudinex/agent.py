@@ -12,7 +12,7 @@ import threading
 from pathlib import Path
 from typing import Callable
 
-from rudinex import brain
+from rudinex import brain, limits
 from rudinex.parts import load_agents, map_tools
 from rudinex.safety import Approvals
 from rudinex.tools import ToolEnv, declarations, run_tool, tool_icon
@@ -22,8 +22,7 @@ def sub_tools(root: Path) -> list[dict]:
     """サブエージェントに渡せる道具。delegate は渡さない（子がさらに子を作れないように）。"""
     return [d for d in declarations(root) if d["name"] != "delegate"]
 
-MAX_STEPS = 10  # 1つの指示で AI に問い合わせる回数の上限（親）
-SUB_MAX_STEPS = 5  # サブエージェントの上限
+# 1つの指示で AI に問い合わせる回数の上限は rudinex/limits.py にある（親は max_steps、同僚は sub_max_steps）
 
 # コンテキストの内訳で使う、種類ごとの名前
 KIND_LABELS = {
@@ -80,7 +79,7 @@ def run_agent(
     workspace: Path,
     rules: Path | None = None,
     agent: str = "main",
-    max_steps: int = MAX_STEPS,
+    max_steps: int | None = None,
     call: Callable | None = None,
     profile: dict | None = None,
 ) -> str:
@@ -88,9 +87,11 @@ def run_agent(
 
     workspace は AI がファイルを触れるフォルダ。rules は AGENTS.md と skills/ と agents/ を読むフォルダ（None なら workspace）。
     profile は名前のあるサブエージェントの設定 {"name", "body"（指示）, "tools"（None ならすべて）, "model"（None なら親と同じ）}。
+    max_steps は問い合わせる回数の上限。省くと、画面の［設定］の値（settings の max_steps）。
     """
     call = call or brain.call_model
     rules = rules or workspace
+    max_steps = limits.get(settings, "max_steps") if max_steps is None else max_steps
 
     def say(event: str, **data) -> None:  # 画面への知らせ。どのエージェントのものかを必ず付ける
         emit(event, {"agent": agent, **data})
@@ -158,7 +159,7 @@ def run_agent(
             say("tool_end", name=c["name"], result=result)  # 結果はまるごと（最後の書き置きまで見えるように）
             history.append({"role": "tool", "name": c["name"], "result": result, "id": c.get("id")})
 
-    say("limit")
+    say("limit", max_steps=max_steps)
     # 上限で止まっても、最後に書いた文章は返す（サブエージェントの報告が途中まででも親に届くように）
     last = next((h["text"] for h in reversed(history) if h["role"] == "assistant" and h["text"]), "")
     return f"{last}\n（ステップの上限に達したので、ここまでの報告です）" if last else ""
@@ -188,7 +189,7 @@ def _delegate(task: str, name: str, *, emit, approvals, settings, stop, workspac
     emit("sub_start", {"agent": "sub", "task": task, "name": name, "icon": icon})
     result = run_agent(
         task, [], emit=emit, approvals=approvals, settings=settings, stop=stop, workspace=workspace, rules=rules,
-        agent="sub", max_steps=SUB_MAX_STEPS, call=call, profile=profile,
+        agent="sub", max_steps=limits.get(settings, "sub_max_steps"), call=call, profile=profile,
     )
     result = result or "サブエージェントは報告を返さずに終わりました（ステップの上限、停止、またはエラー）。"
     emit("sub_end", {"agent": "sub", "result": result})

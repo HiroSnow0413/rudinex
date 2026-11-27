@@ -1,20 +1,21 @@
 import os
+import re
 import sys
 import threading
 import time
 
 import pytest
 
-from rudinex import tools
+from rudinex import limits, tools
 from rudinex.parts import load_skills
 from rudinex.tools import DECLARATIONS, ToolEnv, run_tool
 
 
-def env(tmp_path, approve=True, confirm=True, events=None):
+def env(tmp_path, approve=True, confirm=True, events=None, limits=None):
     return ToolEnv(
         tmp_path,
         ask=lambda kind, detail: approve,
-        settings={"confirm_write": confirm},
+        settings={"confirm_write": confirm, "limits": limits or {}},
         emit=lambda name, data: events.append((name, data)) if events is not None else None,
     )
 
@@ -89,11 +90,10 @@ def test_skills_frontmatter(tmp_path):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX のプロセスグループの確認")
-def test_timeout_kills_child_processes(tmp_path, monkeypatch):
-    monkeypatch.setattr(tools, "COMMAND_TIMEOUT", 1)
+def test_timeout_kills_child_processes(tmp_path):
     start = time.time()
-    out = run_tool("run_command", {"command": "sleep 5; echo done"}, env(tmp_path))
-    assert "止めました" in out and time.time() - start < 4  # 孫の sleep が出力をつかんだまま固まらない
+    out = run_tool("run_command", {"command": "sleep 5; echo done"}, env(tmp_path, limits={"command_seconds": 1}))
+    assert "1 秒たっても終わらないので止めました" in out and time.time() - start < 4  # 孫の sleep が出力をつかんだまま固まらない
 
 
 def test_decode_falls_back_for_cp932_output():
@@ -125,9 +125,8 @@ def test_stop_interrupts_running_command(tmp_path):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX のシェルで確認")
-def test_timeout_keeps_partial_output(tmp_path, monkeypatch):
-    monkeypatch.setattr(tools, "COMMAND_TIMEOUT", 1)
-    out = run_tool("run_command", {"command": "echo partial; sleep 5"}, env(tmp_path))
+def test_timeout_keeps_partial_output(tmp_path):
+    out = run_tool("run_command", {"command": "echo partial; sleep 5"}, env(tmp_path, limits={"command_seconds": 1}))
     assert "止めました" in out and "partial" in out
 
 
@@ -369,7 +368,7 @@ def test_read_whole_small_file_unchanged(tmp_path):
 def test_read_stops_at_line_boundary(tmp_path):
     lines_file(tmp_path, n=300, width=100)
     out = run_tool("read_file", {"path": "a.txt"}, env(tmp_path))
-    assert len(out) <= tools.MAX_RESULT_CHARS
+    assert len(out) <= limits.LIMITS["result_chars"].default
     body, note = out.rsplit("\n（", 1)
     last = body.splitlines()[-1]
     assert last == f"{last.rstrip('x')}{'x' * 100}"  # 最後の行が途中で切れていない
@@ -379,7 +378,7 @@ def test_read_stops_at_line_boundary(tmp_path):
 def test_read_one_huge_line(tmp_path):
     (tmp_path / "min.js").write_text("y" * 20_000, encoding="utf-8")
     out = run_tool("read_file", {"path": "min.js"}, env(tmp_path))
-    assert len(out) <= tools.MAX_RESULT_CHARS and "途中で止め" in out
+    assert len(out) <= limits.LIMITS["result_chars"].default and "途中で止め" in out
 
 
 @pytest.mark.parametrize("value", ["2", 2.0])
@@ -409,7 +408,7 @@ def test_list_files_limit(tmp_path):
     for i in range(250):
         (tmp_path / f"f{i:03}.txt").write_text("x")
     out = run_tool("list_files", {}, env(tmp_path))
-    assert len(out) <= tools.MAX_RESULT_CHARS and "ほかに 50 件" in out
+    assert len(out) <= limits.LIMITS["result_chars"].default and "ほかに 50 件" in out
     assert out.splitlines()[:2] == ["f000.txt", "f001.txt"] and "f199.txt" in out and "f200.txt" not in out
 
 
@@ -481,27 +480,27 @@ def test_search_glob(tmp_path):
 def test_search_limit(tmp_path):
     put(tmp_path, "a.txt", "hit\n" * 150)
     out = search(tmp_path, pattern="hit")
-    assert len(out) <= tools.MAX_RESULT_CHARS and "100 件で止めました" in out
+    assert len(out) <= limits.LIMITS["result_chars"].default and "100 件で止めました" in out
     assert "a.txt:100: hit" in out and "a.txt:101:" not in out
 
 
 def test_search_limit_by_chars(tmp_path):
     put(tmp_path, "a.txt", ("hit" + "x" * 190 + "\n") * 99)
     out = search(tmp_path, pattern="hit")
-    assert len(out) <= tools.MAX_RESULT_CHARS and "で止めました" in out
+    assert len(out) <= limits.LIMITS["result_chars"].default and "で止めました" in out
 
 
 def test_search_long_line_cut(tmp_path):
     put(tmp_path, "a.txt", "hit" + "y" * 997 + "\n")
     out = search(tmp_path, pattern="hit")
-    assert len(out.split(": ", 1)[1]) <= tools.MAX_LINE_CHARS + 1
+    assert len(out.split(": ", 1)[1]) <= limits.LIMITS["line_chars"].default + 1
 
 
 def test_search_skips_hidden_binary_big(tmp_path):
     put(tmp_path, ".git/config", "hit\n")
     put(tmp_path, "node_modules/x.js", "hit\n")
     put(tmp_path, "img.png", data=b"hit\x00\x01")
-    put(tmp_path, "big.txt", "hit\n" + "z" * tools.MAX_SEARCH_FILE_BYTES)
+    put(tmp_path, "big.txt", "hit\n" + "z" * limits.LIMITS["search_file_mb"].default * 1_000_000)
     put(tmp_path, "ok.txt", "hit\n")
     assert search(tmp_path, pattern="hit") == "ok.txt:1: hit"
 
@@ -657,3 +656,66 @@ def test_search_glob_double_star(tmp_path):
     put(tmp_path, "c.html", "hit\n")
     out = search(tmp_path, pattern="hit", glob="**/*.js")
     assert "app.js:1" in out and "src/b.js:1" in out and "c.html" not in out
+
+
+# ── 上限は画面の［設定］から変えられる（settings["limits"]） ──
+
+def test_list_files_limit_from_settings(tmp_path):
+    for i in range(15):
+        (tmp_path / f"f{i:02}.txt").write_text("x")
+    out = run_tool("list_files", {}, env(tmp_path, limits={"list_files": 10}))
+    assert "ほかに 5 件" in out and "f09.txt" in out and "f10.txt" not in out
+
+
+def test_search_limit_from_settings(tmp_path):
+    put(tmp_path, "a.txt", "hit\n" * 20)
+    out = run_tool("search_files", {"pattern": "hit"}, env(tmp_path, limits={"search_matches": 10}))
+    assert "10 件で止めました" in out and "a.txt:10: hit" in out and "a.txt:11:" not in out
+
+
+def test_search_line_chars_from_settings(tmp_path):
+    put(tmp_path, "a.txt", "hit" + "y" * 297 + "\n")
+    out = run_tool("search_files", {"pattern": "hit"}, env(tmp_path, limits={"line_chars": 50}))
+    assert len(out.split(": ", 1)[1]) == 50
+
+
+def test_search_file_mb_from_settings(tmp_path):
+    put(tmp_path, "big.txt", "hit\n" + "z" * 1_500_000)
+    assert search(tmp_path, pattern="hit").startswith("見つかりませんでした")
+    out = run_tool("search_files", {"pattern": "hit"}, env(tmp_path, limits={"search_file_mb": 2}))
+    assert out == "big.txt:1: hit"
+
+
+def test_read_budget_from_settings(tmp_path):
+    lines_file(tmp_path, n=100, width=30)
+    out = run_tool("read_file", {"path": "a.txt"}, env(tmp_path, limits={"result_chars": 1000}))
+    assert len(out) <= 1000 and "続きは start_line=" in out
+
+
+def test_result_chars_from_settings(tmp_path):
+    command = f'"{sys.executable}" -c "print(\'x\' * 5000)"'
+    out = run_tool("run_command", {"command": command}, env(tmp_path, limits={"result_chars": 1000}))
+    body, note = out.split("\n…（", 1)
+    assert len(body) == 1000 and "切り詰め" in note
+
+
+def test_smallest_result_chars_keeps_notes_inside(tmp_path):
+    # 道具の結果の長さを一番小さい 1000 にしても、書き置きまで上限の中に収まる（長いパスでも）
+    deep = "d" * 60 + "/" + "e" * 40
+    for i in range(300):
+        put(tmp_path, f"{deep}/f{i:03}.txt", "hit\n" * 5)
+    lines_file(tmp_path / deep, n=200, width=30)
+    small = env(tmp_path, limits={"result_chars": 1000})
+    listed = run_tool("list_files", {}, small)
+    found = run_tool("search_files", {"pattern": "hit"}, small)
+    read = run_tool("read_file", {"path": f"{deep}/a.txt"}, small)
+    assert len(listed) <= 1000 and "ほかに" in listed
+    assert len(found) <= 1000 and "で止めました" in found
+    assert len(read) <= 1000 and "続きは start_line=" in read
+
+
+def test_declarations_have_no_limit_numbers():
+    # 上限を変えても説明書とずれないように、説明書には数を書かない（止めたときの書き置きで知らせる）
+    for d in DECLARATIONS:
+        if d["name"] in ("list_files", "search_files"):
+            assert not re.search(r"\d+ 件", d["description"]), d["description"]
