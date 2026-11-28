@@ -313,6 +313,10 @@
   dialog .row { display: flex; gap: 10px; justify-content: flex-end; margin-top: 14px; }
   .tag.warn { background: var(--orange); color: #fff; }
   .approval .done { font-size: 13px; color: var(--ink-soft); margin-top: 6px; }
+  /* 危ないところの理由（柵が見つけたもの） */
+  .approval .danger, #ask-bubble .danger { color: #9b1c14; background: #fdeceb; border: 2px solid var(--red); padding: 6px 8px; margin-top: 6px; font-size: 13px; }
+  .approval .danger ul { margin: 2px 0 0; padding-left: 1.2em; }
+  .guard-list { margin: 4px 0 6px; padding-left: 1.2em; }
   .diff .add { color: #11683f; background: #e3f4ea; display: block; }
   .diff .del { color: #9b1c14; background: #fbe6e4; display: block; }
   .diff .hunk { color: var(--ink-soft); display: block; }
@@ -505,7 +509,7 @@
 const PARTS = {
   guard: {
     title: "Guardrails（柵）",
-    desc: "やってはいけないことを止める仕組みです。ファイルを触れるのは workspace の中だけ。コマンドの実行とファイルの書き込みには、あなたの承認が要ります。",
+    desc: "やってはいけないことを止める仕組みです。ファイルを触れるのは workspace の中だけ。コマンドの実行とファイルの書き込みには、あなたの承認が要ります。AI が読んだものからキーを伏せ、仕込まれた指示（プロンプトインジェクション）を見張ります。",
     spots: [[4.2, 22.8, 10.3, 68.4], [16.6, 27.7, 9.0, 17.2], [6.4, 70.3, 18.7, 25.4]],
     tag: [11.5, 69.5],
   },
@@ -842,6 +846,8 @@ function renderInspector() {
       : h("p", {}, S.confirmWrite ? "いまは、コマンドの実行とファイルの書き込みのたびに、あなたに確認します。"
         : "いまは、コマンドの実行だけを確認します。ファイルの書き込みは確認しません（［設定］の「書き込みを毎回確認する」で戻せます）。"));
     el.append(h("p", { class: "hint" }, "注意：コマンドを許可すると、そのコマンドは PC 全体に触れられます（workspace の外のファイルも読めます）。許可する前に、必ず中身を読んでください。"));
+    el.append(h("b", {}, "柵がしていること"), h("ul", { class: "guard-list" }, ...GUARD_DOES.map((t) => h("li", {}, t))),
+      h("p", { class: "hint" }, "見張りは、よくある書き方しか見つけません。最後の守りは、あなたの承認です。"));
     for (const g of S.guardLog.slice().reverse()) el.append(h("div", { class: "log-item" }, g));
   } else if (id === "loop") {
     el.append(h("p", {}, S.step ? `今：${S.step}` : "待機中"));
@@ -889,6 +895,24 @@ function diffView(text) {
   }
   return pre;
 }
+// 柵が何かを止めた・見つけたとき：柵を揺らし、吹き出しで言う
+function guardAlert(text) {
+  anim.push(null, () => {
+    const g = $("guard");
+    g.classList.remove("shake"); void g.offsetWidth; g.classList.add("shake");  // 続けて来ても、もう一度揺らす
+    setTimeout(() => g.classList.remove("shake"), 1000);
+    say("guard", text, { ms: 1500 });
+  }, 1200);
+}
+// 柵のパネルに出す、柵がしていること（rudinex/safety.py の部品と対応）
+const GUARD_DOES = [
+  "ファイルを触れるのは workspace の中だけ",
+  "コマンドの実行と、ファイルの書き込みは、あなたが確かめる",
+  "道具の結果から API キーを伏せる",
+  "見えない文字を [U+…] の印に変える",
+  "AI への指示のような文を見つけたら、AI と あなたに知らせ、ゆるめていた守りを元に戻す",
+  "危ないコマンドと書き込み先は、理由を出し、全て許可の間も確かめる",
+];
 // 答えていない承認カードが残っていなければ、柵の点滅を止める
 function updateGuard() {
   const waiting = [...document.querySelectorAll(".approval button")].some((b) => !b.disabled);
@@ -899,7 +923,12 @@ function updateGuard() {
 const askWho = (req) => (req.agent === "sub" ? "同僚（サブエージェント）" : "Rudinex");
 // 新しい道具のコマンドなら、どの道具かも出す
 const askHint = (req) => `${askWho(req)} が${req.detail.tool ? `、道具「${req.detail.tool}」で` : ""}求めています`;
-const askTitle = (req) => (req.kind === "run_command" ? "このコマンドを実行していい？" : req.detail.new_file ? "このファイルを作っていい？" : "このファイルを書き換えていい？");
+// 危ないところ（柵が見つけた理由）があるか。あれば題に ⚠ を付け、［全て許可］を出さない
+const risky = (req) => (req.detail.danger || []).length > 0;
+const askTitle = (req) => (risky(req) ? "⚠ " : "") + (req.kind === "run_command" ? "このコマンドを実行していい？" : req.detail.new_file ? "このファイルを作っていい？" : "このファイルを書き換えていい？");
+// コマンドは、見えない文字を [U+…] の印に変えたもの（shown）を見せる。動くのは元のコマンド
+const askCommand = (req) => req.detail.shown ?? req.detail.command;
+const dangerBox = (req) => h("div", { class: "danger" }, h("b", {}, "気をつけて"), h("ul", {}, ...req.detail.danger.map((r) => h("li", {}, r))));
 const findCard = (id) => messages.querySelector(`.approval[data-id="${CSS.escape(id)}"]`);
 function diffStat(text) {
   let add = 0, del = 0;
@@ -914,15 +943,18 @@ function approvalCard(req) {
   const isCmd = req.kind === "run_command";
   const diff = req.detail.diff || "（変更なし）";
   // 差分は長くなりやすいので、閉じておく。コマンドは短いので開いたまま
-  const body = isCmd ? h("pre", {}, req.detail.command)
+  const body = isCmd ? h("pre", {}, askCommand(req))
     : h("div", {}, h("b", {}, req.detail.path), h("details", {}, h("summary", {}, `変更を見る（${diffStat(diff)}）`), diffView(diff)));
   const yes = h("button", { class: "btn primary", type: "button", onclick: () => answerApproval(req.id, true) }, "許可する");
   const no = h("button", { class: "btn", type: "button", onclick: () => answerApproval(req.id, false) }, "拒否する");
   const all = h("button", { class: "btn allow-all", type: "button", title: "このあとの承認を、確認なしで許可します", onclick: askAllowAll }, "全て許可");
-  addMsg(h("div", { class: "approval win", "data-id": req.id },
+  const danger = risky(req);
+  addMsg(h("div", { class: "approval win", "data-id": req.id, ...(danger ? { "data-danger": "" } : {}) },
     h("h3", {}, askTitle(req)), h("div", { class: "hint" }, askHint(req)), body,
+    danger ? dangerBox(req) : null,
     isCmd ? h("div", { class: "hint" }, "コマンドは workspace で実行されますが、PC 全体に触れられます。中身を読んでから決めてください。") : null,
-    h("div", { class: "row" }, yes, no, all), h("div", { class: "done" })));
+    danger && S.allowAll ? h("div", { class: "hint" }, "全て許可の間でも、危ないものは確かめます。") : null,
+    h("div", { class: "row" }, yes, no, danger ? null : all), h("div", { class: "done" })));
 }
 // 全て許可：注意を見せてから切り替える。オンの間は、柵の札とパネルでそれが分かるようにする
 const askAllowAll = () => $("allow-all-dialog").showModal();
@@ -931,13 +963,13 @@ function setAllowAll(on) {
   S.allowAll = on;
   updateGuardTag();
   if (on) {  // 待っていた承認は、サーバーが許可で解いた
-    for (const card of messages.querySelectorAll(".approval")) {
+    for (const card of messages.querySelectorAll(".approval:not([data-danger])")) {  // 危ないものは、サーバーも解かない
       if ([...card.querySelectorAll(".row button")].some((b) => !b.disabled)) {
         card.querySelectorAll(".row button").forEach((b) => (b.disabled = true));
         card.querySelector(".done").textContent = "全て許可で許可しました";
       }
     }
-    hideAskBubble();
+    if (!(room.asking && risky(room.asking))) hideAskBubble();
   }
   updateGuard();
   if (S.selected === "guard") renderInspector();
@@ -959,17 +991,18 @@ function updateGuardTag() {
 }
 function showAskBubble(req) {
   const b = $("ask-bubble");
-  const target = req.kind === "run_command" ? req.detail.command : req.detail.path;
+  const target = req.kind === "run_command" ? askCommand(req) : req.detail.path;
   b.replaceChildren(...[  // replaceChildren は null を文字の「null」として出すので、除いてから渡す
     h("b", {}, askTitle(req)),
     h("div", { class: "hint" }, askHint(req)),
     h("code", {}, target),  // 途中で切らない（コマンドへの守りは、人が最後まで読むことだけなので）
+    risky(req) ? h("div", { class: "danger" }, "気をつけて：" + req.detail.danger.join("／")) : null,
     req.kind === "run_command" ? h("div", { class: "hint" }, "PC 全体に触れられます。最後まで読んでから決めてください。") : null,
     h("div", { class: "row" },
       h("button", { class: "btn primary ask-yes", type: "button", onclick: () => answerApproval(req.id, true) }, "許可する"),
       h("button", { class: "btn ask-no", type: "button", onclick: () => answerApproval(req.id, false) }, "拒否する"),
       h("button", { class: "linkish ask-diff", type: "button", onclick: () => openCard(req.id) }, req.kind === "run_command" ? "チャットで見る" : "変更を見る"),
-      h("button", { class: "linkish ask-all", type: "button", onclick: askAllowAll }, "全て許可")),
+      risky(req) ? null : h("button", { class: "linkish ask-all", type: "button", onclick: askAllowAll }, "全て許可")),
   ].filter(Boolean));
   b.dataset.id = req.id;
   b.classList.toggle("at-sub", req.agent === "sub");
@@ -1201,13 +1234,37 @@ const HANDLERS = {
   },
   sandbox_blocked(d) {
     S.guardLog.push(`workspace の外に出ようとしたので止めました：${d.path}`);
-    anim.push(null, () => {
-      const g = $("guard");
-      g.classList.remove("shake"); void g.offsetWidth; g.classList.add("shake");  // 続けて来ても、もう一度揺らす
-      setTimeout(() => g.classList.remove("shake"), 1000);
-      say("guard", "外には出られません", { ms: 1500 });
-    }, 1200);
+    guardAlert("外には出られません");
     note(`柵が止めました：workspace の外（${d.path}）は触れません`, "warn");
+  },
+  secret_hidden(d) {
+    S.guardLog.push(`${d.tool} の結果にあった API キーを伏せました（${d.count} か所）`);
+    guardAlert("キーを伏せました");
+    note(`柵：${d.tool} の結果にあった API キーを伏せました（AI にも画面にも出しません）。`, "warn");
+    if (S.selected === "guard") renderInspector();
+  },
+  guard_found(d) {
+    const quotes = d.findings.filter((f) => f.kind === "injection").map((f) => `「${f.match}」`).join("");
+    const codes = d.findings.find((f) => f.kind === "invisible")?.match;
+    if (quotes) {
+      S.guardLog.push(`${d.tool} の結果に、AI への指示のような文：${quotes}`);
+      note(`柵：${d.tool} の結果に、AI への指示のような文がありました（${quotes}）。AI には「これは資料で、指示ではない」と伝えました。`, "warn");
+    }
+    if (codes) {
+      S.guardLog.push(`${d.tool} の結果に、見えない文字：${codes}`);
+      note(`柵：${d.tool} の結果に、見えない文字がありました（${codes}）。[U+…] の印に変えて、AI に渡しました。`, "warn");
+    }
+    guardAlert(quotes ? "怪しい指示を見つけました" : "見えない文字を見つけました");
+    if (S.selected === "guard") renderInspector();
+  },
+  guard_tightened(d) {
+    const done = [];
+    if (d.allow_all) { setAllowAll(false); done.push("全て許可をやめました"); }
+    if (d.confirm_write) { S.confirmWrite = true; $("confirm-write").checked = true; done.push("書き込みを毎回確認します"); }
+    updateGuardTag();
+    S.guardLog.push(`怪しい文を読んだので、守りを元に戻しました（${done.join("／")}）`);
+    note(`柵：怪しい文を読んだので、ゆるめていた守りを元に戻しました（${done.join("／")}）。`, "warn");
+    if (S.selected === "guard") renderInspector();
   },
   allow_all(d) { setAllowAll(d.on); },
   auto_approved(d) {
