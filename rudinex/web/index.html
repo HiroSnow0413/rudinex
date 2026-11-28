@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rudinex — ハーネスの部屋</title>
+<link rel="icon" href="/img/logo.png">
 <style>
   :root {
     --wall: #e3e7f0;
@@ -67,6 +68,7 @@
   }
   .logo { font-size: 22px; font-weight: 700; letter-spacing: .02em; margin-right: 4px; }
   .logo small { font-size: 13px; font-weight: 400; color: var(--ink-soft); margin-left: 6px; }
+  img.logo { width: 28px; height: 28px; vertical-align: -6px; margin: 0 6px 0 0; }  /* ロゴ（タブのアイコンと同じ絵） */
   .meter { display: flex; align-items: baseline; gap: 10px; padding: 4px 12px; font-variant-numeric: tabular-nums; }
   .meter b { font-size: 18px; }
   .meter span { color: var(--ink-soft); font-size: 13px; }
@@ -342,7 +344,7 @@
 <body>
 <div class="app">
   <header>
-    <div class="logo">Rudinex<small>ハーネスの部屋</small></div>
+    <div class="logo"><img class="logo" src="/img/logo.png" alt="">Rudinex<small>ハーネスの部屋</small></div>
     <label class="switch" title="AI の頭脳を切り替えます。モデルによって、使うトークンの数と値段が変わります">
       モデル <select id="model"></select>
     </label>

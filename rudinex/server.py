@@ -65,7 +65,7 @@ OPENAI_AUTHS = ("api_key", "chatgpt")  # OpenAI へのつなぎ方
 # ChatGPT のログインから戻ってきたタブに出す、小さなページ（Rudinex の画面とは別。トークンは入れない）
 CALLBACK_PAGE = """<!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rudinex</title>
+<title>Rudinex</title><link rel="icon" href="/img/logo.png">
 <style>body{{font:16px/1.7 system-ui,sans-serif;max-width:36em;margin:15vh auto;padding:0 1.5em;color:#222}}</style>
 </head><body><h1>Rudinex</h1><p>{message}</p></body></html>
 """

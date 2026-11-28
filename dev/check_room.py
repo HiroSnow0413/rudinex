@@ -1286,6 +1286,16 @@ def check_guard_panel(r: Room):
     assert "ChatGPT のログイン情報" in r.page.inner_text("#inspector"), "柵のパネルに ChatGPT のトークンを伏せることがない"
 
 
+# ── ロゴ ────────────────────────────────────────────
+
+
+@check
+def check_logo(r: Room):
+    r.open()
+    assert r.attr("link[rel=icon]", "href") == "/img/logo.png", "タブのアイコンがない"
+    r.until("document.querySelector('header img.logo')?.naturalWidth > 0", why="左上のロゴが読み込めない")
+
+
 # ── ChatGPT にログイン ──────────────────────────────────
 
 USAGE_URL = "https://chatgpt.com/settings/usage"

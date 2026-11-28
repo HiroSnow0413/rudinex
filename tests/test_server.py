@@ -693,3 +693,16 @@ def test_saving_openai_key_switches_from_chatgpt(srv, tmp_path, monkeypatch):
     assert request(srv, "POST", "/settings", {"openai_key": "sk-proj-abcdefghijklmnop"}).status == 200
     assert "RUDINEX_OPENAI_AUTH=api_key" in env_text(tmp_path) and brain.openai_auth() == "api_key"
     assert srv.session.settings["model"] == brain.model_name()
+
+
+# ── ロゴ ──
+
+
+def test_logo_is_served(srv):
+    resp = request(srv, "GET", "/img/logo.png", token=None)
+    assert resp.status == 200 and resp.getheader("Content-Type") == "image/png" and resp.read().startswith(b"\x89PNG")
+
+
+def test_callback_page_has_icon(srv):
+    body = request(srv, "GET", "/auth/callback?state=x", token=None).read().decode()
+    assert '<link rel="icon" href="/img/logo.png">' in body
