@@ -49,6 +49,7 @@
   .btn:disabled { opacity: .45; cursor: default; }
   .btn.primary { background: var(--blue); color: #fff; }
   .btn.danger { background: var(--red); color: #fff; }
+  a.btn { display: inline-block; text-decoration: none; }  /* リンクのボタン（応援、Manage usage）に下線を出さない */
 
   /* ── 全体の配置 ── */
   .app {
@@ -96,6 +97,10 @@
   .dlg-head h2 { margin: 0; font-size: 18px; }
   .dlg-head .msg-line { flex-basis: 100%; margin: 0; font-weight: 700; }
   .dlg-head .msg-line:empty { display: none; }
+  /* 設定のタブ。選んでいるタブは、下の中身とつながって見える */
+  .tabs { flex-basis: 100%; display: flex; gap: 4px; margin: 4px 0 -10px; }
+  .tabs [role=tab] { font: inherit; font-size: 14px; padding: 4px 12px; border: 2px solid var(--ink); border-bottom: 0; background: var(--wall); color: var(--ink); cursor: pointer; }
+  .tabs [role=tab][aria-selected=true] { background: var(--paper); font-weight: 700; margin-bottom: -2px; padding-bottom: 6px; }
   dialog.editor::backdrop { background: rgba(0, 0, 0, .35); }
   .editor [hidden] { display: none !important; }
   .editor h2 { margin: 0; font-size: 18px; }
@@ -368,8 +373,14 @@
         <h2 id="settings-title">設定</h2>
         <span class="spacer"></span>
         <button class="btn" value="close">閉じる</button>
+        <div class="tabs" role="tablist" aria-label="設定の分類">
+          <button type="button" role="tab" id="tabbtn-general" data-tab="general" aria-controls="tab-general">全般</button>
+          <button type="button" role="tab" id="tabbtn-connect" data-tab="connect" aria-controls="tab-connect">AI へのつなぎ方</button>
+          <button type="button" role="tab" id="tabbtn-limits" data-tab="limits" aria-controls="tab-limits">上限</button>
+        </div>
         <p class="msg-line" id="settings-msg" role="status"></p>
       </div>
+      <div role="tabpanel" id="tab-general" aria-labelledby="tabbtn-general">
       <label>表示の言語
         <select id="lang">
           <option value="ja">日本語（金額は円）</option>
@@ -382,13 +393,13 @@
         <label><input type="checkbox" id="confirm-write" checked> 書き込みを毎回確認する</label>
         <p class="hint">オフにすると、AI はファイルを確認なしで書き込みます。コマンドの実行は、［全て許可］を選ばない限り、いつも確認します。</p>
       </fieldset>
-      <fieldset id="limits">
-        <legend>エージェントの上限</legend>
-        <div id="step-limits"></div>
-        <details id="tool-limits"><summary>道具の上限</summary></details>
-        <div><button type="button" class="btn" id="limits-reset">最初の値に戻す</button></div>
-        <p class="hint">大きくすると、1つの指示の料金が上がります。AI が動いている間は変えられません。</p>
+      <fieldset>
+        <legend>Rudinex を応援する</legend>
+        <p>Rudinex は無料で使えます。開発と保守にはお金がかかります。気に入ったら、Stripe から応援してもらえるとうれしいです。</p>
+        <div id="donate-box"></div>
       </fieldset>
+      </div>
+      <div role="tabpanel" id="tab-connect" aria-labelledby="tabbtn-connect">
       <fieldset>
         <legend>Gemini へのつなぎ方</legend>
         <label><input type="radio" name="auth" value="vertex"> Google Cloud にログイン（Vertex AI）</label>
@@ -431,6 +442,16 @@
         <legend>ローカル LLM（将来対応予定）</legend>
         <p class="hint">自分の PC で動く AI（Ollama、LM Studio）に、つなげるようにする予定です。料金がかからず、会話が PC の外に出ません。</p>
       </fieldset>
+      </div>
+      <div role="tabpanel" id="tab-limits" aria-labelledby="tabbtn-limits">
+      <fieldset id="limits">
+        <legend>エージェントの上限</legend>
+        <div id="step-limits"></div>
+        <details id="tool-limits"><summary>道具の上限</summary></details>
+        <div><button type="button" class="btn" id="limits-reset">最初の値に戻す</button></div>
+        <p class="hint">大きくすると、1つの指示の料金が上がります。AI が動いている間は変えられません。</p>
+      </fieldset>
+      </div>
     </form>
   </dialog>
 
@@ -1701,7 +1722,40 @@ async function saveSetting(body, done) {
   $("openai-key").value = "";
   await loadState();  // つなぎ方が変わった（AI が止まっているときだけ受け付ける）。リンク先も描き直す
 }
-$("open-settings").addEventListener("click", () => { $("settings-msg").textContent = ""; $("settings").showModal(); });
+// 応援（寄付）のリンク。Stripe の Payment Link を作ったら、ここと README の「応援」に書く。空のあいだは押せない
+let DONATE_URL = "";
+function renderDonate() {
+  $("donate-box").replaceChildren(DONATE_URL
+    ? h("a", { class: "btn primary", id: "donate", href: DONATE_URL, target: "_blank", rel: "noopener noreferrer" }, "応援する（Stripe）")
+    : h("button", { class: "btn", id: "donate", type: "button", disabled: "" }, "応援する（準備中）"));
+}
+// 設定のタブ（general：全般、connect：AI へのつなぎ方、limits：上限）
+const TABS = [...document.querySelectorAll("#settings [role=tab]")];
+function showTab(tab) {
+  for (const b of TABS) {
+    const on = b.dataset.tab === tab;
+    b.setAttribute("aria-selected", String(on));
+    b.tabIndex = on ? 0 : -1;
+    $(`tab-${b.dataset.tab}`).hidden = !on;
+  }
+}
+function showSettings(tab = "general") {
+  $("settings-msg").textContent = "";
+  renderDonate();
+  showTab(tab);
+  if (!$("settings").open) $("settings").showModal();
+}
+for (const b of TABS) b.addEventListener("click", () => showTab(b.dataset.tab));
+$("settings").querySelector("[role=tablist]").addEventListener("keydown", (e) => {  // 左右の矢印でタブを移る
+  const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (!step) return;
+  e.preventDefault();
+  const i = TABS.findIndex((b) => b.getAttribute("aria-selected") === "true");
+  const next = TABS[(i + step + TABS.length) % TABS.length];
+  showTab(next.dataset.tab);
+  next.focus();
+});
+$("open-settings").addEventListener("click", () => showSettings());
 
 // エージェントの上限。表（rudinex/limits.py）から入力欄を作る
 const STEP_LIMITS = ["max_steps", "sub_max_steps"];  // いつも見せる上限。道具の上限は、たたんでおく
@@ -1725,8 +1779,7 @@ function saveLimit(L, input) {
   saveSetting({ limits: { [L.name]: v } }, `${L.label}を ${v} ${L.unit}にしました。次の指示から使います。`);
 }
 function openLimits() {
-  $("settings-msg").textContent = "";
-  $("settings").showModal();
+  showSettings("limits");
   $("limit-max_steps").focus();
 }
 const limitsButton = () => h("p", {}, h("button", { class: "btn open-limits", type: "button", onclick: openLimits }, "上限を変える"));

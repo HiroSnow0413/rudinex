@@ -421,7 +421,7 @@ def check_settings_api_key(r: Room):
     # 設定の画面でキーを入れると、.env に保存され、API キー方式に切り替わる。キーそのものは画面に残らない
     r.open()
     assert "cloud.google.com" in (r.attr("#price-link", "href") or ""), "Vertex AI のときの料金表のリンクが違う"
-    r.page.click("#open-settings")
+    open_settings(r, "connect")
     r.until("document.querySelector('#settings').open", why="設定の画面が開かない")
     r.page.fill("#api-key", "abc def")
     r.page.click("#save-key")
@@ -1124,7 +1124,7 @@ def change_limit(r: Room, name: str, value: str) -> None:
 def check_limits_in_settings(r: Room):
     # ［設定］で上限を変えると、次の指示から使われ、.env に残る。範囲の外は断って、入力欄を戻す
     r.open()
-    r.page.click("#open-settings")
+    open_settings(r, "limits")
     assert r.page.locator("#limits input[type=number]").count() == 8, "上限の入力欄が8つない"
     assert r.page.locator("#tool-limits input[type=number]").count() == 6, "道具の上限が、たたむ所に入っていない"
     assert r.page.input_value("#limit-max_steps") == "10", "今の値が入っていない"
@@ -1202,7 +1202,7 @@ OPENAI_CHECK_KEY = "sk-proj-CHECK_key-0123456789"
 def check_settings_openai_key(r: Room):
     # ［設定］で OpenAI のキーを保存すると末尾だけが出る。ローカル LLM の区切りは触れない
     r.open()
-    r.page.click("#open-settings")
+    open_settings(r, "connect")
     assert "Gemini へのつなぎ方" in r.page.text_content("#settings"), "Gemini のつなぎ方の凡例が古いまま"
     assert r.page.evaluate("document.querySelector('#local-llm')?.disabled === true"), "ローカル LLM の区切りが触れる"
     assert "将来対応予定" in r.page.text_content("#local-llm"), "将来対応予定と書いていない"
@@ -1285,6 +1285,59 @@ def check_guard_panel(r: Room):
     assert "ChatGPT のログイン情報" in r.page.inner_text("#inspector"), "柵のパネルに ChatGPT のトークンを伏せることがない"
 
 
+# ── 設定のタブと応援 ────────────────────────────────────
+
+
+def open_settings(r: Room, tab: str = "general") -> None:
+    """右上の［設定］で開き、タブを選ぶ（general、connect、limits）。"""
+    r.page.click("#open-settings")
+    if tab != "general":
+        r.page.click(f"#settings [role=tab][data-tab={tab}]")
+
+
+SELECTED_TAB = "document.querySelector('#settings [role=tab][aria-selected=true]')?.dataset.tab"
+
+
+@check
+def check_settings_tabs(r: Room):
+    r.open()
+    r.page.click("#open-settings")
+    r.until(SELECTED_TAB + " === 'general'", why="最初に開くタブが全般でない")
+    for sel in ("#lang", "#confirm-write", "#donate"):
+        assert r.page.is_visible(sel), f"全般のタブに {sel} がない"
+    assert not r.page.is_visible("#api-key"), "全般のタブに API キーの欄が見えている"
+    r.page.click("#settings [role=tab][data-tab=connect]")
+    assert r.page.is_visible("#api-key") and r.page.is_visible("#openai-key") and not r.page.is_visible("#lang"), "つなぎ方のタブの中身が違う"
+    r.page.focus("#settings [role=tab][data-tab=connect]")
+    r.page.keyboard.press("ArrowRight")
+    r.until(SELECTED_TAB + " === 'limits' && document.activeElement.dataset.tab === 'limits'", why="右矢印で次のタブに移らない")
+    assert r.page.is_visible("#limit-max_steps")
+    r.shot()
+    r.page.click("#settings button[value=close]")
+    r.page.click("#open-settings")
+    r.until(SELECTED_TAB + " === 'general'", why="上限のタブで閉じたあと、全般で開かない")
+    r.page.click("#settings button[value=close]")
+    r.page.evaluate("select('loop')")
+    r.page.click("#inspector .open-limits")
+    r.until(SELECTED_TAB + " === 'limits' && document.activeElement.id === 'limit-max_steps'", why="「上限を変える」で上限のタブが開かない")
+
+
+@check
+def check_donate(r: Room):
+    r.open()
+    r.page.click("#open-settings")
+    assert "Rudinex は無料で使えます" in r.page.text_content("#tab-general")
+    assert r.page.evaluate("document.querySelector('#donate').tagName") == "BUTTON" and r.page.is_disabled("#donate"), "準備中なのに押せる"
+    assert r.page.text_content("#donate").strip() == "応援する（準備中）"
+    r.page.click("#settings button[value=close]")
+    r.page.evaluate("DONATE_URL = 'https://example.com/donate'")
+    r.page.click("#open-settings")
+    assert r.page.evaluate("document.querySelector('#donate').tagName") == "A", "URL があるのにリンクにならない"
+    assert r.attr("#donate", "href") == "https://example.com/donate" and r.attr("#donate", "target") == "_blank"
+    assert "noopener" in (r.attr("#donate", "rel") or "") and r.page.text_content("#donate").strip() == "応援する（Stripe）"
+    r.shot()
+
+
 # ── 上の帯（保存と閉じる） ──────────────────────────────
 
 
@@ -1348,7 +1401,7 @@ def fake_login(r: Room, plan: bool = True, auth: bool = False) -> None:
 @check
 def check_settings_chatgpt_logged_out(r: Room):
     r.open()
-    r.page.click("#open-settings")
+    open_settings(r, "connect")
     assert "OpenAI へのつなぎ方" in r.page.text_content("#settings"), "OpenAI のつなぎ方の欄がない"
     assert r.page.evaluate("document.querySelector('input[name=openai-auth][value=chatgpt]').disabled"), "ログインしていないのに選べる"
     assert "まだログインしていません" in r.page.text_content("#chatgpt-status")
@@ -1366,7 +1419,7 @@ def check_settings_chatgpt_logged_out(r: Room):
 def check_settings_chatgpt_logged_in(r: Room):
     fake_login(r)
     r.open()
-    r.page.click("#open-settings")
+    open_settings(r, "connect")
     status = r.page.text_content("#chatgpt-status")
     assert "st…@example.com" in status and "student@" not in r.page.content(), status
     assert r.page.is_visible("#chatgpt-logout"), "［ログアウト］がない"
