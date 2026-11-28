@@ -323,6 +323,15 @@
   .composer { border-top: 2px solid var(--ink); padding: 10px; display: grid; grid-template-columns: 1fr auto; gap: 8px; }
   .composer textarea { resize: none; height: 64px; border: 2px solid var(--ink); padding: 6px 8px; background: #fff; }
   .composer .btns { display: flex; flex-direction: column; gap: 6px; }
+  /* 文の欄の右下の「大きくする」ボタン（もう一度押すと元の大きさ） */
+  .grow-wrap { position: relative; display: grid; }
+  .grow-wrap > textarea { min-width: 0; padding-right: 34px; }
+  button.grow { position: absolute; right: 18px; bottom: 6px; width: 26px; height: 26px; padding: 0; border: 2px solid var(--ink);
+    background: var(--paper); color: var(--ink); font-size: 19px; font-weight: 700; line-height: 1; cursor: pointer; opacity: .75; }
+  button.grow:hover, button.grow:focus-visible { opacity: 1; }
+  #input.big { height: 45vh; }
+  .editor-form textarea { resize: vertical; }
+  .editor-form textarea.big { height: 70vh; }
 
   .banner { grid-column: 1 / -1; padding: 10px 14px; border-color: var(--red); }
 
@@ -1429,6 +1438,23 @@ $("input").addEventListener("keydown", (e) => {
   // 日本語の変換を確定するときの Enter では送らない
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send(); }
 });
+// 文の欄の右下に「大きくする」ボタンを付ける。押すたびに大きい・元の大きさを切り替える（引っぱって変えた高さは捨てる）
+function addGrow(area) {
+  const wrap = h("span", { class: "grow-wrap" });
+  area.replaceWith(wrap);
+  const btn = h("button", { class: "grow", type: "button", "aria-label": "大きくする", title: "大きくする" }, "⤢");
+  btn.addEventListener("click", () => {
+    area.style.height = "";
+    const big = area.classList.toggle("big");
+    const label = big ? "元の大きさに戻す" : "大きくする";
+    btn.setAttribute("aria-label", label);
+    btn.title = label;
+    btn.textContent = big ? "⤡" : "⤢";
+    area.focus();
+  });
+  wrap.append(area, btn);
+}
+for (const id of ["input", "ed-desc", "ed-params", "ed-body"]) addGrow($(id));
 $("stop").addEventListener("click", () => api("/stop"));
 $("reset").addEventListener("click", () => api("/reset"));
 $("model").addEventListener("change", (e) => {

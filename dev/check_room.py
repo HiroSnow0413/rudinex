@@ -1370,6 +1370,40 @@ def check_dialog_head_stays(r: Room):
         r.page.click("#settings button[value=close]")
 
 
+# ── 文の欄を大きくするボタン ──────────────────────────────
+
+HEIGHT = "document.querySelector('{}').getBoundingClientRect().height"
+
+
+@check
+def check_grow_button(r: Room):
+    put_skill(r, "w/SKILL.md", "---\nname: w\ndescription: 天気\n---\n本文\n")
+    r.open()
+    grow = "#input + button.grow"
+    assert r.attr(grow, "aria-label") == "大きくする", "チャットの入力欄に大きくするボタンがない"
+    r.page.click(grow)
+    r.until(HEIGHT.format("#input") + " > 200", why="チャットの入力欄が大きくならない")
+    assert r.attr(grow, "aria-label") == "元の大きさに戻す"
+    send = r.page.locator("#send").bounding_box()
+    assert send and send["y"] + send["height"] <= 900, "大きくすると送信ボタンが見えなくなる"
+    r.shot()
+    r.page.click(grow)
+    r.until(HEIGHT.format("#input") + " < 100", why="チャットの入力欄が元に戻らない")
+    open_skills(r)
+    r.until(ITEM.format("w") + " !== null", why="一覧に w が出ない")
+    body = "#ed-body + button.grow"
+    r.page.click(body)
+    r.until(HEIGHT.format("#ed-body") + " > innerHeight * 0.6", why="本文の欄が大きくならない")
+    r.shot("-editor")
+    r.page.click(body)
+    r.page.evaluate("document.querySelector('#ed-body').style.height = '300px'")  # 右下をつまんで引っぱったあと
+    r.page.click(body)
+    r.until(HEIGHT.format("#ed-body") + " > innerHeight * 0.6 && document.querySelector('#ed-body').style.height === ''",
+            why="引っぱったあとに押しても、大きくする高さにならない")
+    for sel in ("#ed-desc", "#ed-params"):
+        assert r.page.locator(f"{sel} + button.grow").count() == 1, f"{sel} に大きくするボタンがない"
+
+
 # ── Context の束 ────────────────────────────────────────
 
 PAPERS = "document.querySelector('#papers')"
