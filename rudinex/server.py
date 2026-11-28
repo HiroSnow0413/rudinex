@@ -12,10 +12,13 @@ Python に最初から入っている http.server だけで作っています。
   ・Host ヘッダーも確かめる（DNS リバインディングという攻撃への対策）
   ・workspace の中のファイルは配らない（AI が書いた JS がこの画面と同じ扱いで動かないように）
     作ったものは、［開く］で OS に開かせる（HTML はブラウザで、ほかは Finder などで場所だけを見せる）
+  ・ChatGPT のログインの戻り（/auth/callback）だけは合言葉なしで受ける（auth.openai.com から戻るブラウザは合言葉を持たない）。
+    代わりに、ログインを始めたときの乱数（state）が合うかを chatgpt.py が確かめる
 """
 
 import argparse
 import hmac
+import html
 import json
 import os
 import queue
@@ -32,10 +35,10 @@ from urllib.parse import parse_qs, urlparse
 
 from dotenv import load_dotenv, set_key
 
-from rudinex import __version__, limits
+from rudinex import __version__, chatgpt, limits
 from rudinex.agent import run_agent, sub_tools
 from rudinex.brain import (
-    auth_method, available_models, key_hint, maker, model_name, openai_key_hint, price_page, reset_client,
+    auth_method, available_models, key_hint, maker, model_name, openai_auth, openai_key_hint, price_page, reset_client,
 )
 from rudinex.parts import (
     PartError, delete_agent, delete_custom_tool, delete_skill, load_agents, load_builtin, load_skills,
@@ -58,6 +61,14 @@ PART_FOLDERS = ("skills", "agents", "tools")  # 部品の置き場所（workspac
 TOOL_NAME = re.compile(r"[^\x00-\x1f\x7f\x85\u2028\u2029,]{1,100}")
 MODEL_NAME = re.compile(r"[^\x00-\x1f\x7f\x85\u2028\u2029]{1,100}")
 ICONS = WEB / "img" / "icons"  # 部品のアイコンの候補（選んでいない部品の絵は、画面が決める）
+OPENAI_AUTHS = ("api_key", "chatgpt")  # OpenAI へのつなぎ方
+# ChatGPT のログインから戻ってきたタブに出す、小さなページ（Rudinex の画面とは別。トークンは入れない）
+CALLBACK_PAGE = """<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rudinex</title>
+<style>body{{font:16px/1.7 system-ui,sans-serif;max-width:36em;margin:15vh auto;padding:0 1.5em;color:#222}}</style>
+</head><body><h1>Rudinex</h1><p>{message}</p></body></html>
+"""
 CONTENT_TYPES = {".png": "image/png", ".gif": "image/gif", ".svg": "image/svg+xml", ".webp": "image/webp"}
 
 
@@ -190,6 +201,11 @@ class Session:
         self.last_context = None
         self.emit("reset", {"agent": "main"})
 
+    def fit_model(self) -> None:
+        """つなぎ方を変えたあと、選んでいたモデルが選べなくなっていたら、既定のモデルに戻す。"""
+        if self.settings["model"] not in available_models():
+            self.settings["model"] = model_name()
+
     def folders(self) -> list[str]:
         """作業フォルダに選べる、workspace の中のフォルダ（skills/ と、外を指すリンクは除く）。"""
         return sorted(
@@ -215,7 +231,8 @@ class Session:
             "seq": seq,
             "models": available_models(),
             "makers": {m: maker(m) for m in available_models()},  # モデルの会社（画面でまとめて並べるため）
-            "auth": {"method": auth_method(), "key_hint": key_hint(), "openai_key_hint": openai_key_hint()},  # キーそのものは返さない
+            "auth": {"method": auth_method(), "key_hint": key_hint(), "openai_key_hint": openai_key_hint(),  # キーそのものは返さない
+                     "openai_method": openai_auth(), "chatgpt": chatgpt.status()},  # ChatGPT はログインの有無と隠したメールだけ
             "price_pages": {m: price_page(m) for m in available_models()},
             "allow_all": self.approvals.all_allowed,
             "root_name": self.root.name,
@@ -270,6 +287,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, (WEB / "index.html").read_bytes(), "text/html; charset=utf-8")
         if url.path.startswith("/img/"):
             return self._image(url.path[len("/img/"):])
+        if url.path == "/auth/callback":
+            return self._callback(url.query)
         if url.path == "/events":
             # EventSource は独自ヘッダーを付けられないので、SSE だけはトークンをクエリで受け取る
             if not self._token_ok(parse_qs(url.query).get("token", [None])[0]):
@@ -408,6 +427,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True})
         if path == "/folder":
             return self._folder(body)
+        if path in ("/chatgpt/login", "/chatgpt/logout"):
+            if session.running:
+                return self._send(HTTPStatus.CONFLICT, "AI が動いている間は、つなぎ方を変えられません".encode())
+            if path == "/chatgpt/login":
+                return self._json({"url": chatgpt.start_login(self.server.server_address[1])})
+            chatgpt.logout()
+            save_env(self.server.env_path, RUDINEX_OPENAI_AUTH="api_key")
+            session.fit_model()
+            return self._json({"ok": True})
         if path == "/open":
             return self._open(body)
         if path.startswith("/parts/"):
@@ -512,6 +540,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(HTTPStatus.INTERNAL_SERVER_ERROR, "開けませんでした".encode())
         return self._json({"ok": True})
 
+    def _callback(self, query: str) -> None:
+        """ChatGPT のログインから、ブラウザが戻ってきたところ。結果を小さなページで見せ、Rudinex の画面にも知らせる。"""
+        result = chatgpt.finish_login({k: v[0] for k, v in parse_qs(query).items()})
+        if result["ok"] and result["plan"]:  # ログインしたら、そのまま ChatGPT のプランで動かす（API キーを保存したときと同じ）
+            save_env(self.server.env_path, RUDINEX_OPENAI_AUTH="chatgpt")
+            self.server.session.fit_model()
+        if result["message"] != chatgpt.NOT_OURS:  # 合わない戻り（タブの読み込み直しなど）で、画面の知らせを上書きしない
+            self.server.session.emit("chatgpt_login", {"agent": "main", **result})
+        self._send(200, CALLBACK_PAGE.format(message=html.escape(result["message"])).encode(), "text/html; charset=utf-8")
+
     def _settings(self, body: dict) -> None:
         """設定を変える。先に全部を確かめてから変える（途中まで変わった状態を残さない）。"""
         session, env_path = self.server.session, self.server.env_path
@@ -519,6 +557,7 @@ class Handler(BaseHTTPRequestHandler):
         if "model" in body and body["model"] not in available_models():  # 決めたモデル以外は受け付けない
             return bad("そのモデルは選べません")
         lang, key, auth, openai_key = body.get("lang"), body.get("api_key"), body.get("auth"), body.get("openai_key")
+        openai_method = body.get("openai_auth")
         if lang is not None and lang not in LANGS:
             return bad("その言語は選べません")
         new_limits = None
@@ -540,6 +579,13 @@ class Handler(BaseHTTPRequestHandler):
                 return bad("そのつなぎ方は選べません")
             if auth == "api_key" and key is None and not os.getenv("GEMINI_API_KEY"):
                 return bad("先に API キーを入れてください")
+        if openai_method is not None:
+            if session.running:
+                return self._send(HTTPStatus.CONFLICT, "AI が動いている間は、つなぎ方を変えられません".encode())
+            if openai_method not in OPENAI_AUTHS:
+                return bad("そのつなぎ方は選べません")
+            if openai_method == "chatgpt" and not chatgpt.status()["plan"]:
+                return bad("先に Continue with ChatGPT でログインしてください")
         if openai_key is not None:
             if session.running:
                 return self._send(HTTPStatus.CONFLICT, "AI が動いている間は、キーを変えられません".encode())
@@ -556,6 +602,9 @@ class Handler(BaseHTTPRequestHandler):
             save_env(env_path, RUDINEX_LANG=lang)
         if openai_key is not None:
             save_env(env_path, OPENAI_API_KEY=openai_key)
+        if openai_method is not None:
+            save_env(env_path, RUDINEX_OPENAI_AUTH=openai_method)
+            session.fit_model()
         if new_limits:
             session.settings["limits"] = {**session.settings["limits"], **new_limits}
             save_env(env_path, **{limits.LIMITS[name].env: str(value) for name, value in new_limits.items()})

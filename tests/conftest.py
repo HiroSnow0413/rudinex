@@ -8,4 +8,5 @@ from rudinex import chatgpt
 @pytest.fixture(autouse=True)
 def no_real_chatgpt_login(tmp_path_factory, monkeypatch):
     monkeypatch.setattr(chatgpt, "STORE", tmp_path_factory.mktemp("chatgpt") / "chatgpt.json")
-    monkeypatch.delenv("RUDINEX_OPENAI_AUTH", raising=False)
+    monkeypatch.setenv("RUDINEX_OPENAI_AUTH", "")  # 先に覚えさせる（設定の保存が os.environ に書いても、テストのあとで消えるように）
+    monkeypatch.delenv("RUDINEX_OPENAI_AUTH")

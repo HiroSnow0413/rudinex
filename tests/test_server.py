@@ -1,13 +1,16 @@
+import base64
 import http.client
 import json
+import os
 import queue
 import threading
 import time
 from pathlib import Path
+from urllib.parse import parse_qsl, urlparse
 
 import pytest
 
-from rudinex import server
+from rudinex import brain, chatgpt, server
 from rudinex.limits import LIMITS
 from rudinex.server import make_server
 
@@ -23,6 +26,9 @@ def srv(tmp_path, monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     for limit in LIMITS.values():  # 上限の保存も os.environ を変えるので、次のテストに漏らさない
         monkeypatch.delenv(limit.env, raising=False)
+    monkeypatch.setattr(chatgpt, "AUTH_BASE", "http://127.0.0.1:9")  # 本物の auth.openai.com にはつながない
+    monkeypatch.setattr(chatgpt, "API_BASE", "http://127.0.0.1:9")
+    monkeypatch.setattr(chatgpt, "_pending", None)
     s = make_server(0, tmp_path, TOKEN, env_path=tmp_path / ".env")
     threading.Thread(target=s.serve_forever, daemon=True).start()
     yield s
@@ -155,7 +161,8 @@ def test_saving_api_key_writes_env_and_switches(srv, tmp_path):
     assert "GOOGLE_CLOUD_PROJECT=p" in text  # 元の方式の設定は残す（戻せるように）
     assert env.stat().st_mode & 0o777 == 0o600  # 自分だけが読める
     state = json.loads(request(srv, "GET", "/state").read())
-    assert state["auth"] == {"method": "api_key", "key_hint": "…6789", "openai_key_hint": None}
+    assert state["auth"] == {"method": "api_key", "key_hint": "…6789", "openai_key_hint": None, "openai_method": "api_key",
+                             "chatgpt": {"logged_in": False, "plan": False, "account": None}}
     assert KEY not in json.dumps(state)
 
 
@@ -567,3 +574,111 @@ def test_openai_key_while_running(srv):
 def test_settings_accepts_openai_model(srv):
     assert request(srv, "POST", "/settings", {"model": "gpt-6-luna"}).status == 200
     assert srv.session.settings["model"] == "gpt-6-luna"
+
+
+# ── ChatGPT にログイン ──
+
+
+def login_file(plan=True):
+    """ログイン済みのファイルを置く（トークンもメールアドレスも作り物）。"""
+    claims = base64.urlsafe_b64encode(json.dumps({"email": "student@example.com"}).encode()).rstrip(b"=").decode()
+    chatgpt.save({
+        "client_id": "oaiapp_" + "x" * 25, "host_id": "urn:uuid:1", "access_token": "at-secret-" + "a" * 20,
+        "refresh_token": "rt.secret-" + "r" * 20, "id_token": f"eyJhbGciOiJSUzI1NiJ9.{claims}.c2ln",
+        "scope": chatgpt.SCOPE if plan else "openid email", "expires_at": time.time() + 3600,
+        "models": [{"slug": "gpt-6.2-sol", "display_name": "GPT-6.2-Sol"}, {"slug": "gpt-6-luna", "display_name": "GPT-6-Luna"}],
+    })
+
+
+def env_text(tmp_path) -> str:
+    env = tmp_path / ".env"
+    return env.read_text() if env.exists() else ""
+
+
+def test_chatgpt_login_returns_url(srv):
+    resp = request(srv, "POST", "/chatgpt/login", {})
+    assert resp.status == 200
+    q = dict(parse_qsl(urlparse(json.loads(resp.read())["url"]).query))
+    assert q["redirect_uri"] == f"http://127.0.0.1:{srv.server_address[1]}/auth/callback"
+    assert request(srv, "POST", "/chatgpt/login", {}, token=None).status == 403
+    srv.session.running = True
+    assert request(srv, "POST", "/chatgpt/login", {}).status == 409
+
+
+def test_callback_without_token_checks_state(srv, tmp_path):
+    request(srv, "POST", "/chatgpt/login", {}).read()
+    resp = request(srv, "GET", "/auth/callback?state=wrong&code=c", token=None)
+    assert resp.status == 200 and "Rudinex が始めたものではない" in resp.read().decode()
+    assert "access_token" not in chatgpt.load() and "RUDINEX_OPENAI_AUTH" not in env_text(tmp_path)
+    assert request(srv, "GET", "/auth/callback?state=x", token=None, host="evil.example").status == 403
+
+
+def test_callback_success_switches_and_emits(srv, tmp_path, monkeypatch):
+    got = []
+    result = {"ok": True, "plan": True, "account": "st…@example.com", "message": "<b>ログインしました</b>"}
+    monkeypatch.setattr(chatgpt, "finish_login", lambda q: got.append(q) or result)
+    events = queue.Queue()
+    srv.session.subscribe(events)
+    body = request(srv, "GET", "/auth/callback?state=s&code=c&iss=https%3A%2F%2Fauth.openai.com", token=None).read().decode()
+    assert got == [{"state": "s", "code": "c", "iss": "https://auth.openai.com"}]
+    assert "&lt;b&gt;ログインしました" in body and "<b>ログイン" not in body
+    assert "RUDINEX_OPENAI_AUTH=chatgpt" in env_text(tmp_path) and os.environ["RUDINEX_OPENAI_AUTH"] == "chatgpt"
+    msg = json.loads(events.get(timeout=2))
+    assert msg["event"] == "chatgpt_login" and msg["data"] == {"agent": "main", **result}
+
+
+def test_callback_without_plan_keeps_auth(srv, tmp_path, monkeypatch):
+    monkeypatch.setattr(chatgpt, "finish_login", lambda q: {"ok": True, "plan": False, "account": "st…@example.com", "message": "許可なし"})
+    assert request(srv, "GET", "/auth/callback?state=s", token=None).status == 200
+    assert "RUDINEX_OPENAI_AUTH" not in env_text(tmp_path)
+
+
+def test_settings_openai_auth(srv, tmp_path):
+    resp = request(srv, "POST", "/settings", {"openai_auth": "chatgpt"})
+    assert resp.status == 400 and "先に Continue with ChatGPT でログインしてください" in resp.read().decode()
+    login_file()
+    assert request(srv, "POST", "/settings", {"openai_auth": "chatgpt"}).status == 200
+    assert "RUDINEX_OPENAI_AUTH=chatgpt" in env_text(tmp_path)
+    assert request(srv, "POST", "/settings", {"model": "gpt-6.2-sol"}).status == 200
+    assert request(srv, "POST", "/settings", {"openai_auth": "api_key"}).status == 200
+    assert srv.session.settings["model"] == brain.model_name()  # ChatGPT だけのモデルは、API キーでは選べない
+    assert request(srv, "POST", "/settings", {"openai_auth": "magic"}).status == 400
+    srv.session.running = True
+    assert request(srv, "POST", "/settings", {"openai_auth": "chatgpt"}).status == 409
+
+
+def test_settings_openai_auth_needs_plan(srv):
+    login_file(plan=False)
+    assert request(srv, "POST", "/settings", {"openai_auth": "chatgpt"}).status == 400
+
+
+def test_logout_switches_back(srv, tmp_path):
+    login_file()
+    request(srv, "POST", "/settings", {"openai_auth": "chatgpt"}).read()
+    request(srv, "POST", "/settings", {"model": "gpt-6.2-sol"}).read()
+    assert request(srv, "POST", "/chatgpt/logout", {}, token=None).status == 403
+    srv.session.running = True
+    assert request(srv, "POST", "/chatgpt/logout", {}).status == 409
+    srv.session.running = False
+    assert request(srv, "POST", "/chatgpt/logout", {}).status == 200
+    assert "access_token" not in chatgpt.load() and chatgpt.load()["client_id"].startswith("oaiapp_")
+    assert "RUDINEX_OPENAI_AUTH=api_key" in env_text(tmp_path) and srv.session.settings["model"] == brain.model_name()
+
+
+def test_state_has_chatgpt_status_without_tokens(srv, monkeypatch):
+    login_file()
+    monkeypatch.setenv("RUDINEX_OPENAI_AUTH", "chatgpt")
+    raw = request(srv, "GET", "/state").read().decode()
+    state = json.loads(raw)
+    assert state["auth"]["chatgpt"] == {"logged_in": True, "plan": True, "account": "st…@example.com"}
+    assert state["auth"]["openai_method"] == "chatgpt"
+    assert "at-secret" not in raw and "rt.secret" not in raw and "student@" not in raw
+    assert "gpt-6.2-sol" in state["models"] and state["makers"]["gpt-6.2-sol"] == "openai"
+    assert state["price_pages"]["gpt-6.2-sol"] == chatgpt.USAGE_URL
+
+
+def test_chatgpt_without_login_stays_chatgpt(srv, monkeypatch):
+    monkeypatch.setenv("RUDINEX_OPENAI_AUTH", "chatgpt")  # .env は同期されたが、この PC にはログインがない
+    state = json.loads(request(srv, "GET", "/state").read())
+    assert state["auth"]["openai_method"] == "chatgpt" and state["auth"]["chatgpt"]["logged_in"] is False
+    assert state["models"][-2:] == ["gpt-6.1-sol", "gpt-6-luna"]
