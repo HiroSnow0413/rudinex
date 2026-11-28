@@ -1,7 +1,7 @@
 """制御ループ（Agent Loop）：頭脳（brain）と手足（tools）を往復させる、エージェントの心臓部。
 
   指示を受け取る
-  → AI に送る → 返事に「道具を使いたい」があれば、実行して結果を履歴に足す → また AI に送る …
+  → AI に送る → 返事に「道具を使いたい」があれば、実行し、柵が結果を調べてから履歴に足す → また AI に送る …
   → 道具を使わない返事が来たら、それが最終回答
 
 このくり返しを、ふつうの for 文で書いています。回数には上限があります（暴走を防ぐため）。
@@ -14,7 +14,7 @@ from typing import Callable
 
 from rudinex import brain, limits
 from rudinex.parts import load_agents, map_tools
-from rudinex.safety import Approvals
+from rudinex.safety import Approvals, inspect
 from rudinex.tools import ToolEnv, declarations, run_tool, tool_icon
 
 
@@ -156,6 +156,7 @@ def run_agent(
                                    settings=settings, stop=stop, workspace=workspace, rules=rules, call=call)
             else:
                 result = run_tool(c["name"], c["args"], env)
+            result = _guard(result, c["name"], say=say, approvals=approvals, settings=settings)  # 柵：AI に渡す前に調べる
             say("tool_end", name=c["name"], result=result)  # 結果はまるごと（最後の書き置きまで見えるように）
             history.append({"role": "tool", "name": c["name"], "result": result, "id": c.get("id")})
 
@@ -163,6 +164,26 @@ def run_agent(
     # 上限で止まっても、最後に書いた文章は返す（サブエージェントの報告が途中まででも親に届くように）
     last = next((h["text"] for h in reversed(history) if h["role"] == "assistant" and h["text"]), "")
     return f"{last}\n（ステップの上限に達したので、ここまでの報告です）" if last else ""
+
+
+def _guard(result: str, tool: str, *, say: Callable, approvals: Approvals, settings: dict) -> str:
+    """柵：道具の結果を調べる（rudinex/safety.py の inspect）。
+
+    見えない文字は印に変え、AI への指示のような文（プロンプトインジェクション）があれば、結果の最後に注意書きを足す。
+    見つけたら画面に知らせ、ゆるめていた守り（全て許可、書き込みの確認なし）を元に戻す。
+    """
+    result, found = inspect(result)
+    if not found:
+        return result
+    say("guard_found", tool=tool, findings=found)
+    allow_all, confirm_write = approvals.all_allowed, settings.get("confirm_write") is False
+    if allow_all:
+        approvals.allow_all(False)
+    if confirm_write:
+        settings["confirm_write"] = True
+    if allow_all or confirm_write:
+        say("guard_tightened", allow_all=allow_all, confirm_write=confirm_write)
+    return result
 
 
 def _delegate(task: str, name: str, *, emit, approvals, settings, stop, workspace, rules, call) -> str:
