@@ -28,7 +28,9 @@ from typing import Callable
 
 from rudinex import limits
 from rudinex.parts import check_template, load_builtin, load_custom_tools, load_skills
-from rudinex.safety import SandboxError, make_diff, resolve_in_workspace
+from rudinex.safety import (
+    INVISIBLE_REASON, REDACTED, SECRET_ENV, SandboxError, danger, danger_path, make_diff, redact, resolve_in_workspace, reveal,
+)
 
 # 道具の上限（結果の長さ、一覧と検索の件数、コマンドの時間）は rudinex/limits.py にある。画面の［設定］で変えられる
 SKIP_NAMES = {"node_modules", "__pycache__"}  # 一覧と検索で飛ばすフォルダ（. で始まるものも飛ばす）
@@ -270,7 +272,7 @@ def search_files(env: ToolEnv, pattern: str, path: str = ".", glob: str = "") ->
     globs = {glob, glob.removeprefix("**/")}  # **/*.js は、フォルダの直下の app.js にも当てる
     most, budget = limits.get(env.settings, "search_matches"), limits.get(env.settings, "result_chars") - 200
     line_chars, max_bytes = limits.get(env.settings, "line_chars"), limits.get(env.settings, "search_file_mb") * 1_000_000
-    hits, size, stopped = [], 0, False
+    hits, size, stopped, hidden = [], 0, False, 0
     for file in _walk(folder)[0]:
         rel = file.relative_to(root).as_posix()
         if glob and not any(fnmatch(file.name, g) or fnmatch(rel, g) for g in globs):
@@ -278,7 +280,9 @@ def search_files(env: ToolEnv, pattern: str, path: str = ".", glob: str = "") ->
         if file.stat().st_size > max_bytes or not _is_text(file):
             continue
         # ponytail: 終わらない正規表現（(a+)+$ など）は停止ボタンでも止まらない。大きいファイルを読まないことで小さくしてある
-        for number, line in enumerate(file.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+        content, n = redact(file.read_text(encoding="utf-8", errors="replace"))  # 行を切る前に、キーを伏せる
+        hidden += n
+        for number, line in enumerate(content.splitlines(), 1):
             if not regex.search(line):
                 continue
             hit = f"{rel}:{number}: {line[:line_chars]}"
@@ -291,6 +295,8 @@ def search_files(env: ToolEnv, pattern: str, path: str = ".", glob: str = "") ->
             size += len(hit) + 1
         if stopped:
             break
+    if hidden:
+        env.emit("secret_hidden", {"agent": env.agent, "tool": "search_files", "count": hidden})
     lines = hits or [f"見つかりませんでした: {pattern}"]
     if stopped:
         lines.append(f"（{len(hits)} 件で止めました。path か glob で絞ってください）")
@@ -307,7 +313,8 @@ def read_file(env: ToolEnv, path: str, start_line=None, end_line=None) -> str:
         return f"エラー: {e}"
     if target.is_file() and not _is_text(target):
         return f"エラー: 画像などの、文字でないファイルです: {path}"
-    lines = target.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+    text = _hide(env, "read_file", target.read_text(encoding="utf-8", errors="replace"))  # 行の途中で切る前に、キーを伏せる
+    lines = text.splitlines(keepends=True)
     total = len(lines)
     first = start or 1
     if first > max(total, 1):
@@ -358,6 +365,26 @@ def _writable(env: ToolEnv, path: str) -> Path:
     return target
 
 
+def _hide(env: ToolEnv, tool: str, text: str) -> str:
+    """柵：API キーを伏せる。伏せたら画面に知らせる（AI にも画面にも、キーを出さないため）。"""
+    text, count = redact(text)
+    if count:
+        env.emit("secret_hidden", {"agent": env.agent, "tool": tool, "count": count})
+    return text
+
+
+# AI が読むのは、キーを伏せたあとの中身。印のまま書き戻すと、本物のキーが消えてアプリが壊れるので断る
+WRITE_REDACTED_ERROR = (
+    f"エラー: {REDACTED} は、柵が伏せた API キーの印なので、書き込めません。"
+    "キーの行は変えずに、ほかのところだけを edit_file で直してください。キーを変える必要があれば、人に頼んでください。"
+)
+
+
+def _write_danger(path: str, text: str) -> list[str]:
+    """危ない書き込みの理由。git やエディタが自動で動かすファイルと、見えない文字。"""
+    return danger_path(path) + ([INVISIBLE_REASON] if reveal(text)[1] else [])
+
+
 def _written(env: ToolEnv, target: Path, diff: str) -> None:
     """画面に［開く］と差分を出す。"""
     env.emit("file_written", {"agent": env.agent, "path": target.relative_to(env.workspace.resolve()).as_posix(), "diff": diff})
@@ -368,11 +395,14 @@ CHANGED_WHILE_ASKING = "エラー: 承認を待つあいだに {path} が変わ�
 
 
 def write_file(env: ToolEnv, path: str, content: str) -> str:
+    if REDACTED in content:
+        return WRITE_REDACTED_ERROR
     target = _writable(env, path)
     old = target.read_text(encoding="utf-8", errors="replace") if target.exists() else ""
     diff = make_diff(path, old, content)
-    if env.settings.get("confirm_write", True):
-        if not env.ask("write_file", {"path": path, "diff": diff, "new_file": not target.exists()}):
+    risky = _write_danger(path, content)
+    if env.settings.get("confirm_write", True) or risky:  # 危ない書き込みは、確認を外していても聞く
+        if not env.ask("write_file", {"path": path, "diff": diff, "new_file": not target.exists(), "danger": risky}):
             return "ユーザーが書き込みを拒否しました。"
         if (target.read_text(encoding="utf-8", errors="replace") if target.exists() else "") != old:
             return CHANGED_WHILE_ASKING.format(path=path)
@@ -384,6 +414,8 @@ def write_file(env: ToolEnv, path: str, content: str) -> str:
 
 def edit_file(env: ToolEnv, path: str, old_text: str, new_text: str) -> str:
     """old_text をファイルの中で1か所だけ探して、new_text に置き換える。"""
+    if REDACTED in old_text or REDACTED in new_text:
+        return WRITE_REDACTED_ERROR
     target = _writable(env, path)
     if not old_text:
         return "エラー: old_text が空です。新しいファイルは write_file で作ってください。"
@@ -409,8 +441,9 @@ def edit_file(env: ToolEnv, path: str, old_text: str, new_text: str) -> str:
         return f"エラー: old_text が {count} か所以上にあります。前後の行も含めて、1か所に決まるように書いてください。"
     content = old.replace(old_text, new_text, 1)
     diff = make_diff(path, old.replace("\r\n", "\n"), content.replace("\r\n", "\n"))
-    if env.settings.get("confirm_write", True):
-        if not env.ask("write_file", {"path": path, "diff": diff, "new_file": False, "tool": "edit_file"}):
+    risky = _write_danger(path, new_text)
+    if env.settings.get("confirm_write", True) or risky:  # 危ない書き込みは、確認を外していても聞く
+        if not env.ask("write_file", {"path": path, "diff": diff, "new_file": False, "tool": "edit_file", "danger": risky}):
             return "ユーザーが書き込みを拒否しました。"
         with open(target, encoding="utf-8", newline="", errors="replace") as f:
             if f.read() != old:
@@ -449,7 +482,7 @@ def _kill_tree(proc: subprocess.Popen) -> None:
 
 def run_command(env: ToolEnv, command: str) -> str:
     # コマンドは毎回かならず人が承認する（この確認は設定で外せません）
-    if not env.ask("run_command", {"command": command}):
+    if not env.ask("run_command", {"command": command, "danger": danger(command), "shown": reveal(command)[0]}):
         return "ユーザーがコマンドの実行を拒否しました。"
     return _execute(env, command, shell=True)
 
@@ -483,7 +516,11 @@ def run_custom_tool(env: ToolEnv, name: str, tool: dict, args: dict) -> str:
     if _windows() and exe.lower().endswith((".bat", ".cmd")):
         return ("エラー: .bat と .cmd のプログラムは、新しい道具からは動かせません"
                 "（引数を cmd.exe が読むので、値の中の & などで、別のコマンドが動いてしまうため）。")
-    if not env.ask("run_command", {"command": shlex.join(argv), "tool": name}):  # 毎回、置き換えたあとのコマンドを人が承認する
+    shown = shlex.join(argv)
+    # 危ないところは、ひな形のプログラムの場所と {tools} の場所（人が書いたもので、外ではない）を外して見る
+    risky = danger(shlex.join([Path(program).name, *argv[1:]]).replace(tools_dir, "tools"))
+    # 毎回、置き換えたあとのコマンドを人が承認する
+    if not env.ask("run_command", {"command": shown, "tool": name, "danger": risky, "shown": reveal(shown)[0]}):
         return "ユーザーがコマンドの実行を拒否しました。"
     return _execute(env, [exe, *argv[1:]], shell=False)
 
@@ -499,7 +536,8 @@ def _execute(env: ToolEnv, command: str | list[str], shell: bool) -> str:
         stdin=subprocess.DEVNULL,  # 入力待ちで止まらないように、入力は渡さない
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        env={**os.environ, "PYTHONUTF8": "1"},  # 中で動く Python には UTF-8 で出力させる
+        # Rudinex の API キーは渡さない。中で動く Python には UTF-8 で出力させる
+        env={**{k: v for k, v in os.environ.items() if k not in SECRET_ENV}, "PYTHONUTF8": "1"},
         **group,
     ) as proc:
         # 少しずつ待ちながら、停止ボタンと時間切れを確かめる
@@ -560,11 +598,12 @@ def run_tool(name: str, args: dict, env: ToolEnv) -> str:
         result = func(env, **args) if func else run_custom_tool(env, name, custom, args)
     except SandboxError as e:
         env.emit("sandbox_blocked", {"agent": env.agent, "path": str(args.get("path") or args.get("file") or "")})
-        return f"エラー: {e}"
+        result = f"エラー: {e}"
     except TypeError as e:
-        return f"エラー: 引数が正しくありません（{e}）"
+        result = f"エラー: 引数が正しくありません（{e}）"
     except Exception as e:  # ファイルが無い、など
-        return f"エラー: {type(e).__name__}: {e}"
+        result = f"エラー: {type(e).__name__}: {e}"
+    result = _hide(env, name, result)  # 柵：キーを伏せてから切り詰める（キーの途中で切れて、前半が残らないように）
     most = limits.get(env.settings, "result_chars")
     if len(result) > most:
         result = result[:most] + f"\n…（長すぎるので残りの {len(result) - most} 文字を切り詰めました）"

@@ -229,7 +229,8 @@ def test_custom_tool_runs_with_approval(tmp_path):
     out = run_tool("echo-it", {"text": "こんにちは"}, e)
     assert '["こんにちは"]' in out and "終了コード: 0" in out
     # 承認のカードには、置き換えたあとのコマンドを、1つの引数だと分かる形（引用符つき）で出す
-    assert asked == [("run_command", {"command": f"{ARGV} 'こんにちは'", "tool": "echo-it"})]
+    command = f"{ARGV} 'こんにちは'"
+    assert asked == [("run_command", {"command": command, "tool": "echo-it", "danger": [], "shown": command})]
 
 
 def test_custom_tool_value_is_one_argument(tmp_path):
@@ -728,3 +729,82 @@ def test_search_first_hit_kept_with_long_path(tmp_path):
     out = run_tool("search_files", {"pattern": "hit"}, env(tmp_path, limits={"result_chars": 1000, "line_chars": 500}))
     assert not out.startswith("見つかりませんでした"), out
     assert f"{deep}/a.txt:1: hit" in out and "1 件で止めました" in out and len(out) <= 1000
+
+
+# ── 柵：キーを伏せる、危ないコマンドと書き込み ──────────────────────
+
+from rudinex.safety import REDACTED  # noqa: E402
+
+KEY = "sk-" + "k" * 30
+
+
+def test_read_file_hides_key_and_tells_screen(tmp_path):
+    (tmp_path / "a.txt").write_text(f"key={KEY}\n")
+    events = []
+    out = run_tool("read_file", {"path": "a.txt"}, env(tmp_path, events=events))
+    assert KEY not in out and REDACTED in out
+    assert ("secret_hidden", {"agent": "main", "tool": "read_file", "count": 1}) in events
+    assert [e for e, _ in events].count("secret_hidden") == 1
+
+
+def test_key_at_cut_point_leaves_no_prefix(tmp_path):
+    (tmp_path / "a.txt").write_text("x" * 879 + " " + KEY + " " + "y" * 500)  # 1 行が長く、read_file が行の途中で切る
+    out = run_tool("read_file", {"path": "a.txt"}, env(tmp_path, limits={"result_chars": 1000}))
+    assert KEY[:12] not in out
+
+
+def test_search_line_cut_leaves_no_prefix(tmp_path):
+    (tmp_path / "a.txt").write_text("find " + "x" * 179 + " " + KEY + "\n")
+    out = run_tool("search_files", {"pattern": "find"}, env(tmp_path, limits={"line_chars": 200}))
+    assert KEY[:12] not in out
+
+
+def test_command_output_hides_key(tmp_path):
+    (tmp_path / "k.txt").write_text(KEY)
+    out = run_tool("run_command", {"command": f'"{sys.executable}" -c "print(open(\'k.txt\').read())"'}, env(tmp_path))
+    assert KEY not in out and REDACTED in out
+
+
+def test_command_env_has_no_rudinex_keys(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-env-value-for-test-000000")
+    out = run_tool("run_command", {"command": f'"{sys.executable}" -c "import os; print(os.getenv(\'OPENAI_API_KEY\'))"'}, env(tmp_path))
+    assert "None" in out
+
+
+def test_command_detail_has_danger_and_shown(tmp_path):
+    asked = []
+    e = ToolEnv(tmp_path, ask=lambda k, d: asked.append(d) or False, settings={}, emit=lambda n, d: None)
+    run_tool("run_command", {"command": "rm -rf build‮"}, e)
+    assert "ファイルやフォルダをまとめて消します" in asked[0]["danger"]
+    assert asked[0]["shown"] == "rm -rf build[U+202E]" and asked[0]["command"] == "rm -rf build‮"
+
+
+def test_write_refuses_redacted_marker(tmp_path):
+    for tool, args in [("write_file", {"path": "a.html", "content": f"key={REDACTED}"}),
+                       ("edit_file", {"path": "a.html", "old_text": f"key={REDACTED}", "new_text": "x"}),
+                       ("edit_file", {"path": "a.html", "old_text": "<h1>", "new_text": f"<h1>{REDACTED}"})]:
+        (tmp_path / "a.html").write_text(f"key={KEY}\n<h1>")
+        out = run_tool(tool, args, env(tmp_path, confirm=False))
+        assert out.startswith("エラー:") and "[伏せたキー]" in out, tool
+        assert (tmp_path / "a.html").read_text() == f"key={KEY}\n<h1>"
+
+
+def test_dangerous_write_asks_even_without_confirm(tmp_path):
+    asked = []
+    e = ToolEnv(tmp_path, ask=lambda k, d: asked.append(d) or False, settings={"confirm_write": False}, emit=lambda n, d: None)
+    run_tool("write_file", {"path": ".git/hooks/pre-commit", "content": "echo hi"}, e)
+    run_tool("write_file", {"path": "a.txt", "content": "ok‮"}, e)
+    run_tool("write_file", {"path": "b.txt", "content": "ok"}, e)
+    assert [d["path"] for d in asked] == [".git/hooks/pre-commit", "a.txt"]
+    assert asked[0]["danger"] == ["git やエディタが自動で動かすファイルです"]
+    assert not (tmp_path / ".git").exists()
+
+
+def test_custom_tool_paths_are_not_outside(tmp_path):
+    # ひな形のプログラムの場所（絶対パス）と {tools}（作業フォルダの tools/）は、人が書いたもので、外を指すわけではない
+    make_tool(tmp_path, command=f"{shlex.quote(sys.executable)} {{tools}}/show.py {{text}}")
+    e, asked = ask_env(tmp_path, approve=False)
+    run_tool("echo-it", {"text": "a"}, e)
+    assert asked[0][1]["danger"] == []
+    run_tool("echo-it", {"text": "../.env"}, e)  # AI が渡した値は、ふつうに見る
+    assert "workspace の外を指しています" in asked[1][1]["danger"]
