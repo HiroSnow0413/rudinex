@@ -143,7 +143,8 @@ def status() -> dict:
 
 def models() -> list[str]:
     """ログインのときに取った、このアカウントで使えるモデル。"""
-    return [m["slug"] for m in load().get("models") or [] if isinstance(m, dict) and isinstance(m.get("slug"), str)]
+    saved = load().get("models")
+    return [m["slug"] for m in saved if isinstance(m, dict) and isinstance(m.get("slug"), str)] if isinstance(saved, list) else []
 
 
 # ── 通信 ────────────────────────────────────────────────
@@ -185,10 +186,14 @@ def _fetch_models(access_token: str) -> list[dict]:
 
 def _token_fields(token: dict) -> dict:
     """トークンの返事から、保存するものを取り出す。"""
+    try:
+        life = int(token.get("expires_in") or 3600)
+    except (TypeError, ValueError):
+        life = 3600  # 読めない期限は、決まりの1時間とみなす
     return {
         **{k: token[k] for k in TOKENS if isinstance(token.get(k), str)},
         "scope": token.get("scope") or "",
-        "expires_at": time.time() + int(token.get("expires_in") or 3600),
+        "expires_at": time.time() + life,
         "earliest_refresh_at": token.get("earliest_refresh_at"),  # この時刻（秒）より前は、切れていない限り更新しない
     }
 
@@ -261,12 +266,15 @@ def finish_login(query: dict[str, str]) -> dict:
         return fail(UNVERIFIED)
     fields = _token_fields(token)
     plan = _has_plan(fields)
-    with _lock:
-        data = {k: v for k, v in load().items() if k in KEEP}
-        data.update(client_id=client, **fields)
-        if plan:
-            data["models"] = _fetch_models(fields["access_token"])
-        save(data)
+    try:
+        with _lock:
+            data = {k: v for k, v in load().items() if k in KEEP}
+            data.update(client_id=client, **fields)
+            if plan:
+                data["models"] = _fetch_models(fields["access_token"])
+            save(data)
+    except OSError:
+        return fail("ログイン情報を保存できませんでした。~/.config/rudinex/ に書き込めるかを確かめて、もう一度ログインしてください。")
     return {"ok": True, "plan": plan, "account": _mask(claims.get("email")), "message": LOGGED_IN if plan else LOGGED_IN_NO_PLAN}
 
 
@@ -309,7 +317,7 @@ def access_token() -> str:
             return data["access_token"]
         if status_code == 0:
             raise ChatGPTError(UNREACHABLE)
-        if status_code >= 500:
+        if status_code not in (400, 401):  # 断られたのではない（混んでいる、止められた、など）。ログインは消さない
             raise ChatGPTError(f"ChatGPT のログインの更新が一時的にできません（{status_code}）。少し待ってから、もう一度送ってください。")
         newer = load()  # 断られた（refresh_token_reused など）。ほかの Rudinex が先に更新していれば、それを使う
         if newer.get("access_token") and newer.get("refresh_token") not in (None, sent):

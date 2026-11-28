@@ -600,8 +600,9 @@ class Handler(BaseHTTPRequestHandler):
         if lang is not None:
             session.settings["lang"] = lang
             save_env(env_path, RUDINEX_LANG=lang)
-        if openai_key is not None:
-            save_env(env_path, OPENAI_API_KEY=openai_key)
+        if openai_key is not None:  # キーを入れたら、そのキーで動かす（Gemini のキーと同じ）
+            save_env(env_path, OPENAI_API_KEY=openai_key, RUDINEX_OPENAI_AUTH=openai_method or "api_key")
+            session.fit_model()
         if openai_method is not None:
             save_env(env_path, RUDINEX_OPENAI_AUTH=openai_method)
             session.fit_model()

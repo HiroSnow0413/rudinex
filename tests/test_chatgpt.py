@@ -362,3 +362,35 @@ def test_logout_revokes_and_keeps_client(fake):
     assert fake.sent(REVOKE)[0]["form"]["token"] == refresh
     after = saved()
     assert set(after) == {"client_id", "host_id"} and chatgpt.status()["logged_in"] is False
+
+
+@pytest.mark.parametrize("status", [429, 408, 403])
+def test_refresh_other_failure_keeps_login(fake, status):
+    # 断られたのでなく、混んでいる・止められたなどの失敗では、ログインを消さない
+    logged_in(fake)
+    write_store({**saved(), "expires_at": time.time() - 1})
+    fake.reply(TOKEN, status, {"error": {"code": "rate_limit_exceeded"}})
+    with pytest.raises(chatgpt.ChatGPTError, match="一時的"):
+        chatgpt.access_token()
+    assert saved()["access_token"].startswith("at-1")
+
+
+def test_finish_login_never_raises(fake, monkeypatch):
+    q = begin()
+    fake.reply(TOKEN, 200, {**tokens(q["nonce"]), "expires_in": "3600s"})  # 数でない期限
+    assert chatgpt.finish_login(back(q))["ok"] and saved()["expires_at"] > time.time() + 3000
+    q = begin()
+    fake.reply(TOKEN, 200, tokens(q["nonce"]))
+
+    def read_only(data):
+        raise PermissionError("read-only")
+    monkeypatch.setattr(chatgpt, "save", read_only)
+    result = chatgpt.finish_login(back(q))
+    assert result["ok"] is False and "保存できませんでした" in result["message"]
+
+
+def test_models_tolerates_bad_shape(fake):
+    write_store({"models": 5})
+    assert chatgpt.models() == []
+    write_store({"models": [5, {"slug": 3}, {"slug": "gpt-6-luna"}]})
+    assert chatgpt.models() == ["gpt-6-luna"]

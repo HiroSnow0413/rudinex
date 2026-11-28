@@ -1741,7 +1741,7 @@ $("api-key").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.is
 $("save-openai-key").addEventListener("click", () => {
   const key = $("openai-key").value.trim();
   if (!key) { $("settings-msg").textContent = "キーを貼り付けてから押してください。"; return; }
-  saveSetting({ openai_key: key }, "キーを保存しました。上の帯で OpenAI のモデルを選ぶと、このキーで動きます。");
+  saveSetting({ openai_key: key }, "キーを保存し、OpenAI へのつなぎ方を API キーにしました。上の帯で OpenAI のモデルを選ぶと、このキーで動きます。");
 });
 $("openai-key").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); $("save-openai-key").click(); } });
 for (const r of document.querySelectorAll("input[name=openai-auth]")) {

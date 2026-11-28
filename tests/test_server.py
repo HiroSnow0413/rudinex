@@ -682,3 +682,14 @@ def test_chatgpt_without_login_stays_chatgpt(srv, monkeypatch):
     state = json.loads(request(srv, "GET", "/state").read())
     assert state["auth"]["openai_method"] == "chatgpt" and state["auth"]["chatgpt"]["logged_in"] is False
     assert state["models"][-2:] == ["gpt-6.1-sol", "gpt-6-luna"]
+
+
+def test_saving_openai_key_switches_from_chatgpt(srv, tmp_path, monkeypatch):
+    # 上限に当たったあと「API キーに切り替えられます」の案内どおり、キーを保存したら、そのキーで動く
+    monkeypatch.setenv("OPENAI_API_KEY", "")  # 保存で書かれたキーを、テストのあとで消すため
+    login_file()
+    request(srv, "POST", "/settings", {"openai_auth": "chatgpt"}).read()
+    request(srv, "POST", "/settings", {"model": "gpt-6.2-sol"}).read()
+    assert request(srv, "POST", "/settings", {"openai_key": "sk-proj-abcdefghijklmnop"}).status == 200
+    assert "RUDINEX_OPENAI_AUTH=api_key" in env_text(tmp_path) and brain.openai_auth() == "api_key"
+    assert srv.session.settings["model"] == brain.model_name()
