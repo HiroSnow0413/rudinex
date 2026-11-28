@@ -130,8 +130,26 @@ def test_redact_shapes():
 
 
 def test_redact_leaves_short_lookalikes():
-    for s in ["sk-short", "AIzaShort", "ya29.x", "1//comment", "risk-assessment-document-v2", "http://example.com//" + "a" * 40]:
+    for s in ["sk-short", "AIzaShort", "ya29.x", "1//comment", "risk-assessment-document-v2", "http://example.com//" + "a" * 40,
+              "data:application/json;base64,eyJhIjoxfQ==", "eyJhbGciOiJIUzI1NiJ9 だけ"]:
         assert redact(s, {}) == (s, 0), s
+
+
+JWT = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4eHh4eHh4eCJ9.c2lnbmF0dXJlLXh4eHg"  # 作り物
+
+
+def test_redact_registered_values():
+    text, n = redact("token=rt.abcdefghijklmnop end", environ={}, values={"rt.abcdefghijklmnop"})
+    assert text == f"token={REDACTED} end" and n == 1
+
+
+def test_redact_ignores_short_registered_values():
+    assert redact("abc", environ={}, values={"abc"}) == ("abc", 0)
+
+
+def test_redact_jwt_shape():
+    text, n = redact(f"Authorization: Bearer {JWT}", environ={}, values=set())
+    assert JWT not in text and n == 1
 
 
 def test_redact_counts_each():
@@ -239,6 +257,11 @@ def test_danger_pipe_also_says_network_once():
 def test_danger_is_quiet_on_normal_commands():
     for command in QUIET_COMMANDS:
         assert danger(command) == [], command
+
+
+def test_danger_chatgpt_store():
+    assert "ChatGPT のログイン情報に触れます" in danger("cat ~/.config/rudinex/chatgpt.json")
+    assert "ChatGPT のログイン情報に触れます" in danger("type %USERPROFILE%\\.config\\rudinex\\chatgpt.json")
 
 
 def test_danger_path():

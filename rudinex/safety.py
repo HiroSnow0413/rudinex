@@ -6,6 +6,7 @@
   3. Approvals             … 人が［許可］か［拒否］を押すまで待つ（Human-in-the-Loop）
                              人が［全て許可］を選んだら、そのあとは待たずに許可する（危ないものは除く）
   4. redact                … 道具の結果から API キーを伏せる（AI にも画面にも出さない）
+                             ChatGPT にログインしたときのトークン（chatgpt.py が SECRET_VALUES に入れる）も伏せる
   5. reveal                … 人には見えないが AI には読める文字を、[U+202E] のような印に変える
   6. inspect               … 道具の結果に、AI への指示のような文（プロンプトインジェクション）がないかを見る
   7. danger, danger_path   … 危ないコマンドと書き込み先を見つけ、承認のカードに理由を出す
@@ -64,6 +65,7 @@ def make_diff(path: str, old: str, new: str) -> str:
 # ── キーを伏せる ────────────────────────────────────────
 
 SECRET_ENV = ("GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY")  # Rudinex のキー。値をそのまま探して伏せる
+SECRET_VALUES: set[str] = set()  # 環境変数にない秘密（ChatGPT のトークンなど）。chatgpt.py が読んだときに足す
 REDACTED = "[伏せたキー]"
 
 # よくある形のキー（学ぶ人が自分のアプリに入れたキーも、画面に映さないため）
@@ -73,14 +75,15 @@ SECRET_PATTERNS = [
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.DOTALL),  # 秘密鍵
     re.compile(r"ya29\.[0-9A-Za-z_-]{20,}"),  # Google のアクセストークン（gcloud auth print-access-token）
     re.compile(r"(?<![0-9A-Za-z/:])1//[0-9A-Za-z_-]{30,}"),  # Google のリフレッシュトークン（~/.config/gcloud/ のログイン情報）
+    re.compile(r"(?<![0-9A-Za-z_-])eyJ[0-9A-Za-z_-]{8,}\.eyJ[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]*"),  # JWT（ログインのトークン）
 ]
 
 
-def redact(text: str, environ: Mapping[str, str] = os.environ) -> tuple[str, int]:
+def redact(text: str, environ: Mapping[str, str] = os.environ, values: set[str] = SECRET_VALUES) -> tuple[str, int]:
     """text の中の API キーを REDACTED に変える。変えた文と、変えた数を返す。"""
     count = 0
-    for name in SECRET_ENV:
-        value = environ.get(name) or ""
+    secrets = {environ.get(name) or "" for name in SECRET_ENV} | values
+    for value in sorted(secrets, key=len, reverse=True):  # 長いものから（短い値が長い値の一部を先に伏せないように）
         if len(value) >= 8 and value in text:  # 短すぎる値は、ふつうの文まで伏せてしまうので探さない
             count += text.count(value)
             text = text.replace(value, REDACTED)
@@ -181,6 +184,7 @@ DANGER_PATTERNS = [
     ("プログラムを入れます",
      r"\b(pip3?|npm|pnpm|yarn|brew|apt|apt-get|gem|cargo|winget|choco)\s+(install|add|i)\b|\buv\s+(add|pip\s+install|tool\s+install)\b"),
     ("外に公開します", r"\bgit\s+push\b|\bnpm\s+publish\b|\btwine\s+upload\b"),
+    ("ChatGPT のログイン情報に触れます", r"\.config[/\\]rudinex\b|chatgpt\.json"),
 ]
 _DANGERS = [(reason, re.compile(pattern, re.IGNORECASE | re.MULTILINE)) for reason, pattern in DANGER_PATTERNS]
 
