@@ -153,3 +153,21 @@
 - [ ] **Step 1: README を書く**。stop-ai-slop-jp の check.sh で監査する。
 - [ ] **Step 2:** `uv run pytest -q` → PASS。部屋の確認を全部 → すべて OK（予定 76 個）。
 - [ ] **Step 3: コミット** `docs: 説明のポップアップ、設定のタブ、応援のボタンを README に書く`
+
+---
+
+### Task 7: Context の絵を資料の束にする（ユーザーの追加の要望、設計書 §9）
+
+**Files:**
+- Create: `rudinex/web/img/room/papers_1.png`〜`papers_4.png`（`dev/out/papers/make_papers.py` で、緑の背景を抜いて切り分けた絵。同じ幅 293px、同じ底の線）
+- Modify: `rudinex/web/index.html`（`#papers` を `img` にし、`data-stage` と絵を替える。`.papers.glow` は `filter: drop-shadow`）
+- Modify: `dev/check_room.py`
+
+**Interfaces:**
+- Produces: `paperStage(tokens: number) -> 0|1|2|3|4`（設計書 §9 の表）。`setPapers(tokens)` は数えながら `data-stage` と `src` を替える。
+
+- [ ] **Step 1: 失敗する部屋の確認を書く** `check_papers_stack`：`setPapers(0)` → `#papers` が見えない。`setPapers(2000)` → `data-stage=1` で `src` が `papers_1.png`。`setPapers(50000)` → `data-stage=4`。束4の高さが束1より高い。束の底が机の上（今の `.papers` の bottom と同じ位置）。今ある確認のうち `#papers` の高さを見ているもの（束が増えていくこと）は、`data-stage` が増えることを見る形に直す。
+- [ ] **Step 2:** → NG
+- [ ] **Step 3: 実装**：`#papers` は `<img class="papers" id="papers" alt="">`。幅は今の `.papers` と同じ 7.4%、高さは絵の比のまま。束が 0 のときは `hidden`。
+- [ ] **Step 4:** 部屋の確認を全部動かす → すべて OK。
+- [ ] **Step 5: コミット** `feat: Context の絵を、厚さが4段階で変わる資料の束にする`
