@@ -75,7 +75,7 @@
   .meter a { font-size: 13px; color: var(--blue); }
 
   /* ── 設定 ── */
-  dialog.settings { width: min(34rem, calc(100vw - 32px)); padding: 18px 22px; border: 3px solid var(--ink); background: var(--paper); color: var(--ink); }
+  dialog.settings { --pad-y: 18px; --pad-x: 22px; width: min(34rem, calc(100vw - 32px)); padding: var(--pad-y) var(--pad-x); border: 3px solid var(--ink); background: var(--paper); color: var(--ink); }
   dialog.settings::backdrop { background: rgba(0, 0, 0, .35); }
   .settings h2 { margin: 0 0 12px; font-size: 18px; }
   .settings fieldset { border: 2px solid var(--ink); margin: 14px 0 0; padding: 8px 12px 12px; display: grid; gap: 8px; }
@@ -84,16 +84,18 @@
   .settings .sub { display: grid; gap: 6px; margin: 0 0 4px 1.7em; }
   .settings [hidden] { display: none !important; }
   .settings input[type=password] { flex: 1; min-width: 12rem; border: 2px solid var(--ink); padding: 4px 6px; font: inherit; }
-  .settings .msg-line { min-height: 1.4em; margin: 12px 0 0; font-weight: 700; }
-  /* 案内が出ている間は、下に貼り付けて見えるようにする（上限の欄は、案内の行から離れているため） */
-  .settings .msg-line:not(:empty) { position: sticky; bottom: -18px; padding: 8px 0 12px; background: var(--paper); border-top: 2px solid var(--ink); }
-  .settings .close-row { display: flex; justify-content: flex-end; margin-top: 10px; }
   .settings .limit-row { display: grid; grid-template-columns: minmax(0, 1fr) 6.5rem 2.5rem; align-items: center; gap: 8px; }
   .settings input[type=number] { border: 2px solid var(--ink); padding: 2px 6px; font: inherit; text-align: right; }
   .settings details { display: grid; gap: 8px; }
   .settings summary { cursor: pointer; font-weight: 700; margin-bottom: 6px; }
   /* ── 部品の編集画面 ── */
-  dialog.editor { width: min(64rem, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 16px 20px; border: 3px solid var(--ink); background: var(--paper); color: var(--ink); }
+  dialog.editor { --pad-y: 16px; --pad-x: 20px; width: min(64rem, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: var(--pad-y) var(--pad-x); border: 3px solid var(--ink); background: var(--paper); color: var(--ink); }
+  /* 見出しの帯：題名と［保存］［閉じる］、結果の文。中身をスクロールしても、ダイアログの上に残る */
+  .dlg-head { position: sticky; top: calc(-1 * var(--pad-y)); z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
+    margin: calc(-1 * var(--pad-y)) calc(-1 * var(--pad-x)) 10px; padding: 12px var(--pad-x) 10px; background: var(--paper); border-bottom: 2px solid var(--ink); }
+  .dlg-head h2 { margin: 0; font-size: 18px; }
+  .dlg-head .msg-line { flex-basis: 100%; margin: 0; font-weight: 700; }
+  .dlg-head .msg-line:empty { display: none; }
   dialog.editor::backdrop { background: rgba(0, 0, 0, .35); }
   .editor [hidden] { display: none !important; }
   .editor h2 { margin: 0; font-size: 18px; }
@@ -123,8 +125,7 @@
   .bubble-icon { width: 20px; height: 20px; object-fit: contain; image-rendering: pixelated; vertical-align: middle; margin-right: 4px; }
   .ai-view { border: 2px dashed var(--ink-soft); padding: 6px 10px; }
   .ai-view pre { margin: 4px 0; white-space: pre-wrap; }
-  .editor .msg-line { min-height: 1.4em; margin: 8px 0 0; font-weight: 700; }
-  .editor .close-row { display: flex; gap: 8px; margin-top: 6px; }
+  .editor .delete-row { margin: 12px 0 0; }
   @media (max-width: 760px) { .editor-cols { grid-template-columns: 1fr; } }
   .spacer { flex: 1; }
   label.switch { display: flex; align-items: center; gap: 6px; font-size: 14px; cursor: pointer; }
@@ -363,7 +364,12 @@
 
   <dialog class="settings win" id="settings" aria-labelledby="settings-title">
     <form method="dialog">
-      <h2 id="settings-title">設定</h2>
+      <div class="dlg-head">
+        <h2 id="settings-title">設定</h2>
+        <span class="spacer"></span>
+        <button class="btn" value="close">閉じる</button>
+        <p class="msg-line" id="settings-msg" role="status"></p>
+      </div>
       <label>表示の言語
         <select id="lang">
           <option value="ja">日本語（金額は円）</option>
@@ -425,8 +431,6 @@
         <legend>ローカル LLM（将来対応予定）</legend>
         <p class="hint">自分の PC で動く AI（Ollama、LM Studio）に、つなげるようにする予定です。料金がかからず、会話が PC の外に出ません。</p>
       </fieldset>
-      <p class="msg-line" id="settings-msg" role="status"></p>
-      <div class="close-row"><button class="btn" value="close">閉じる</button></div>
     </form>
   </dialog>
 
@@ -449,7 +453,13 @@
   </dialog>
 
   <dialog class="editor win" id="editor" aria-labelledby="editor-title">
-    <h2 id="editor-title">スキル</h2>
+    <div class="dlg-head">
+      <h2 id="editor-title">スキル</h2>
+      <span class="spacer"></span>
+      <button class="btn primary" id="ed-save" type="button">保存</button>
+      <button class="btn" id="ed-close" type="button">閉じる</button>
+      <p class="msg-line" id="ed-msg" role="status"></p>
+    </div>
     <p class="hint" id="editor-lead"></p>
     <div class="editor-cols">
       <div class="editor-list">
@@ -484,14 +494,8 @@
         <div id="ed-files-box" data-kind="skills"><b>フォルダの中のほかのファイル</b><ul id="ed-files"></ul>
           <span class="hint">AI は use_skill の file で読めます。ここでは編集しません。</span></div>
         <p class="hint" id="ed-path"></p>
+        <p class="delete-row"><button class="btn danger" id="ed-delete" type="button">消す</button></p>
       </form>
-    </div>
-    <p class="msg-line" id="ed-msg" role="status"></p>
-    <div class="close-row">
-      <button class="btn danger" id="ed-delete" type="button">消す</button>
-      <span class="spacer"></span>
-      <button class="btn primary" id="ed-save" type="button">保存</button>
-      <button class="btn" id="ed-close" type="button">閉じる</button>
     </div>
   </dialog>
 

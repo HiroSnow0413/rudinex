@@ -1131,8 +1131,7 @@ def check_limits_in_settings(r: Room):
     change_limit(r, "max_steps", "20")
     wait_for(lambda: r.session.settings["limits"]["max_steps"] == 20, "回数が変わらない")
     r.until("document.querySelector('#settings-msg').textContent.includes('次の指示から')", why="次の指示から使う、と出ない")
-    box, dialog = r.page.locator("#settings-msg").bounding_box(), r.page.locator("#settings").bounding_box()
-    assert box["y"] + box["height"] <= dialog["y"] + dialog["height"] + 1, "案内が［設定］の見える所の外にある"
+    near_top(r, "#settings-msg", "#settings", 120)  # 案内は上の帯に出る（上限の欄までスクロールしていても見える）
     assert "RUDINEX_MAX_STEPS=20" in r.env_path.read_text(), ".env に残っていない"
     change_limit(r, "max_steps", "0")
     r.until("document.querySelector('#settings-msg').textContent.includes('1〜100 回で入れてください')", why="範囲の外の案内が出ない")
@@ -1284,6 +1283,38 @@ def check_guard_panel(r: Room):
     r.until("document.querySelector('#inspector').innerText.includes('柵がしていること')", 2.0, "柵のパネルに説明がない")
     assert "最後の守りは、あなたの承認です" in r.page.inner_text("#inspector")
     assert "ChatGPT のログイン情報" in r.page.inner_text("#inspector"), "柵のパネルに ChatGPT のトークンを伏せることがない"
+
+
+# ── 上の帯（保存と閉じる） ──────────────────────────────
+
+
+def near_top(r: Room, selector: str, dialog: str, limit: int) -> None:
+    """要素が見えていて、ダイアログの上から limit px 以内にある（中身をスクロールしても上の帯に残っている）。"""
+    box, top = r.page.locator(selector).bounding_box(), r.page.locator(dialog).bounding_box()
+    assert box and box["y"] - top["y"] <= limit and box["y"] >= top["y"] - 1, f"{selector} が上の帯にない: {box} / {top}"
+
+
+@check
+def check_dialog_head_stays(r: Room):
+    # 設定と編集画面の［保存］［閉じる］と結果の文は、中身をいちばん下までスクロールしても上の帯に残る
+    put_skill(r, "w/SKILL.md", "---\nname: w\ndescription: 天気\n---\n" + "行\n" * 100)
+    for width in (1440, 760):
+        r.page.set_viewport_size({"width": width, "height": 900})
+        r.open()
+        open_skills(r)
+        r.until(ITEM.format("w") + " !== null", why="一覧に w が出ない")
+        r.page.evaluate("for (const s of ['#editor-form', '#editor']) document.querySelector(s).scrollTop = 1e6")
+        for selector in ("#ed-save", "#ed-close"):
+            near_top(r, selector, "#editor", 120)
+        r.page.click("#ed-save")  # 結果の文も帯に出る
+        r.until("document.querySelector('#ed-msg').textContent.includes('保存しました')", why="保存した案内が出ない")
+        near_top(r, "#ed-msg", "#editor", 120)
+        r.shot(f"-{width}")
+        r.page.click("#ed-close")
+        r.page.click("#open-settings")
+        r.page.evaluate("document.querySelector('#settings').scrollTop = 1e6")
+        near_top(r, "#settings button[value=close]", "#settings", 80)
+        r.page.click("#settings button[value=close]")
 
 
 # ── ロゴ ────────────────────────────────────────────
