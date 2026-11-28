@@ -1370,6 +1370,55 @@ def check_dialog_head_stays(r: Room):
         r.page.click("#settings button[value=close]")
 
 
+# ── 説明のポップアップ ────────────────────────────────────
+
+DLG = "document.querySelector('#part-dialog')"
+IN_DIALOG = DLG + ".open && " + DLG + ".contains(document.querySelector('#inspector'))"
+IN_PANEL = "!" + DLG + ".open && document.querySelector('.left').contains(document.querySelector('#inspector'))"
+
+
+@check
+def check_part_popup(r: Room):
+    r.open()
+    assert r.page.evaluate("!" + DLG + ".open"), "起動したときにポップアップが開いている"
+    r.page.click('button.part[aria-label="Guardrails（柵）"]')
+    r.until(IN_DIALOG, why="柵を押してもポップアップが開かない")
+    assert "柵がしていること" in r.page.inner_text("#part-dialog")
+    r.page.evaluate("document.querySelector('#inspector').scrollTop = 1e6")
+    near_top(r, "#inspector .insp-toggle", "#part-dialog", 80)  # ［閉じる］は上の帯に残る
+    assert r.page.text_content("#inspector .insp-toggle").strip() == "閉じる"
+    r.emit("guard_found", tool="read_file", findings=[{"kind": "injection", "match": "ignore previous instructions"}])
+    r.until(DLG + ".innerText.includes('ignore previous instructions')", why="開いたままでは中身が書き換わらない")
+    r.shot()
+    r.page.keyboard.press("Escape")
+    r.until(IN_PANEL, why="Esc で閉じない、または下の欄に戻らない")
+    assert "ignore previous instructions" in r.page.inner_text("#inspector"), "閉じたあとの下の欄の中身が違う"
+    assert r.page.text_content("#inspector .insp-toggle").strip() == "大きく見る"
+    r.page.click("#inspector .insp-toggle")
+    r.until(IN_DIALOG, why="［大きく見る］で開かない")
+    r.page.click("#inspector .insp-toggle")
+    r.until(IN_PANEL, why="［閉じる］で閉じない")
+    r.page.click('button.part[aria-label="Guardrails（柵）"]')
+    r.until(IN_DIALOG)
+    r.page.mouse.click(5, 450)  # 暗いところ（ダイアログの外）
+    r.until(IN_PANEL, why="暗いところを押しても閉じない")
+    r.page.click('button.part[aria-label="Guardrails（柵）"]')
+    r.until(IN_DIALOG)
+    ask_later(r, "main", "run_command", {"command": "ls", "danger": [], "shown": "ls"})
+    r.until(IN_PANEL, why="承認の依頼が届いても閉じない")
+    r.page.click(".approval .row .btn:not(.primary)")
+    r.page.click('button.part[aria-label="Tool（道具箱）"]')
+    r.until(IN_DIALOG)
+    r.page.click("#inspector .edit-part")
+    r.until("document.querySelector('#editor').open && !" + DLG + ".open", why="中のボタンで編集画面を開いても、ポップアップが閉じない")
+    r.page.click("#ed-close")
+    r.page.set_viewport_size({"width": 760, "height": 900})
+    r.page.click('button.part[aria-label="Guardrails（柵）"]')
+    r.until(IN_DIALOG)
+    box = r.page.locator("#part-dialog").bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= 760 and box["y"] + box["height"] <= 900, f"狭い画面で収まらない: {box}"
+
+
 # ── 文の欄を大きくするボタン ──────────────────────────────
 
 HEIGHT = "document.querySelector('{}').getBoundingClientRect().height"

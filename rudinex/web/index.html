@@ -260,7 +260,12 @@
   }
 
   /* ── 部品の説明パネル ── */
-  .inspector { padding: 12px 16px; overflow: auto; min-height: 0; }
+  .inspector { --pad-y: 12px; --pad-x: 16px; padding: var(--pad-y) var(--pad-x); overflow: auto; min-height: 0; }
+  .inspector .insp-head h2 { font-size: 18px; }
+  /* 説明のポップアップ：部屋の物の説明（#inspector そのもの）を、画面を暗くして大きく見せる。閉じると下の欄に戻る */
+  dialog.part-dialog { width: min(56rem, calc(100vw - 32px)); max-height: 85vh; padding: 0; border: 0; background: transparent; overflow: visible; }
+  dialog.part-dialog::backdrop { background: rgba(0, 0, 0, .45); }
+  dialog.part-dialog .inspector { max-height: 85vh; font-size: 16px; }
   .inspector h2 { margin: 0 0 4px; font-size: 18px; }
   .inspector .desc { margin: 0 0 10px; max-width: 70ch; }
   .inspector .hint { color: var(--ink-soft); font-size: 13px; }
@@ -518,6 +523,8 @@
     </div>
   </dialog>
 
+  <dialog class="part-dialog" id="part-dialog" aria-label="部屋の物の説明"></dialog>
+
   <div class="left">
     <div class="stage win" id="stage">
       <img class="room" src="/img/room/bg.png" alt="ハーネスの部屋。モデルのロボットが机にいて、まわりに資料、ルール、マニュアル、道具箱、同僚、柵がある">
@@ -699,7 +706,7 @@ const bubbles = {};
 for (const [id, p] of Object.entries(PARTS)) {
   partEls[id] = p.spots.map(([l, t, w, hh]) => {
     const b = h("button", { class: "part" + (p.locked ? " locked" : ""), type: "button", "aria-label": p.title, title: p.title,
-      style: `left:${l}%;top:${t}%;width:${w}%;height:${hh}%`, onclick: () => select(id) });
+      style: `left:${l}%;top:${t}%;width:${w}%;height:${hh}%`, onclick: () => openPart(id) });
     stage.append(b);
     return b;
   });
@@ -830,6 +837,24 @@ function select(id) {
   S.selected = id;
   renderInspector();
 }
+// 部屋の物を押したとき：選んで、説明をポップアップで大きく見せる（#inspector をダイアログの中へ移す）
+const partDialog = $("part-dialog");
+function openPart(id) {
+  S.selected = id;
+  if (!partDialog.open) {
+    partDialog.append($("inspector"));
+    partDialog.showModal();
+  }
+  renderInspector();
+}
+function closePart() {
+  if (partDialog.open) partDialog.close();
+}
+partDialog.addEventListener("close", () => {  // Esc、［閉じる］、暗いところ：下の欄に戻して描き直す
+  $("stage").after($("inspector"));
+  renderInspector();
+});
+partDialog.addEventListener("click", (e) => { if (e.target === partDialog) closePart(); });
 function contextView(ctx, who) {
   if (!ctx) return h("p", { class: "hint" }, `${who}は、まだモデルに何も送っていません。`);
   const box = h("div");
@@ -852,7 +877,12 @@ function renderInspector() {
   const id = S.selected;
   const p = PARTS[id];
   const el = $("inspector");
-  el.replaceChildren(h("h2", {}, p.title), h("p", { class: "desc" }, p.desc));
+  // 見出しの帯：ポップアップの中なら［閉じる］、下の欄なら［大きく見る］
+  const inDialog = partDialog.contains(el);
+  const toggle = h("button", { class: "btn insp-toggle", type: "button", onclick: () => (inDialog ? closePart() : openPart(id)) },
+    inDialog ? "閉じる" : "大きく見る");
+  el.replaceChildren(h("div", { class: "dlg-head insp-head" }, h("h2", {}, p.title), h("span", { class: "spacer" }), toggle),
+    h("p", { class: "desc" }, p.desc));
   if (p.hint) el.append(h("p", { class: "hint" }, p.hint));
   const ctx = S.context;
   if (id === "context") {
@@ -1336,6 +1366,7 @@ const HANDLERS = {
     note(`全て許可：${askWho(d)} の${what}を、確認なしで許可しました`, "warn");
   },
   approval_request(d) {
+    closePart();  // 説明を開いたままでは、承認の依頼に気づけない
     anim.flush();  // エージェントは答えを待って止まっているので、たまった動きを飛ばしてすぐ出す
     $("stop-sign").classList.add("blink");
     S.guardLog.push(`承認の依頼：${d.kind === "run_command" ? d.detail.command : d.detail.path}`);
@@ -1553,6 +1584,7 @@ const ED = { kind: "skills", items: [], icons: [], tools: [], models: [], curren
 // 選んだアイコンが候補にないとき（消された絵など）は、既定の絵を使う
 const iconOf = (it) => (ED.icons.includes(it?.icon) ? it.icon : DEFAULT_ICONS[ED.kind]);
 async function openEditor(kind) {
+  closePart();  // 説明のポップアップの中のボタンから開いたとき、2つを重ねない
   if (ED.dirty && ED.kind !== kind && !leaveOk()) return;  // 別の種類の書きかけがあれば、捨ててよいかを確かめる
   const keep = ED.dirty && ED.kind === kind;  // 書きかけのまま閉じていたら、書きかけを出す
   ED.kind = kind;
@@ -1759,6 +1791,7 @@ function showTab(tab) {
   }
 }
 function showSettings(tab = "general") {
+  closePart();
   $("settings-msg").textContent = "";
   renderDonate();
   showTab(tab);
