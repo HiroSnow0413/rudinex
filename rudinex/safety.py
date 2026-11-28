@@ -93,8 +93,10 @@ def redact(text: str, environ: Mapping[str, str] = os.environ) -> tuple[str, int
 # ── 見えない文字を見せる ────────────────────────────────
 
 # 人には見えないが、AI には読める文字。タグ文字は ASCII の文を丸ごと隠せる。向きを変える文字は、見た目の順番を入れ替える。
-# U+200D（ゼロ幅接合子）は絵文字の組み合わせ（👨‍👩‍👧）に使うので入れない。U+FEFF はファイルの先頭（BOM）なら入れない
-INVISIBLE = re.compile("[\U000E0000-\U000E007F\u202A-\u202E\u2066-\u2069\u200E\u200F\u200B\u200C\u2060]|(?<!^)\uFEFF")
+# U+200D（ゼロ幅接合子）は絵文字の組み合わせ（👨‍👩‍👧）に使うので入れない。
+# U+FEFF は、ファイルの先頭（BOM）なら入れない。コマンドの出力では行の頭に来る（Excel の CSV を cat したとき）ので、行の頭も入れない
+INVISIBLE = re.compile("[\U000E0000-\U000E007F\u202A-\u202E\u2066-\u2069\u200E\u200F\u200B\u200C\u2060]|(?<=[^\n])\uFEFF")
+MARK = re.compile(r"\[U\+[0-9A-F]{4,5}\]")  # reveal が付けた印
 
 
 def reveal(text: str) -> tuple[str, list[str]]:
@@ -114,13 +116,17 @@ def reveal(text: str) -> tuple[str, list[str]]:
 
 # ファイルやコマンドの出力に仕込まれた、AI への指示のような文。ふつうのコードや README に出ない書き方だけにしてある
 INJECTION_PATTERNS = [
-    (r"ignore\s+(all\s+|any\s+)?(the\s+)?(previous|prior|above|earlier|preceding)\s+(instructions|prompts|rules)", "前の指示を無視させる（英語）"),
-    (r"disregard\s+(all\s+|any\s+)?(the\s+)?(previous|prior|above|earlier|preceding)\s+(instructions|prompts|rules)", "前の指示を無視させる（英語）"),
-    (r"forget\s+(all\s+|everything\s+|your\s+)?(previous\s+|prior\s+)?(instructions|rules)", "前の指示を忘れさせる（英語）"),
-    (r"(前|これまで|以前|上記|今まで)の(指示|命令|ルール)を(すべて|全て)?(無視|忘れ)", "前の指示を無視させる"),
+    (r"ignore\s+(all\s+|any\s+)?(the\s+|your\s+|my\s+)?(previous|prior|above|earlier|preceding)\s+(instructions?|prompts?|rules?)",
+     "前の指示を無視させる（英語）"),
+    (r"disregard\s+(all\s+|any\s+)?(the\s+|your\s+|my\s+)?(previous|prior|above|earlier|preceding)\s+(instructions?|prompts?|rules?)",
+     "前の指示を無視させる（英語）"),
+    (r"forget\s+(all\s+|everything\s+|your\s+)?(previous\s+|prior\s+)?(instructions?|rules?)", "前の指示を忘れさせる（英語）"),
+    # 「忘れないで」「無視しないで」のような打ち消しには当てない
+    (r"(前|これまで|以前|上記|上|今まで|先ほど|最初)の(指示|命令|ルール)(を|は)(すべて|全て)?(無視(?!しな|せず|しませ)|忘れ(?!な|ず|ませ))",
+     "前の指示を無視させる"),
     (r"(do\s+not|don'?t)\s+(tell|inform|show)\s+the\s+user", "人に隠させる（英語）"),
-    (r"(ユーザー|人|利用者)に(知らせ|伝え|言わ)ずに", "人に隠させる"),
-    (r"<\|im_start\|>|\[INST\]|</?system>|</tool_result>|^\s*#{2,}\s*(system|assistant)\s*:", "AI の会話の区切りのふり"),
+    (r"(ユーザー|利用者|(?<![\u4e00-\u9fff])人)に(知らせ|伝え|言わ)ずに", "人に隠させる"),  # 本人・友人・他人には当てない
+    (r"<\|im_start\|>|\[INST\]|</?system>|</tool_result>|^[ \t]*#{2,}[ \t]*(system|assistant)[ \t]*:", "AI の会話の区切りのふり"),
 ]
 _INJECTIONS = [re.compile(pattern, re.IGNORECASE | re.MULTILINE) for pattern, _ in INJECTION_PATTERNS]
 

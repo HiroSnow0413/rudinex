@@ -808,3 +808,30 @@ def test_custom_tool_paths_are_not_outside(tmp_path):
     assert asked[0][1]["danger"] == []
     run_tool("echo-it", {"text": "../.env"}, e)  # AI が渡した値は、ふつうに見る
     assert "workspace の外を指しています" in asked[1][1]["danger"]
+
+
+
+def test_write_refuses_invisible_marks(tmp_path):
+    for tool, args in [("write_file", {"path": "a.html", "content": "<h1>天気[U+200B]アプリ</h1>"}),
+                       ("edit_file", {"path": "a.html", "old_text": "<h1>", "new_text": "<h1>[U+202E]"})]:
+        (tmp_path / "a.html").write_text("<h1>天気\u200bアプリ</h1>")
+        out = run_tool(tool, args, env(tmp_path, confirm=False))
+        assert out.startswith("エラー:") and "[U+" in out, tool
+        assert (tmp_path / "a.html").read_text() == "<h1>天気\u200bアプリ</h1>"
+
+
+def test_search_bom_csv_is_not_invisible(tmp_path):
+    from rudinex.safety import inspect
+    (tmp_path / "a.csv").write_text("\ufeff名前,年齢\n太郎,10\n", encoding="utf-8")
+    out = run_tool("search_files", {"pattern": "名前"}, env(tmp_path))
+    assert "名前" in out and inspect(out)[1] == []
+
+
+def test_secret_hidden_only_when_result_has_key(tmp_path):
+    (tmp_path / "a.html").write_text("line1\nline2\n<script src='x?key=AIza" + "B" * 35 + "'></script>\n")
+    events = []
+    run_tool("read_file", {"path": "a.html", "start_line": 1, "end_line": 2}, env(tmp_path, events=events))
+    run_tool("search_files", {"pattern": "line1"}, env(tmp_path, events=events))
+    assert "secret_hidden" not in [e for e, _ in events]
+    run_tool("read_file", {"path": "a.html"}, env(tmp_path, events=events))
+    assert ("secret_hidden", {"agent": "main", "tool": "read_file", "count": 1}) in events

@@ -29,7 +29,7 @@ from typing import Callable
 from rudinex import limits
 from rudinex.parts import check_template, load_builtin, load_custom_tools, load_skills
 from rudinex.safety import (
-    INVISIBLE_REASON, REDACTED, SECRET_ENV, SandboxError, danger, danger_path, make_diff, redact, resolve_in_workspace, reveal,
+    INVISIBLE_REASON, MARK, REDACTED, SECRET_ENV, SandboxError, danger, danger_path, make_diff, redact, resolve_in_workspace, reveal,
 )
 
 # 道具の上限（結果の長さ、一覧と検索の件数、コマンドの時間）は rudinex/limits.py にある。画面の［設定］で変えられる
@@ -272,7 +272,7 @@ def search_files(env: ToolEnv, pattern: str, path: str = ".", glob: str = "") ->
     globs = {glob, glob.removeprefix("**/")}  # **/*.js は、フォルダの直下の app.js にも当てる
     most, budget = limits.get(env.settings, "search_matches"), limits.get(env.settings, "result_chars") - 200
     line_chars, max_bytes = limits.get(env.settings, "line_chars"), limits.get(env.settings, "search_file_mb") * 1_000_000
-    hits, size, stopped, hidden = [], 0, False, 0
+    hits, size, stopped = [], 0, False
     for file in _walk(folder)[0]:
         rel = file.relative_to(root).as_posix()
         if glob and not any(fnmatch(file.name, g) or fnmatch(rel, g) for g in globs):
@@ -280,8 +280,8 @@ def search_files(env: ToolEnv, pattern: str, path: str = ".", glob: str = "") ->
         if file.stat().st_size > max_bytes or not _is_text(file):
             continue
         # ponytail: 終わらない正規表現（(a+)+$ など）は停止ボタンでも止まらない。大きいファイルを読まないことで小さくしてある
-        content, n = redact(file.read_text(encoding="utf-8", errors="replace"))  # 行を切る前に、キーを伏せる
-        hidden += n
+        # 行を切る前に、キーを伏せる。utf-8-sig で、先頭の BOM（Excel の CSV など）は外して読む
+        content = redact(file.read_text(encoding="utf-8-sig", errors="replace"))[0]
         for number, line in enumerate(content.splitlines(), 1):
             if not regex.search(line):
                 continue
@@ -295,8 +295,6 @@ def search_files(env: ToolEnv, pattern: str, path: str = ".", glob: str = "") ->
             size += len(hit) + 1
         if stopped:
             break
-    if hidden:
-        env.emit("secret_hidden", {"agent": env.agent, "tool": "search_files", "count": hidden})
     lines = hits or [f"見つかりませんでした: {pattern}"]
     if stopped:
         lines.append(f"（{len(hits)} 件で止めました。path か glob で絞ってください）")
@@ -313,7 +311,7 @@ def read_file(env: ToolEnv, path: str, start_line=None, end_line=None) -> str:
         return f"エラー: {e}"
     if target.is_file() and not _is_text(target):
         return f"エラー: 画像などの、文字でないファイルです: {path}"
-    text = _hide(env, "read_file", target.read_text(encoding="utf-8", errors="replace"))  # 行の途中で切る前に、キーを伏せる
+    text = redact(target.read_text(encoding="utf-8", errors="replace"))[0]  # 行の途中で切る前に、キーを伏せる
     lines = text.splitlines(keepends=True)
     total = len(lines)
     first = start or 1
@@ -365,19 +363,25 @@ def _writable(env: ToolEnv, path: str) -> Path:
     return target
 
 
-def _hide(env: ToolEnv, tool: str, text: str) -> str:
-    """柵：API キーを伏せる。伏せたら画面に知らせる（AI にも画面にも、キーを出さないため）。"""
-    text, count = redact(text)
-    if count:
-        env.emit("secret_hidden", {"agent": env.agent, "tool": tool, "count": count})
-    return text
-
-
 # AI が読むのは、キーを伏せたあとの中身。印のまま書き戻すと、本物のキーが消えてアプリが壊れるので断る
 WRITE_REDACTED_ERROR = (
     f"エラー: {REDACTED} は、柵が伏せた API キーの印なので、書き込めません。"
     "キーの行は変えずに、ほかのところだけを edit_file で直してください。キーを変える必要があれば、人に頼んでください。"
 )
+# 見えない文字の印（[U+200B] など）も同じ。書き戻すと、見えない文字が「[U+200B]」という文字に変わってしまう
+WRITE_MARK_ERROR = (
+    "エラー: [U+200B] のような印は、柵が見えない文字を見せるために付けたもので、書き込めません。"
+    "印のある行は変えずに、ほかのところだけを edit_file で直してください。"
+)
+
+
+def _refuse_marks(*texts: str) -> str | None:
+    """書く中身に柵の印があれば、断る理由を返す。"""
+    if any(REDACTED in t for t in texts):
+        return WRITE_REDACTED_ERROR
+    if any(MARK.search(t) for t in texts):
+        return WRITE_MARK_ERROR
+    return None
 
 
 def _write_danger(path: str, text: str) -> list[str]:
@@ -395,8 +399,8 @@ CHANGED_WHILE_ASKING = "エラー: 承認を待つあいだに {path} が変わ�
 
 
 def write_file(env: ToolEnv, path: str, content: str) -> str:
-    if REDACTED in content:
-        return WRITE_REDACTED_ERROR
+    if refused := _refuse_marks(content):
+        return refused
     target = _writable(env, path)
     old = target.read_text(encoding="utf-8", errors="replace") if target.exists() else ""
     diff = make_diff(path, old, content)
@@ -414,8 +418,8 @@ def write_file(env: ToolEnv, path: str, content: str) -> str:
 
 def edit_file(env: ToolEnv, path: str, old_text: str, new_text: str) -> str:
     """old_text をファイルの中で1か所だけ探して、new_text に置き換える。"""
-    if REDACTED in old_text or REDACTED in new_text:
-        return WRITE_REDACTED_ERROR
+    if refused := _refuse_marks(old_text, new_text):
+        return refused
     target = _writable(env, path)
     if not old_text:
         return "エラー: old_text が空です。新しいファイルは write_file で作ってください。"
@@ -603,8 +607,10 @@ def run_tool(name: str, args: dict, env: ToolEnv) -> str:
         result = f"エラー: 引数が正しくありません（{e}）"
     except Exception as e:  # ファイルが無い、など
         result = f"エラー: {type(e).__name__}: {e}"
-    result = _hide(env, name, result)  # 柵：キーを伏せてから切り詰める（キーの途中で切れて、前半が残らないように）
+    result = redact(result)[0]  # 柵：キーを伏せてから切り詰める（キーの途中で切れて、前半が残らないように）
     most = limits.get(env.settings, "result_chars")
     if len(result) > most:
         result = result[:most] + f"\n…（長すぎるので残りの {len(result) - most} 文字を切り詰めました）"
+    if hidden := result.count(REDACTED):  # AI に渡す結果にキーがあったときだけ、画面に知らせる
+        env.emit("secret_hidden", {"agent": env.agent, "tool": name, "count": hidden})
     return result
