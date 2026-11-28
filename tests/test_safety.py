@@ -4,7 +4,7 @@ import threading
 import time
 from contextlib import contextmanager
 
-from rudinex.safety import Approvals, SandboxError, make_diff, resolve_in_workspace
+from rudinex.safety import REDACTED, Approvals, SandboxError, make_diff, redact, resolve_in_workspace, reveal
 
 
 def wait_until(cond, timeout=2.0):
@@ -100,6 +100,59 @@ def test_allow_all_approves_waiting_and_later_requests():
     ap.cancel_all()
     t.join(2)
     assert result[-1] is False
+
+
+# ── 柵：キーを伏せる、見えない文字を見せる ──────────────────────
+
+GKEY = "AIza" + "B" * 35
+OKEY = "sk-" + "a" * 24
+
+
+def test_redact_env_value():
+    assert redact("key=my-secret-value-123", {"GEMINI_API_KEY": "my-secret-value-123"}) == (f"key={REDACTED}", 1)
+
+
+def test_redact_ignores_short_and_other_env():
+    env = {"OPENAI_API_KEY": "abc1234", "HOME": "/Users/someone/very/long"}
+    assert redact("abc1234 /Users/someone/very/long", env) == ("abc1234 /Users/someone/very/long", 0)
+
+
+def test_redact_shapes():
+    pem = "-----BEGIN PRIVATE KEY-----\nMIIabc\n-----END PRIVATE KEY-----"
+    pem_json = '"private_key": "-----BEGIN RSA PRIVATE KEY-----\\nMIIabc\\n-----END RSA PRIVATE KEY-----\\n"'
+    for secret in [GKEY, OKEY, "sk-proj-" + "x" * 30, pem, "ya29." + "c" * 40, "1//0" + "d" * 40]:
+        text, n = redact(f"a {secret} b", {})
+        assert n == 1 and secret not in text and REDACTED in text, secret
+    text, n = redact(pem_json, {})
+    assert n == 1 and "MIIabc" not in text
+
+
+def test_redact_leaves_short_lookalikes():
+    for s in ["sk-short", "AIzaShort", "ya29.x", "1//comment", "risk-assessment-document-v2", "http://example.com//" + "a" * 40]:
+        assert redact(s, {}) == (s, 0), s
+
+
+def test_redact_counts_each():
+    assert redact(f"{GKEY}\n{GKEY}", {})[1] == 2
+
+
+def test_reveal_marks_invisible():
+    assert reveal("a\u200bb") == ("a[U+200B]b", ["U+200B"])
+    assert reveal("x\U000E0041\U000E0042") == ("x[U+E0041][U+E0042]", ["U+E0041", "U+E0042"])
+    assert reveal("\u202eabc\u2066")[1] == ["U+202E", "U+2066"]
+    assert reveal("a\ufeffb")[1] == ["U+FEFF"]
+
+
+def test_reveal_keeps_bom_at_start_and_emoji_joiner():
+    for s in ["\ufeffhello", "👨\u200d👩\u200d👧", "ふつうの文。改行\nタブ\t"]:
+        assert reveal(s) == (s, []), s
+
+
+def test_diff_hides_keys_and_shows_invisible():
+    old = f"<script src='https://maps.example/js?key={GKEY}'></script>\n<h1>天気</h1>\n"
+    new = f"<script src='https://maps.example/js?key={GKEY}'></script>\n<h1>天気\u202e</h1>\n"
+    diff = make_diff("index.html", old, new)
+    assert GKEY not in diff and REDACTED in diff and "[U+202E]" in diff
 
 
 if __name__ == "__main__":  # 素の python で実行したとき：test_ で始まる関数を順に動かす
