@@ -79,6 +79,8 @@
   .settings fieldset { border: 2px solid var(--ink); margin: 14px 0 0; padding: 8px 12px 12px; display: grid; gap: 8px; }
   .settings legend { font-weight: 700; padding: 0 4px; }
   .settings .key-row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .settings .sub { display: grid; gap: 6px; margin: 0 0 4px 1.7em; }
+  .settings [hidden] { display: none !important; }
   .settings input[type=password] { flex: 1; min-width: 12rem; border: 2px solid var(--ink); padding: 4px 6px; font: inherit; }
   .settings .msg-line { min-height: 1.4em; margin: 12px 0 0; font-weight: 700; }
   /* 案内が出ている間は、下に貼り付けて見えるようにする（上限の欄は、案内の行から離れているため） */
@@ -395,14 +397,27 @@
           保存先は Rudinex のフォルダの .env です。画面には、キーの末尾の4文字だけを出します。</p>
       </fieldset>
       <fieldset>
-        <legend>OpenAI API キー</legend>
-        <span id="openai-key-hint"></span>
-        <div class="key-row">
-          <input type="password" id="openai-key" autocomplete="off" spellcheck="false" aria-label="OpenAI API キー" placeholder="ここに貼り付ける">
-          <button type="button" class="btn primary" id="save-openai-key">保存して使う</button>
+        <legend>OpenAI へのつなぎ方</legend>
+        <p class="hint">上の帯で OpenAI のモデル（gpt-…）を選んだときに使います。</p>
+        <label><input type="radio" name="openai-auth" value="api_key"> API キー（使った分だけ料金がかかる）</label>
+        <div class="sub">
+          <span id="openai-key-hint"></span>
+          <div class="key-row">
+            <input type="password" id="openai-key" autocomplete="off" spellcheck="false" aria-label="OpenAI API キー" placeholder="ここに貼り付ける">
+            <button type="button" class="btn primary" id="save-openai-key">保存して使う</button>
+          </div>
+          <p class="hint">キーは <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">OpenAI のサイト</a> で作れます。保存先は .env です。</p>
         </div>
-        <p class="hint">上の帯で OpenAI のモデル（gpt-…）を選んだときに使います。キーは <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">OpenAI のサイト</a> で作れます。
-          保存先は .env です。使った分だけ料金がかかります。</p>
+        <label><input type="radio" name="openai-auth" value="chatgpt"> ChatGPT にログイン（月額プランの枠で動く）</label>
+        <div class="sub">
+          <span id="chatgpt-status"></span>
+          <div class="key-row">
+            <button type="button" class="btn primary" id="chatgpt-login">Continue with ChatGPT</button>
+            <button type="button" class="btn" id="chatgpt-logout" hidden>ログアウト</button>
+          </div>
+          <p class="hint">ChatGPT の Plus は、5時間ごとの枠をほかのアプリと分け合います。ログイン情報は、この PC の ~/.config/rudinex/chatgpt.json に置きます。
+            Rudinex でログアウトしても、ChatGPT の「ログイン接続」には残ります。切るときは ChatGPT の Settings &gt; Security and login &gt; Login connections で Rudinex を選び、Disconnect を押してください。</p>
+        </div>
       </fieldset>
       <fieldset id="local-llm" disabled>
         <legend>ローカル LLM（将来対応予定）</legend>
@@ -421,6 +436,14 @@
       <button class="btn danger" id="allow-all-yes" type="button">はい</button>
       <button class="btn" id="allow-all-no" type="button">やめる</button>
     </div>
+  </dialog>
+
+  <dialog class="settings win" id="plan-notice" aria-labelledby="plan-notice-title">
+    <h2 id="plan-notice-title">ChatGPT のプランで動かします</h2>
+    <p>上の帯で OpenAI のモデル（gpt-…）を選ぶと、ChatGPT のプランの枠で動きます。API の料金はかかりません。</p>
+    <p>Plus は5時間ごとの枠を、ほかのアプリと分け合います。Rudinex は1つの指示で AI を何度も呼ぶので、重いモデルでは早めに枠に当たります。</p>
+    <p>使った量：<a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage</a>（ChatGPT の画面が開きます）</p>
+    <div class="row"><button class="btn primary" id="plan-notice-ok" type="button" autofocus>わかりました</button></div>
   </dialog>
 
   <dialog class="editor win" id="editor" aria-labelledby="editor-title">
@@ -631,10 +654,14 @@ function turnCost(turn) {
     steps: rows.length, tokens: tokens(rows), subTokens: tokens(sub), hasSub: sub.length > 0,
     jpy: known ? sum(rows, (u) => u.cost_jpy) : null, usd: known ? sum(rows, (u) => u.cost_usd) : null,
     subJpy: known ? sum(sub, (u) => u.cost_jpy) : null, subUsd: known ? sum(sub, (u) => u.cost_usd) : null,
+    plan: rows.some((u) => u.plan), subPlan: sub.some((u) => u.plan),
   };
 }
-const costText = (c) => `${fmt(c.tokens)} トークン、推定 ${money(c.jpy, c.usd)}`
-  + (c.hasSub ? `。うち同僚 ${fmt(c.subTokens)} トークン、${money(c.subJpy, c.subUsd)}` : "");
+// ChatGPT のプランで動いた分は、API の料金がかからないので「プラン」と出す（API キーの分が混じれば、その円も）
+const stepCost = (u) => (u.plan ? "プラン" : money(u.cost_jpy, u.cost_usd));
+const priceText = (plan, jpy, usd) => (plan ? (jpy ? `推定 ${money(jpy, usd)} ＋ プラン` : "プラン") : `推定 ${money(jpy, usd)}`);
+const costText = (c) => `${fmt(c.tokens)} トークン、${priceText(c.plan, c.jpy, c.usd)}`
+  + (c.hasSub ? `。うち同僚 ${fmt(c.subTokens)} トークン、${c.subPlan && !c.subJpy ? "プラン" : money(c.subJpy, c.subUsd)}` : "");
 const lastTurn = () => S.usage.reduce((a, u) => Math.max(a, u.turn || 0), 0);
 const whoTag = (agent) => h("span", { class: "who" + (agent === "sub" ? " sub" : "") }, agent === "sub" ? "同僚" : "Rudinex");
 
@@ -816,7 +843,7 @@ function renderInspector() {
       const t = h("table", {}, h("tr", {}, ...["", "モデル", "入力", "うちキャッシュ", "出力", "思考", "料金（推定）"].map((x) => h("th", {}, x))));
       for (const u of S.usage) {
         t.append(h("tr", {}, h("td", {}, whoTag(u.agent), `指示 ${u.turn}・Step ${u.step}`), h("td", {}, u.model), h("td", {}, fmt(u.input)),
-          h("td", {}, fmt(u.cached)), h("td", {}, fmt(u.output)), h("td", {}, fmt(u.thoughts)), h("td", {}, money(u.cost_jpy, u.cost_usd))));
+          h("td", {}, fmt(u.cached)), h("td", {}, fmt(u.output)), h("td", {}, fmt(u.thoughts)), h("td", {}, stepCost(u))));
       }
       el.append(h("div", { class: "scroll-x" }, t), h("p", { class: "hint" }, "思考トークンは、答えを出す前にモデルが考えた分です。出力と同じ単価で課金されます。"));
     }
@@ -856,7 +883,7 @@ function renderInspector() {
     if (turn) {
       el.append(h("b", {}, `指示 ${turn} のくり返し（合計 ${costText(turnCost(turn))}）`));
       const steps = S.usage.filter((u) => u.turn === turn).map((u) => h("div", { class: "log-item" }, whoTag(u.agent),
-        `Step ${u.step}：入力 ${fmt(u.input)} / 出力 ${fmt(u.output + u.thoughts)} トークン、${money(u.cost_jpy, u.cost_usd)}`));
+        `Step ${u.step}：入力 ${fmt(u.input)} / 出力 ${fmt(u.output + u.thoughts)} トークン、${stepCost(u)}`));
       el.append(...steps);
     }
   }
@@ -908,7 +935,7 @@ function guardAlert(text) {
 const GUARD_DOES = [
   "ファイルを触れるのは workspace の中だけ",
   "コマンドの実行と、ファイルの書き込みは、あなたが確かめる",
-  "道具の結果から API キーを伏せる",
+  "道具の結果から API キーと ChatGPT のログイン情報（トークン）を伏せる",
   "見えない文字を [U+…] の印に変える",
   "AI への指示のような文を見つけたら、AI と あなたに知らせ、ゆるめていた守りを元に戻す",
   "危ないコマンドと書き込み先は、理由を出し、全て許可の間も確かめる",
@@ -977,10 +1004,14 @@ function setAllowAll(on) {
 // 柵の札：守りをゆるめている間は、それが分かるようにする（全て許可、書き込みの確認なし）
 // ロボット（モデル）の札に、今のモデルの会社を出す
 const MAKER_NAMES = { gemini: "Gemini", openai: "OpenAI" };
+// 今のモデルが、ChatGPT の月額プランで動くか（OpenAI のモデルで、OpenAI へのつなぎ方が ChatGPT）
+const planModel = () => S.makers?.[$("model").value] === "openai" && S.auth.openai_method === "chatgpt";
 function updateModelTag() {
-  document.querySelector('.tag[data-part="model"]').textContent = `モデル：${MAKER_NAMES[S.makers?.[$("model").value]] || "Gemini"}`;
+  const name = planModel() ? "ChatGPT プラン" : MAKER_NAMES[S.makers?.[$("model").value]] || "Gemini";
+  document.querySelector('.tag[data-part="model"]').textContent = `モデル：${name}`;
 }
 function connectionText() {
+  if (planModel()) return "OpenAI（Responses API、ChatGPT プラン）";
   if (S.makers?.[$("model").value] === "openai") return "OpenAI（Responses API、API キー）";
   return S.auth.method === "vertex" ? "Gemini（Vertex AI）" : "Gemini（API キー）";
 }
@@ -1099,6 +1130,8 @@ function updatePriceLink() {
   const url = S.pricePages?.[$("model").value];
   const a = $("price-link");
   if (url) a.href = url; else a.removeAttribute("href");
+  a.textContent = planModel() ? "Manage usage" : "推定";  // プランなら、料金表ではなく ChatGPT の使用量の画面
+  a.title = planModel() ? "ChatGPT の使用量の画面を開きます" : "公式の料金表を開きます";
 }
 // /state を読み込んでいる間に届いた知らせは、ここにためておき、描き直したあとで足し込む
 let buffered = null;
@@ -1120,7 +1153,8 @@ function renderState(st) {
   anim.clear();
   const sel = $("model");
   S.makers = st.makers;
-  const groups = { gemini: h("optgroup", { label: "Gemini" }), openai: h("optgroup", { label: "OpenAI" }) };  // 会社ごとにまとめる
+  const openaiLabel = st.auth.openai_method === "chatgpt" ? "OpenAI（ChatGPT プラン）" : "OpenAI（API キー）";
+  const groups = { gemini: h("optgroup", { label: "Gemini" }), openai: h("optgroup", { label: openaiLabel }) };  // 会社ごとにまとめる
   for (const m of st.models) (groups[st.makers[m]] || groups.gemini).append(h("option", { value: m }, m));
   const local = h("optgroup", { label: "ローカル LLM（将来対応予定）" }, h("option", { disabled: "" }, "Ollama、LM Studio（選べません）"));
   sel.replaceChildren(...Object.values(groups).filter((g) => g.children.length), local);
@@ -1308,8 +1342,15 @@ const HANDLERS = {
     room.tool = null;
     anim.clear();
   },
+  async chatgpt_login(d) {  // ブラウザの別のタブで、ChatGPT のログインが終わった
+    await loadState();
+    $("settings-msg").textContent = d.message;
+    if (d.ok && d.plan && !$("plan-notice").open) $("plan-notice").showModal();
+  },
   error(d) {
-    addMsg(h("div", { class: "note err" }, d.message));
+    const msg = h("div", { class: "note err" }, d.message);
+    if (d.link) msg.append(" ", h("a", { class: "btn primary", href: d.link.url, target: "_blank", rel: "noopener noreferrer" }, d.link.text));
+    addMsg(msg);
     if (d.agent === "main") { room.thinking = false; room.tool = null; anim.clear(); }
   },
   idle() {
@@ -1634,6 +1675,15 @@ function syncSettings() {
   for (const r of document.querySelectorAll("input[name=auth]")) r.checked = r.value === S.auth.method;
   $("key-hint").textContent = S.auth.key_hint ? `保存してあるキー：${S.auth.key_hint}` : "キーはまだ保存していません。";
   $("openai-key-hint").textContent = S.auth.openai_key_hint ? `保存してあるキー：${S.auth.openai_key_hint}` : "キーはまだ保存していません。";
+  const g = S.auth.chatgpt || {};
+  for (const r of document.querySelectorAll("input[name=openai-auth]")) {
+    r.checked = r.value === S.auth.openai_method;
+    if (r.value === "chatgpt") r.disabled = !g.plan;  // ログインしてプランが許可されるまでは選べない（選んであれば、そのまま見せる）
+  }
+  $("chatgpt-status").textContent = !g.logged_in ? "まだログインしていません。"
+    : g.plan ? `ログイン中：${g.account || ""}`
+    : `ログイン中：${g.account || ""}（プランの利用が許可されていません。もう一度 Continue with ChatGPT を押して、許可してください）`;
+  $("chatgpt-logout").hidden = !g.logged_in;
 }
 async function saveSetting(body, done) {
   const res = await api("/settings", body, true);
@@ -1694,6 +1744,30 @@ $("save-openai-key").addEventListener("click", () => {
   saveSetting({ openai_key: key }, "キーを保存しました。上の帯で OpenAI のモデルを選ぶと、このキーで動きます。");
 });
 $("openai-key").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); $("save-openai-key").click(); } });
+for (const r of document.querySelectorAll("input[name=openai-auth]")) {
+  r.addEventListener("change", (e) => saveSetting({ openai_auth: e.target.value }, "つなぎ方を切り替えました。次の指示から使います。"));
+}
+// ChatGPT にログイン：クリックのその場で新しいタブを開いてから、ログインの画面に向ける（あとで開くと、ポップアップとして止められる）
+$("chatgpt-login").addEventListener("click", async () => {
+  const tab = window.open("about:blank", "_blank");
+  if (tab) tab.opener = null;  // 開いたタブから、この画面を触らせない
+  const res = await api("/chatgpt/login", {}, true);
+  if (!res.ok) { tab?.close(); $("settings-msg").textContent = res.message || "ログインを始められませんでした。"; return; }
+  const { url } = await res.json();
+  if (tab) {
+    tab.location.href = url;
+    $("settings-msg").textContent = "ブラウザの新しいタブで、ChatGPT にログインしてください。";
+  } else {
+    $("settings-msg").replaceChildren("新しいタブを開けませんでした。",
+      h("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, "ここを押して"), "、ChatGPT にログインしてください。");
+  }
+});
+$("chatgpt-logout").addEventListener("click", async () => {
+  const res = await api("/chatgpt/logout", {}, true);
+  $("settings-msg").textContent = res.ok ? "ログアウトしました。OpenAI へのつなぎ方を API キーに戻しました。" : res.message || "ログアウトできませんでした。";
+  if (res.ok) await loadState();
+});
+$("plan-notice-ok").addEventListener("click", () => $("plan-notice").close());
 
 if (!token) {
   showBanner("この画面は、ターミナルに表示された URL（?token= で終わるもの）から開いてください。");

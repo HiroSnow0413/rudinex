@@ -10,6 +10,7 @@ Rudinex のサーバーをこのプロセスの中で立て、知らせ（SSE）
 スクリーンショットは dev/out/ に保存します（git の管理外）。
 """
 
+import base64
 import json
 import os
 import subprocess
@@ -23,6 +24,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 import rudinex.server
+from rudinex import chatgpt
 from rudinex.server import make_server
 
 OUT = Path(__file__).parent / "out"
@@ -45,6 +47,11 @@ class Room:
         os.environ["GOOGLE_GENAI_USE_VERTEXAI"] = "true"
         os.environ.pop("GEMINI_API_KEY", None)
         os.environ.pop("OPENAI_API_KEY", None)
+        os.environ.pop("RUDINEX_OPENAI_AUTH", None)
+        # ChatGPT のログインは一時フォルダに置き、本物の auth.openai.com と API にはつながない
+        self.chatgpt = (chatgpt.STORE, chatgpt.AUTH_BASE, chatgpt.API_BASE)
+        chatgpt.STORE = Path(self.tmp.name) / "chatgpt" / "chatgpt.json"
+        chatgpt.AUTH_BASE = chatgpt.API_BASE = "http://127.0.0.1:9"
         self.env_path = Path(self.tmp.name) / ".env"
         self.server = make_server(0, Path(self.tmp.name), TOKEN, env_path=self.env_path)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -90,6 +97,7 @@ class Room:
         self.tmp.cleanup()
         os.environ.clear()
         os.environ.update(self.environ)
+        chatgpt.STORE, chatgpt.AUTH_BASE, chatgpt.API_BASE = self.chatgpt
 
 
 # ── 確認 ────────────────────────────────────────────────
@@ -1173,7 +1181,7 @@ def check_model_groups(r: Room):
     # モデルの選択は会社ごとにまとまり、ローカル LLM は「将来対応予定」で選べない。ロボットの札とつなぎ先が会社に合わせて替わる
     r.open()
     labels = r.page.eval_on_selector_all("#model optgroup", "gs => gs.map((g) => g.label)")
-    assert labels == ["Gemini", "OpenAI", "ローカル LLM（将来対応予定）"], labels
+    assert labels == ["Gemini", "OpenAI（API キー）", "ローカル LLM（将来対応予定）"], labels
     assert r.page.eval_on_selector_all("#model optgroup:last-child option", "os => os.every((o) => o.disabled)"), "ローカル LLM を選べる"
     r.until(MODEL_TAG + " === 'モデル：Gemini'", why="札に会社が出ない")
     r.page.select_option("#model", "gpt-6-luna")
@@ -1275,6 +1283,98 @@ def check_guard_panel(r: Room):
     r.page.evaluate("select('guard')")
     r.until("document.querySelector('#inspector').innerText.includes('柵がしていること')", 2.0, "柵のパネルに説明がない")
     assert "最後の守りは、あなたの承認です" in r.page.inner_text("#inspector")
+    assert "ChatGPT のログイン情報" in r.page.inner_text("#inspector"), "柵のパネルに ChatGPT のトークンを伏せることがない"
+
+
+# ── ChatGPT にログイン ──────────────────────────────────
+
+USAGE_URL = "https://chatgpt.com/settings/usage"
+
+
+def fake_login(r: Room, plan: bool = True, auth: bool = False) -> None:
+    """ログイン済みのファイルを置く（トークンもメールアドレスも作り物）。auth なら、つなぎ方も ChatGPT にする。"""
+    claims = base64.urlsafe_b64encode(json.dumps({"email": "student@example.com"}).encode()).rstrip(b"=").decode()
+    chatgpt.save({
+        "client_id": "oaiapp_" + "x" * 25, "host_id": "urn:uuid:1", "access_token": "at-check-" + "a" * 20,
+        "refresh_token": "rt.check-" + "r" * 20, "id_token": f"eyJhbGciOiJSUzI1NiJ9.{claims}.c2ln",
+        "scope": chatgpt.SCOPE if plan else "openid email", "expires_at": time.time() + 3600,
+        "models": [{"slug": "gpt-6.2-sol", "display_name": "GPT-6.2-Sol"}, {"slug": "gpt-6-luna", "display_name": "GPT-6-Luna"}],
+    })
+    if auth:
+        os.environ["RUDINEX_OPENAI_AUTH"] = "chatgpt"
+
+
+@check
+def check_settings_chatgpt_logged_out(r: Room):
+    r.open()
+    r.page.click("#open-settings")
+    assert "OpenAI へのつなぎ方" in r.page.text_content("#settings"), "OpenAI のつなぎ方の欄がない"
+    assert r.page.evaluate("document.querySelector('input[name=openai-auth][value=chatgpt]').disabled"), "ログインしていないのに選べる"
+    assert "まだログインしていません" in r.page.text_content("#chatgpt-status")
+    assert not r.page.is_visible("#chatgpt-logout"), "ログインしていないのに［ログアウト］がある"
+    assert r.page.text_content("#chatgpt-login").strip() == "Continue with ChatGPT"
+    # 新しいタブは開かず、開こうとした行き先だけを確かめる
+    r.page.evaluate("window.open = () => (window.__tab = { location: {}, close() {} })")
+    r.page.click("#chatgpt-login")
+    r.until("String(window.__tab?.location.href || '').startsWith('http://127.0.0.1:9/api/accounts/authorize?')", why="ログインの画面に向かわない")
+    r.until("document.querySelector('#settings-msg').textContent.includes('新しいタブ')", why="新しいタブの案内が出ない")
+    r.shot()
+
+
+@check
+def check_settings_chatgpt_logged_in(r: Room):
+    fake_login(r)
+    r.open()
+    r.page.click("#open-settings")
+    status = r.page.text_content("#chatgpt-status")
+    assert "st…@example.com" in status and "student@" not in r.page.content(), status
+    assert r.page.is_visible("#chatgpt-logout"), "［ログアウト］がない"
+    r.page.check("input[name=openai-auth][value=chatgpt]")
+    wait_for(lambda: "RUDINEX_OPENAI_AUTH=chatgpt" in (r.env_path.read_text() if r.env_path.exists() else ""), ".env に書かれない")
+    r.until("[...document.querySelectorAll('#model optgroup')].some((g) => g.label === 'OpenAI（ChatGPT プラン）'"
+            " && g.textContent.includes('gpt-6.2-sol'))", why="モデルの帯にアカウントのモデルが並ばない")
+    r.shot()
+
+
+@check
+def check_chatgpt_login_notice(r: Room):
+    fake_login(r, auth=True)
+    r.open()
+    r.emit("chatgpt_login", ok=True, plan=True, account="st…@example.com", message="ChatGPT にログインしました。")
+    r.until("document.querySelector('#plan-notice').open", why="プランの案内が出ない")
+    assert r.attr("#plan-notice a", "href") == USAGE_URL, "Manage usage のリンクが違う"
+    r.shot()
+    r.page.click("#plan-notice button")
+    r.until("!document.querySelector('#plan-notice').open", why="［わかりました］で閉じない")
+
+
+@check
+def check_plan_cost(r: Room):
+    fake_login(r, auth=True)
+    r.open()
+    r.page.select_option("#model", "gpt-6-luna")
+    wait_for(lambda: r.session.settings["model"] == "gpt-6-luna", "プランのモデルを選べない")
+    r.until(MODEL_TAG + " === 'モデル：ChatGPT プラン'", why="ロボットの札がプランにならない")
+    r.until("document.querySelector('#price-link').textContent === 'Manage usage'", why="帯のリンクが Manage usage にならない")
+    assert r.attr("#price-link", "href") == USAGE_URL
+    r.session.turn = 1  # 1つ目の指示の中のステップとして流す
+    r.emit("usage", step=1, model="gpt-6-luna", input=100, cached=0, output=10, thoughts=5, cost_usd=0.0, cost_jpy=0.0, plan=True)
+    r.page.evaluate("select('model')")
+    r.until("document.querySelector('#inspector').textContent.includes('つなぎ先：OpenAI（Responses API、ChatGPT プラン）')",
+            why="つなぎ先がプランにならない")
+    r.until("[...document.querySelectorAll('#inspector td')].some((td) => td.textContent === 'プラン')", why="表の料金が「プラン」にならない")
+    r.page.evaluate("select('loop')")
+    r.until("document.querySelector('#inspector').textContent.includes('トークン、プラン')", why="ループのパネルに「プラン」が出ない")
+    r.shot()
+
+
+@check
+def check_plan_error_link(r: Room):
+    r.open()
+    r.emit("error", message="ChatGPT のプランの利用の上限に達しました。", link={"text": "Manage usage", "url": USAGE_URL})
+    r.until("document.querySelector('#messages a.btn')?.textContent === 'Manage usage'", why="エラーにリンクがない")
+    assert r.attr("#messages a.btn", "href") == USAGE_URL and r.attr("#messages a.btn", "target") == "_blank"
+    r.shot()
 
 
 # ── 実行 ────────────────────────────────────────────────
