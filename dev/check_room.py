@@ -446,20 +446,20 @@ def check_tokens_count_up(r: Room):
     # トークンの合計と資料の束は、一気に変わらず 1000 トークンずつ増える（使っている感じを出す）
     r.open()
     r.page.evaluate("""() => {
-      window.__seen = { tokens: new Set(), heights: new Set() };
+      window.__seen = { tokens: new Set(), stages: new Set() };
       setInterval(() => {
         __seen.tokens.add(Number(document.querySelector('#tot-tokens').textContent.replace(/,/g, '')));
-        __seen.heights.add(document.querySelector('#papers').style.height);
+        __seen.stages.add(document.querySelector('#papers').dataset.stage);
       }, 10);
     }""")
     r.emit("totals", input=4000, cached=0, output=1000, thoughts=0, cost_usd=0.01, cost_jpy=1.5)
     r.emit("context", total=5000, sections=[], messages=[])
     r.until("document.querySelector('#tot-tokens').textContent === '5,000'", why="合計が 5,000 にならない")
     r.page.wait_for_timeout(300)
-    tokens, heights = r.page.evaluate("[[...__seen.tokens], [...__seen.heights]]")
+    tokens, stages = r.page.evaluate("[[...__seen.tokens], [...__seen.stages]]")
     middle = sorted(t for t in tokens if 0 < t < 5000)
     assert len(middle) >= 3 and all(t % 1000 == 0 for t in middle), f"合計が 1000 ずつ増えていない: {sorted(tokens)}"
-    assert len(heights) >= 4, f"資料の束が少しずつ高くならない: {heights}"
+    assert {"1", "2"} <= set(stages), f"資料の束が薄い束から順に厚くならない: {stages}"
     assert r.page.evaluate("document.querySelector('#tot-cost').textContent") == "¥1.5", "数え終わった料金が合わない"
 
 
@@ -1368,6 +1368,30 @@ def check_dialog_head_stays(r: Room):
         r.page.evaluate("document.querySelector('#settings').scrollTop = 1e6")
         near_top(r, "#settings button[value=close]", "#settings", 80)
         r.page.click("#settings button[value=close]")
+
+
+# ── Context の束 ────────────────────────────────────────
+
+PAPERS = "document.querySelector('#papers')"
+
+
+@check
+def check_papers_stack(r: Room):
+    # Context は、直前にモデルへ送ったトークンの量で、4段階の資料の束の絵に替わる。束の底は机の上
+    r.open()
+    r.page.evaluate("setPapers(0)")
+    r.until(PAPERS + ".hidden", why="束がないのに絵が見えている")
+    r.page.evaluate("setPapers(2000)")
+    r.until(PAPERS + ".dataset.stage === '1' && " + PAPERS + ".complete && !" + PAPERS + ".hidden", why="薄い束にならない")
+    assert (r.attr("#papers", "src") or "").endswith("/img/room/papers_1.png")
+    thin = r.page.locator("#papers").bounding_box()
+    r.page.evaluate("setPapers(50000)")
+    r.until(PAPERS + ".dataset.stage === '4' && " + PAPERS + ".complete", 5.0, "高い束にならない")
+    tall, stage = r.page.locator("#papers").bounding_box(), r.page.locator("#stage").bounding_box()
+    assert tall["height"] > thin["height"] * 2, f"高い束が高くない: {thin} / {tall}"
+    desk = stage["y"] + stage["height"] * (1 - 0.406)
+    assert abs(tall["y"] + tall["height"] - desk) < 3, f"束の底が机の上にない: {tall} / 机 {desk}"
+    r.shot()
 
 
 # ── ロゴ ────────────────────────────────────────────

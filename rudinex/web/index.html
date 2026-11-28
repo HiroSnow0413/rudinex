@@ -194,20 +194,9 @@
   .bubble.think::after { content: ""; display: inline-block; width: 1.5em; text-align: left; animation: dots 1.2s steps(4) infinite; }
   @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
 
-  .papers {
-    position: absolute;
-    left: 37.2%;
-    width: 7.4%;
-    bottom: 40.6%;
-    height: 0;
-    background: repeating-linear-gradient(to top, #ffffff 0 3px, #b9c2d6 3px 4px);
-    border: 2px solid var(--ink);
-    border-bottom-width: 3px;
-    pointer-events: none;
-    z-index: 2;
-  }
-  .papers.empty { border: 0; }
-  .papers.glow { box-shadow: 0 0 0 3px var(--yellow); }
+  /* Context（資料の束）。トークンの量で、4段階の束の絵（img/room/papers_1〜4.png、同じ幅と底の線）に替わる */
+  .papers { position: absolute; left: 37.2%; width: 7.4%; bottom: 40.6%; height: auto; pointer-events: none; z-index: 2; }
+  .papers.glow { filter: drop-shadow(0 0 2px var(--yellow)) drop-shadow(0 0 2px var(--yellow)); }
   /* 部品の動き。コマ数の少ない steps() で、ドット絵らしくカクカク動かす */
   #robot[data-pose="think"] { animation: bob 1s steps(2) infinite; }
   #robot[data-pose="tool"] { animation: bob .5s steps(2) infinite; }
@@ -525,7 +514,7 @@
       <img class="room" src="/img/room/bg.png" alt="ハーネスの部屋。モデルのロボットが机にいて、まわりに資料、ルール、マニュアル、道具箱、同僚、柵がある">
       <img class="sprite" id="robot" data-pose="idle" src="/img/room/robot_idle.png" alt="">
       <img class="sprite" id="desk" src="/img/room/desk.png" alt="">
-      <div class="papers empty" id="papers"></div>
+      <img class="papers" id="papers" src="/img/room/papers_1.png" alt="" hidden>
       <img class="sprite" id="toolbox" data-open="0" src="/img/room/toolbox_closed.png" alt="">
       <img class="sprite" id="sub" data-pose="sleep" src="/img/room/sub_sleep.png" alt="">
       <img class="sprite" id="guard" src="/img/room/guard.png" alt="">
@@ -742,11 +731,15 @@ function countUp(name, to, draw) {
     if (c.now === to) clearInterval(c.timer);
   }, 50);
 }
+// 資料の束の厚さ（0 は束なし）。直前にモデルへ送ったトークンの量で決める
+const paperStage = (n) => (n <= 0 ? 0 : n < 4000 ? 1 : n < 12000 ? 2 : n < 30000 ? 3 : 4);
 function setPapers(tokens) {
   countUp("papers", tokens, (n) => {
-    const el = $("papers");
-    el.style.height = (n ? Math.min(19, 2 + Math.log2(1 + n / 800) * 2.6) : 0) + "%";
-    el.classList.toggle("empty", !n);
+    const el = $("papers"), stage = paperStage(n);
+    if (el.dataset.stage === String(stage)) return;
+    el.dataset.stage = stage;
+    el.hidden = !stage;
+    if (stage) el.src = `/img/room/papers_${stage}.png`;
   });
 }
 function openToolbox(on) {
