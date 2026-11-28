@@ -1306,7 +1306,10 @@ def check_settings_tabs(r: Room):
     for sel in ("#lang", "#confirm-write", "#donate"):
         assert r.page.is_visible(sel), f"全般のタブに {sel} がない"
     assert not r.page.is_visible("#api-key"), "全般のタブに API キーの欄が見えている"
+    bar = r.page.locator("#settings [role=tablist]").bounding_box()
     r.page.click("#settings [role=tab][data-tab=connect]")
+    moved = r.page.locator("#settings [role=tablist]").bounding_box()
+    assert abs(moved["y"] - bar["y"]) <= 1, f"タブを替えると、タブの帯が動く: {bar} → {moved}"
     assert r.page.is_visible("#api-key") and r.page.is_visible("#openai-key") and not r.page.is_visible("#lang"), "つなぎ方のタブの中身が違う"
     r.page.focus("#settings [role=tab][data-tab=connect]")
     r.page.keyboard.press("ArrowRight")
@@ -1384,11 +1387,14 @@ def check_part_popup(r: Room):
     r.page.click('button.part[aria-label="Guardrails（柵）"]')
     r.until(IN_DIALOG, why="柵を押してもポップアップが開かない")
     assert "柵がしていること" in r.page.inner_text("#part-dialog")
+    FOCUS_ON_CLOSE = DLG + ".contains(document.activeElement) && document.activeElement.classList.contains('insp-toggle')"
+    r.until(FOCUS_ON_CLOSE, why="開いたときに、フォーカスがポップアップの［閉じる］にない")
     r.page.evaluate("document.querySelector('#inspector').scrollTop = 1e6")
     near_top(r, "#inspector .insp-toggle", "#part-dialog", 80)  # ［閉じる］は上の帯に残る
     assert r.page.text_content("#inspector .insp-toggle").strip() == "閉じる"
     r.emit("guard_found", tool="read_file", findings=[{"kind": "injection", "match": "ignore previous instructions"}])
     r.until(DLG + ".innerText.includes('ignore previous instructions')", why="開いたままでは中身が書き換わらない")
+    r.until(FOCUS_ON_CLOSE, why="中身が書き換わると、フォーカスが外れる")
     r.shot()
     r.page.keyboard.press("Escape")
     r.until(IN_PANEL, why="Esc で閉じない、または下の欄に戻らない")
@@ -1396,6 +1402,10 @@ def check_part_popup(r: Room):
     assert r.page.text_content("#inspector .insp-toggle").strip() == "大きく見る"
     r.page.click("#inspector .insp-toggle")
     r.until(IN_DIALOG, why="［大きく見る］で開かない")
+    r.page.keyboard.press("Escape")
+    r.until(IN_PANEL + " && document.activeElement !== document.body", why="［大きく見る］から開いて閉じると、フォーカスが失われる")
+    r.page.click("#inspector .insp-toggle")
+    r.until(IN_DIALOG)
     r.page.click("#inspector .insp-toggle")
     r.until(IN_PANEL, why="［閉じる］で閉じない")
     r.page.click('button.part[aria-label="Guardrails（柵）"]')
@@ -1419,6 +1429,37 @@ def check_part_popup(r: Room):
     assert box["x"] >= 0 and box["x"] + box["width"] <= 760 and box["y"] + box["height"] <= 900, f"狭い画面で収まらない: {box}"
 
 
+@check
+def check_part_popup_edges(r: Room):
+    # 文を選んで外で放しても閉じない。接続し直したときに承認待ちがあれば閉じる。高い束の上のほうも Context
+    r.open()
+    r.page.click('button.part[aria-label="ルール（貼り紙）"]')
+    r.until(IN_DIALOG)
+    desc = r.page.locator("#inspector .desc").bounding_box()
+    r.page.mouse.move(desc["x"] + 5, desc["y"] + 5)
+    r.page.mouse.down()
+    r.page.mouse.move(5, 450, steps=5)  # 暗いところで放す
+    r.page.mouse.up()
+    r.page.wait_for_timeout(200)
+    assert r.page.evaluate(IN_DIALOG), "文を選んで外で放すと、ポップアップが閉じる"
+    r.page.keyboard.press("Escape")
+    r.until(IN_PANEL)
+    box = ask_later(r, "main", "run_command", {"command": "ls", "danger": [], "shown": "ls"})
+    r.until("document.querySelector('.approval') !== null")
+    r.page.click('button.part[aria-label="ルール（貼り紙）"]')
+    r.until(IN_DIALOG)
+    r.page.evaluate("loadState()")  # 接続し直したときの描き直し
+    r.until(IN_PANEL, why="接続し直したとき、承認待ちがあってもポップアップが閉じない")
+    r.page.click(".approval .row .btn:not(.primary)")
+    wait_answer(box)
+    r.page.evaluate("setPapers(50000)")
+    r.until(PAPERS + ".dataset.stage === '4' && " + PAPERS + ".complete", 5.0)
+    stage, papers = r.page.locator("#stage").bounding_box(), r.page.locator("#papers").bounding_box()
+    r.page.mouse.click(papers["x"] + papers["width"] / 2, papers["y"] + papers["height"] * 0.1)  # 高い束の上のほう
+    r.until(IN_DIALOG + " && document.querySelector('#inspector h2').textContent.startsWith('Context')",
+            why="高い束の上のほうを押しても、Context の説明が開かない")
+
+
 # ── 文の欄を大きくするボタン ──────────────────────────────
 
 HEIGHT = "document.querySelector('{}').getBoundingClientRect().height"
@@ -1430,11 +1471,12 @@ def check_grow_button(r: Room):
     r.open()
     grow = "#input + button.grow"
     assert r.attr(grow, "aria-label") == "大きくする", "チャットの入力欄に大きくするボタンがない"
+    send_before = r.page.locator("#send").bounding_box()
     r.page.click(grow)
     r.until(HEIGHT.format("#input") + " > 200", why="チャットの入力欄が大きくならない")
     assert r.attr(grow, "aria-label") == "元の大きさに戻す"
     send = r.page.locator("#send").bounding_box()
-    assert send and send["y"] + send["height"] <= 900, "大きくすると送信ボタンが見えなくなる"
+    assert send and abs(send["y"] - send_before["y"]) <= 1, f"大きくすると送信ボタンが動く: {send_before} → {send}"
     r.shot()
     r.page.click(grow)
     r.until(HEIGHT.format("#input") + " < 100", why="チャットの入力欄が元に戻らない")

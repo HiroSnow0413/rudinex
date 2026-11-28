@@ -78,6 +78,7 @@
   /* ── 設定 ── */
   dialog.settings { --pad-y: 18px; --pad-x: 22px; width: min(34rem, calc(100vw - 32px)); padding: var(--pad-y) var(--pad-x); border: 3px solid var(--ink); background: var(--paper); color: var(--ink); }
   dialog.settings::backdrop { background: rgba(0, 0, 0, .35); }
+  #settings { height: min(40rem, calc(100vh - 32px)); }  /* 高さを決めておく（タブを替えても、タブの帯が動かないように） */
   .settings h2 { margin: 0 0 12px; font-size: 18px; }
   .settings fieldset { border: 2px solid var(--ink); margin: 14px 0 0; padding: 8px 12px 12px; display: grid; gap: 8px; }
   .settings legend { font-weight: 700; padding: 0 4px; }
@@ -327,7 +328,7 @@
 
   .composer { border-top: 2px solid var(--ink); padding: 10px; display: grid; grid-template-columns: 1fr auto; gap: 8px; }
   .composer textarea { resize: none; height: 64px; border: 2px solid var(--ink); padding: 6px 8px; background: #fff; }
-  .composer .btns { display: flex; flex-direction: column; gap: 6px; }
+  .composer .btns { display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; }  /* 入力欄を大きくしても、送るは下のまま */
   /* 文の欄の右下の「大きくする」ボタン（もう一度押すと元の大きさ） */
   .grow-wrap { position: relative; display: grid; }
   .grow-wrap > textarea { min-width: 0; padding-right: 34px; }
@@ -576,7 +577,7 @@ const PARTS = {
   context: {
     title: "Context（資料の束）",
     desc: "モデルに毎回送っている中身のすべてです。ルール、道具の説明書、会話、道具の結果が積み重なっていきます。束が厚いほど、使うトークン（＝料金）が増えます。",
-    spots: [[36.2, 40.0, 8.6, 20.0]], tag: [40.5, 66.0],
+    spots: [[36.2, 33.0, 8.6, 27.0]], tag: [40.5, 66.0],  // 上は、いちばん高い束（papers_4）の上まで
   },
   model: {
     title: "モデル（AI の頭脳）",
@@ -846,6 +847,7 @@ function openPart(id) {
     partDialog.showModal();
   }
   renderInspector();
+  $("inspector").querySelector(".insp-toggle").focus();  // 開いたら［閉じる］に（読み上げにもポップアップが開いたことが伝わる）
 }
 function closePart() {
   if (partDialog.open) partDialog.close();
@@ -853,8 +855,12 @@ function closePart() {
 partDialog.addEventListener("close", () => {  // Esc、［閉じる］、暗いところ：下の欄に戻して描き直す
   $("stage").after($("inspector"));
   renderInspector();
+  if (document.activeElement === document.body) $("inspector").querySelector(".insp-toggle").focus();  // 戻る先がなければ［大きく見る］へ
 });
-partDialog.addEventListener("click", (e) => { if (e.target === partDialog) closePart(); });
+// 暗いところを押したら閉じる。押し始めも暗いところのときだけ（文を選んで外で放したときは閉じない）
+let pressedOnBackdrop = false;
+partDialog.addEventListener("pointerdown", (e) => { pressedOnBackdrop = e.target === partDialog; });
+partDialog.addEventListener("click", (e) => { if (e.target === partDialog && pressedOnBackdrop) closePart(); });
 function contextView(ctx, who) {
   if (!ctx) return h("p", { class: "hint" }, `${who}は、まだモデルに何も送っていません。`);
   const box = h("div");
@@ -879,10 +885,12 @@ function renderInspector() {
   const el = $("inspector");
   // 見出しの帯：ポップアップの中なら［閉じる］、下の欄なら［大きく見る］
   const inDialog = partDialog.contains(el);
+  const hadFocus = el.contains(document.activeElement);  // 描き直しても、ボタンにあったフォーカスを失わない
   const toggle = h("button", { class: "btn insp-toggle", type: "button", onclick: () => (inDialog ? closePart() : openPart(id)) },
     inDialog ? "閉じる" : "大きく見る");
   el.replaceChildren(h("div", { class: "dlg-head insp-head" }, h("h2", {}, p.title), h("span", { class: "spacer" }), toggle),
     h("p", { class: "desc" }, p.desc));
+  if (hadFocus) toggle.focus();
   if (p.hint) el.append(h("p", { class: "hint" }, p.hint));
   const ctx = S.context;
   if (id === "context") {
@@ -1245,6 +1253,7 @@ function renderState(st) {
   }
   if (!st.history.length) emptyHint();
   setRunning(st.running);
+  if (st.pending_approvals.length) closePart();  // 接続し直したときも、承認の依頼を説明の裏に隠さない
   for (const req of st.pending_approvals) { approvalCard(req); showAskBubble(req); }
   updateGuard();
   renderInspector();
