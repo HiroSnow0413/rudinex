@@ -6,7 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 from google.genai import types
 
-from rudinex import brain_openai
+from rudinex import brain_openai, chatgpt
 from rudinex.brain import BrainError
 from rudinex.brain_openai import call_openai, to_input
 
@@ -67,7 +67,7 @@ def test_request_shape(fake):
                            "tools": [{"type": "function", **tools[0]}], "store": False, "include": ["reasoning.encrypted_content"]}
     assert out["text"] == "はい" and out["tool_calls"] == [] and out["finish_reason"] is None
     assert out["usage"] == {"input": 50, "cached": 10, "output": 10, "thoughts": 20}
-    assert out["raw"] == {"model": "gpt-6-luna", "output": [message("はい")]}
+    assert out["raw"] == {"model": "gpt-6-luna", "via": "api_key", "output": [message("はい")]} and "plan" not in out
 
 
 def test_no_tools_sends_no_tools(fake):
@@ -176,3 +176,126 @@ def test_cut_off_reply_is_brain_error(fake):
     fake.server.RequestHandlerClass = Cut
     with pytest.raises(BrainError, match="途中で切れ"):
         call_openai([], [{"role": "user", "text": "x"}], [], "gpt-6-luna")
+
+
+# ── ChatGPT のプラン（ストリームで受け取る） ──
+
+PLAN_TOKEN = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJwbGFuIn0.c2ln"  # 作り物
+USAGE = {"input_tokens": 50, "output_tokens": 30, "input_tokens_details": {"cached_tokens": 10},
+         "output_tokens_details": {"reasoning_tokens": 20}}
+LINK = {"text": "Manage usage", "url": "https://chatgpt.com/settings/usage"}
+
+
+def sse(*events) -> bytes:
+    return b"".join(f"event: {e['type']}\ndata: {json.dumps(e, ensure_ascii=False)}\n\n".encode() for e in events)
+
+
+def completed(output, usage=USAGE):
+    return {"type": "response.completed", "response": {"status": "completed", "output": output, "usage": usage}}
+
+
+@pytest.fixture
+def plan(fake, monkeypatch):
+    monkeypatch.setenv("RUDINEX_OPENAI_AUTH", "chatgpt")
+    monkeypatch.setattr(chatgpt, "access_token", lambda: PLAN_TOKEN)
+    fake.forgot = []
+    monkeypatch.setattr(chatgpt, "forget_tokens", lambda: fake.forgot.append(True))
+    return fake
+
+
+def test_chatgpt_request_shape(plan):
+    plan.reply(200, sse({"type": "response.created"}, {"type": "response.output_text.delta", "delta": "は"}, completed([message("はい")])))
+    tools = [{"name": "list_files", "description": "一覧", "parameters": {"type": "object", "properties": {}, "required": []}}]
+    out = call_openai([{"text": "台本"}], [{"role": "user", "text": "やって"}], tools, "gpt-6-luna")
+    req = plan.requests[-1]
+    assert req["path"] == "/responses" and req["headers"]["Authorization"] == f"Bearer {PLAN_TOKEN}"
+    assert req["body"] == {
+        "model": "gpt-6-luna", "instructions": "台本", "input": [{"role": "user", "content": "やって"}],
+        "tools": [{"type": "namespace", "name": "rudinex", "description": "Rudinex の道具", "tools": [{"type": "function", **tools[0]}]}],
+        "store": False, "include": ["reasoning.encrypted_content"], "stream": True,
+    }
+    assert out["text"] == "はい" and out["tool_calls"] == [] and out["finish_reason"] is None and out["plan"] is True
+    assert out["usage"] == {"input": 50, "cached": 10, "output": 10, "thoughts": 20}
+    assert out["raw"] == {"model": "gpt-6-luna", "via": "chatgpt", "output": [message("はい")]}
+
+
+def test_chatgpt_namespace_call_parsed(plan):
+    call = {"type": "function_call", "call_id": "c1", "namespace": "rudinex", "name": "read_file", "arguments": '{"path": "a"}'}
+    plan.reply(200, sse(completed([call])))
+    out = call_openai([], [{"role": "user", "text": "x"}], [], "gpt-6-luna")
+    assert out["tool_calls"] == [{"name": "read_file", "args": {"path": "a"}, "id": "c1"}]
+
+
+def test_chatgpt_stream_cut(plan):
+    plan.reply(200, sse({"type": "response.created"}, {"type": "response.output_text.delta", "delta": "途"}))
+    with pytest.raises(BrainError, match="途中で切れました"):
+        call_openai([], [{"role": "user", "text": "x"}], [], "gpt-6-luna")
+
+
+def test_chatgpt_incomplete(plan):
+    plan.reply(200, sse({"type": "response.incomplete", "response": {
+        "status": "incomplete", "incomplete_details": {"reason": "max_output_tokens"}, "output": [message("途中")]}}))
+    out = call_openai([], [{"role": "user", "text": "x"}], [], "gpt-6-luna")
+    assert out["text"] == "途中" and out["finish_reason"] == "incomplete（max_output_tokens）"
+
+
+@pytest.mark.parametrize("status, body, expected, link", [
+    (429, {"error": {"code": "subscription_sharing_usage_limit_exceeded", "message": "limit"}}, "利用の上限に達しました", LINK),
+    (403, {"error": {"code": "subscription_sharing_user_not_eligible", "message": "plan not eligible"}}, "plan not eligible", LINK),
+    (503, {"error": {"code": "subscription_sharing_usage_unavailable", "message": "x"}}, "一時的にできません", None),
+    (400, {"error": {"code": "subscription_sharing_unsupported_capability", "message": "x", "param": "tools"}}, "（tools）", None),
+    (403, {"detail": "region"}, "ChatGPT からの返事（403）：region", None),
+    (500, {"error": {"message": "oops"}}, "（500）", None),
+    (200, sse({"type": "response.failed", "response": {"status": "failed", "error": {
+        "code": "subscription_sharing_usage_limit_exceeded", "message": "m"}}}), "利用の上限に達しました", LINK),
+    (200, sse({"type": "error", "code": "server_error", "message": "boom"}), "boom", None),
+])
+def test_chatgpt_errors_explained(plan, status, body, expected, link):
+    plan.reply(status, body)
+    with pytest.raises(BrainError) as e:
+        call_openai([], [{"role": "user", "text": "x"}], [], "gpt-6-luna")
+    assert expected in str(e.value) and e.value.link == link and PLAN_TOKEN not in str(e.value)
+    assert plan.forgot == []
+
+
+def test_chatgpt_401_forgets_login(plan):
+    plan.reply(401, {"detail": "Unauthorized"})
+    with pytest.raises(BrainError) as e:
+        call_openai([], [{"role": "user", "text": "x"}], [], "gpt-6-luna")
+    assert str(e.value) == chatgpt.EXPIRED and plan.forgot == [True]
+
+
+def test_chatgpt_not_logged_in(plan, monkeypatch):
+    def no_login():
+        raise chatgpt.ChatGPTError(chatgpt.NOT_LOGGED_IN)
+    monkeypatch.setattr(chatgpt, "access_token", no_login)
+    with pytest.raises(BrainError) as e:
+        call_openai([], [{"role": "user", "text": "x"}], [], "gpt-6-luna")
+    assert str(e.value) == chatgpt.NOT_LOGGED_IN and plan.requests == []
+
+
+def test_to_input_skips_other_via():
+    output = [{"type": "reasoning", "encrypted_content": "x"},
+              {"type": "function_call", "call_id": "c1", "name": "list_files", "arguments": "{}"}]
+    history = [
+        {"role": "assistant", "text": "", "raw": {"model": "gpt-6-luna", "via": "api_key", "output": output},
+         "tool_calls": [{"name": "list_files", "args": {}, "id": "c1"}]},
+        {"role": "tool", "name": "list_files", "result": "a", "id": "c1"},
+    ]
+    assert to_input(history, "gpt-6-luna")[:2] == output  # 同じつなぎ方なら、そのまま送り返す
+    assert to_input(history, "gpt-6-luna", via="chatgpt")[0] == {  # 別の鍵では、暗号化された推論を読めないかもしれない
+        "type": "function_call", "call_id": "c1", "name": "list_files", "arguments": "{}", "namespace": "rudinex"}
+    history[0]["raw"] = {"model": "gpt-6-luna", "output": output}  # via のない古い返事は API キーのもの
+    assert to_input(history, "gpt-6-luna")[:2] == output
+
+
+def test_to_input_rebuilt_calls_get_namespace_in_chatgpt():
+    history = [
+        {"role": "user", "text": "やって"},
+        {"role": "assistant", "text": "", "raw": types.Content(role="model", parts=[]),
+         "tool_calls": [{"name": "list_files", "args": {}, "id": None}]},
+        {"role": "tool", "name": "list_files", "result": "a", "id": None},
+    ]
+    assert to_input(history, "gpt-6-luna", via="chatgpt")[1] == {
+        "type": "function_call", "call_id": "call_1", "name": "list_files", "arguments": "{}", "namespace": "rudinex"}
+    assert "namespace" not in to_input(history, "gpt-6-luna")[1]

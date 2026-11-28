@@ -4,6 +4,10 @@
 Gemini はこのファイルの to_contents、OpenAI は brain_openai.py の to_input が変換します。
 call_model がモデルの名前を見て、どちらで呼ぶかを振り分けます（ほかの会社も、変換と呼び出しを足せば届きます）。
 
+つなぎ方（鍵）は、会社ごとに2つあります。
+  Gemini：Google Cloud にログイン（Vertex AI）か、Gemini API キー（auth_method）
+  OpenAI：OpenAI API キーか、ChatGPT にログインして月額プランの枠で動かす（openai_auth、chatgpt.py）
+
 履歴の形：
   {"role": "user", "text": "…"}                                    人の指示
   {"role": "assistant", "text": "…", "tool_calls": [...], "raw": …}  AI の返事（raw はその会社の返事そのもの）
@@ -18,6 +22,7 @@ from pathlib import Path
 from google import genai
 from google.genai import errors, types
 
+from rudinex import chatgpt
 from rudinex.parts import load_agents, load_skills
 
 # 画面で選べるモデル。会社ごとに、性能と料金の違う2つを並べて、トークン数と値段を比べられるようにしています。
@@ -56,6 +61,10 @@ PRICE_PAGES = {
 class BrainError(Exception):
     """AI の呼び出しに失敗したとき。メッセージは画面にそのまま出せる日本語の案内。"""
 
+    def __init__(self, message: str, link: dict | None = None):
+        super().__init__(message)
+        self.link = link  # 案内に添えるリンク {"text", "url"}（ChatGPT の使用量の画面など）。なければ None
+
 
 def model_name() -> str:
     """既定のモデル（.env の RUDINEX_MODEL。なければ gemini-3.8-flash）。"""
@@ -67,9 +76,16 @@ def auth_method() -> str:
     return "vertex" if os.getenv("GOOGLE_GENAI_USE_VERTEXAI", "").lower() in ("true", "1") else "api_key"
 
 
+def openai_auth() -> str:
+    """OpenAI へのつなぎ方。"chatgpt"（ChatGPT にログインして、月額プランの枠で動かす）か "api_key"（OpenAI API キー）。"""
+    return "chatgpt" if os.getenv("RUDINEX_OPENAI_AUTH", "").lower() == "chatgpt" else "api_key"
+
+
 def maker(model: str) -> str:
-    """モデルの会社。"openai"（gpt- で始まる）か "gemini"（それ以外）。"""
-    return "openai" if model.startswith("gpt-") else "gemini"
+    """モデルの会社。"openai"（gpt- で始まるか、ChatGPT のアカウントで使えるモデル）か "gemini"（それ以外）。"""
+    if model.startswith("gpt-") or (openai_auth() == "chatgpt" and model in chatgpt.models()):
+        return "openai"
+    return "gemini"
 
 
 def key_hint(name: str = "GEMINI_API_KEY") -> str | None:
@@ -86,15 +102,20 @@ def price_page(model: str) -> str | None:
     """そのモデルの料金表の URL。分からないモデルは None。"""
     if model.startswith("gemini"):
         return PRICE_PAGES[auth_method()]
-    if model.startswith("gpt-"):
-        return PRICE_PAGES["openai"]
+    if maker(model) == "openai":  # ChatGPT のプランなら、料金表ではなく、ChatGPT の使用量の画面
+        return chatgpt.USAGE_URL if openai_auth() == "chatgpt" else PRICE_PAGES["openai"]
     return None
 
 
 def available_models() -> list[str]:
-    """画面で選べるモデル。.env で表にないモデルを指定したときは、それも先頭に入れる。"""
+    """画面で選べるモデル。.env で表にないモデルを指定したときは、それも先頭に入れる。
+
+    ChatGPT にログインして動かすときは、OpenAI の欄を、そのアカウントで使えるモデルに置き換える。
+    """
+    plan_models = chatgpt.models() if openai_auth() == "chatgpt" else []
+    models = [m for m in MODELS if not m.startswith("gpt-")] + plan_models if plan_models else MODELS
     default = model_name()
-    return MODELS if default in MODELS else [default, *MODELS]
+    return models if default in models else [default, *models]
 
 
 # ── システムプロンプト（AI への台本） ─────────────────────

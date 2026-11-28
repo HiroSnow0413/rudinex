@@ -121,11 +121,13 @@ def run_agent(
         try:
             reply = call(system, history, tools, model)
         except brain.BrainError as e:
-            say("error", message=str(e))
+            say("error", message=str(e), **({"link": e.link} if e.link else {}))
             return ""
         usage = reply["usage"]
-        cost = brain.cost_usd(usage, model)
-        say("usage", step=step, model=model, **usage, cost_usd=cost, cost_jpy=None if cost is None else cost * brain.USD_TO_JPY)
+        plan = reply.get("plan", False)  # ChatGPT の月額プランで動いた分は、API の料金がかからない
+        cost = 0.0 if plan else brain.cost_usd(usage, model)
+        say("usage", step=step, model=model, **usage, cost_usd=cost, cost_jpy=None if cost is None else cost * brain.USD_TO_JPY,
+            **({"plan": True} if plan else {}))
         say("context", **context_breakdown(system, tools, history, usage["input"]))
         history.append({"role": "assistant", "text": reply["text"], "tool_calls": reply["tool_calls"], "raw": reply["raw"]})
         if reply["text"]:

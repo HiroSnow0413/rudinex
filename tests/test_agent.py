@@ -420,3 +420,27 @@ def test_delegate_report_is_inspected(tmp_path):
     h = []
     run_agent("任せて", h, **deps(tmp_path), call=lambda s, hist, t, m: next(replies))
     assert "【柵からの注意】" in [x for x in h if x["role"] == "tool"][0]["result"]
+
+
+def test_plan_usage_costs_nothing(tmp_path):
+    # ChatGPT のプランで動いた分は、料金を 0 にして「プラン」の印を付ける
+    events = []
+    r = reply("できました")
+    r["plan"] = True
+    run_agent("x", [], **deps(tmp_path, events), call=lambda *a: r)
+    usage = [d for name, d in events if name == "usage"][0]
+    assert usage["cost_usd"] == 0 and usage["cost_jpy"] == 0 and usage["plan"] is True
+    events.clear()
+    run_agent("x", [], **deps(tmp_path, events), call=lambda *a: reply("できました"))
+    assert "plan" not in [d for name, d in events if name == "usage"][0]
+
+
+def test_error_link_is_passed(tmp_path):
+    events = []
+    link = {"text": "Manage usage", "url": "https://chatgpt.com/settings/usage"}
+
+    def limited(*a):
+        raise BrainError("上限です", link=link)
+
+    run_agent("x", [], **deps(tmp_path, events), call=limited)
+    assert events[-1] == ("error", {"agent": "main", "message": "上限です", "link": link})
