@@ -506,7 +506,7 @@ def test_parts_agents_marks_disabled_tools(srv, tmp_path):
 
 def test_state_has_limits(srv):
     state = json.loads(request(srv, "GET", "/state").read())
-    assert state["settings"]["limits"]["max_steps"] == 10 and len(state["limits_table"]) == 8
+    assert state["settings"]["limits"]["max_steps"] == 10 and len(state["limits_table"]) == 9
 
 
 def test_settings_limits_saved(srv, tmp_path):
@@ -828,3 +828,94 @@ def test_save_failure_is_reported(srv, monkeypatch):
     errors = [m["data"]["message"] for m in got if m["event"] == "error"]
     assert errors and "会話を保存できませんでした" in errors[0]
     assert got[-1]["event"] == "idle"
+
+
+# ── 会話を縮める ──
+
+
+def summarizing(monkeypatch, text="要約です", calls=None):
+    """本物の AI の代わりに、要約を返す偽の頭脳。"""
+    calls = calls if calls is not None else []
+
+    def fake(system, history, tools, model=None):
+        calls.append(history)
+        return {"text": text, "tool_calls": [], "raw": None, "usage": {"input": 100, "cached": 0, "output": 10, "thoughts": 0}}
+
+    monkeypatch.setattr(brain, "call_model", fake)
+    return calls
+
+
+def seeing(seen):
+    """呼ばれたときの会話を写す、偽のエージェント。"""
+    def fake(instruction, history, **_):
+        seen.append([dict(h) for h in history])
+    return fake
+
+
+def thick(user_tokens, rules_tokens=1000):
+    return {"agent": "main", "total": user_tokens + rules_tokens, "messages": [],
+            "sections": [{"kind": "rules", "label": "基本ルール", "tokens": rules_tokens}, {"kind": "user", "label": "人の指示", "tokens": user_tokens}]}
+
+
+def test_auto_compact_before_instruction(srv, tmp_path, monkeypatch):
+    calls, seen = summarizing(monkeypatch), []
+    monkeypatch.setattr(server, "run_agent", seeing(seen))
+    srv.session.history += [{"role": "user", "text": "作って"}, {"role": "assistant", "text": "できました", "tool_calls": [], "raw": None}]
+    srv.session.last_context = thick(50_000)
+    srv.session.start("次")
+    wait_for(lambda: not srv.session.running)
+    assert len(calls) == 1 and seen[0] == [srv.session.history[0]] and seen[0][0]["summary"] is True
+    assert [h["text"] for h in srv.session.earlier] == ["作って", "できました"]
+    assert conversation.load(tmp_path)["history"][0]["summary"] is True
+
+
+def test_no_auto_compact_below_threshold(srv, monkeypatch):
+    calls, seen = summarizing(monkeypatch), []
+    monkeypatch.setattr(server, "run_agent", seeing(seen))
+    srv.session.history.append({"role": "user", "text": "作って"})
+    srv.session.last_context = thick(39_999)
+    srv.session.start("次")
+    wait_for(lambda: not srv.session.running)
+    assert calls == [] and seen[0] == [{"role": "user", "text": "作って"}]
+
+
+def test_auto_compact_counts_only_conversation(srv, monkeypatch):
+    calls = summarizing(monkeypatch)
+    monkeypatch.setattr(server, "run_agent", seeing([]))
+    srv.session.history.append({"role": "user", "text": "作って"})
+    srv.session.last_context = thick(1_000, rules_tokens=45_000)  # 合計は超えるが、縮められるのは会話の部分だけ
+    srv.session.start("次")
+    wait_for(lambda: not srv.session.running)
+    assert calls == []
+
+
+def test_auto_compact_failure_still_runs(srv, monkeypatch):
+    def fail(*a, **k):
+        raise brain.BrainError("つながりません")
+
+    monkeypatch.setattr(brain, "call_model", fail)
+    seen = []
+    monkeypatch.setattr(server, "run_agent", seeing(seen))
+    srv.session.history.append({"role": "user", "text": "作って"})
+    srv.session.last_context = thick(50_000)
+    srv.session.start("次")
+    wait_for(lambda: not srv.session.running)
+    assert seen == [[{"role": "user", "text": "作って"}]]
+
+
+def test_compact_endpoint(srv, tmp_path, monkeypatch):
+    calls = summarizing(monkeypatch)
+    assert request(srv, "POST", "/compact", {}, token=None).status == 403
+    srv.session.running = True
+    assert request(srv, "POST", "/compact", {}).status == 409
+    srv.session.running = False
+    res = request(srv, "POST", "/compact", {})
+    assert res.status == 400 and "縮める会話がありません" in res.read().decode()
+    srv.session.history.append({"role": "user", "text": "作って"})
+    turn = srv.session.turn
+    assert request(srv, "POST", "/compact", {}).status == 200
+    wait_for(lambda: not srv.session.running)
+    assert len(calls) == 1 and len(srv.session.history) == 1 and srv.session.history[0]["summary"] is True
+    assert srv.session.turn == turn + 1
+    assert conversation.load(tmp_path)["history"][0]["summary"] is True
+    assert request(srv, "POST", "/compact", {}).status == 400  # 要約しかないので、もう縮めるものがない

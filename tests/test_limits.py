@@ -5,7 +5,8 @@ from rudinex import limits
 
 def test_defaults_follow_the_spec():
     assert limits.defaults() == {"max_steps": 10, "sub_max_steps": 5, "result_chars": 10000, "list_files": 200,
-                                 "search_matches": 100, "line_chars": 200, "search_file_mb": 1, "command_seconds": 60}
+                                 "search_matches": 100, "line_chars": 200, "search_file_mb": 1, "command_seconds": 60,
+                                 "compact_tokens": 40000}
 
 
 def test_get_falls_back_to_default():
@@ -42,4 +43,10 @@ def test_check_rejects_unknown_name_and_non_dict():
 def test_table_for_screen():
     row = limits.table()[0]
     assert row == {"name": "max_steps", "label": "1つの指示で AI に問い合わせる回数", "unit": "回", "default": 10, "low": 1, "high": 100}
-    assert len(limits.table()) == 8
+    assert len(limits.table()) == 9
+
+
+def test_compact_tokens_limit():
+    limit = limits.LIMITS["compact_tokens"]
+    assert limit.default == 40_000 and (limit.low, limit.high) == (10_000, 1_000_000)
+    assert limit.label == "会話を自動で縮めるトークン数（会話の部分）" and limit.unit == "トークン" and limit.env == "RUDINEX_COMPACT_TOKENS"

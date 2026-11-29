@@ -36,7 +36,7 @@ from urllib.parse import parse_qs, urlparse
 from dotenv import load_dotenv, set_key
 
 from rudinex import __version__, chatgpt, conversation, limits
-from rudinex.agent import run_agent, sub_tools
+from rudinex.agent import can_compact, compact, conversation_tokens, run_agent, sub_tools
 from rudinex.brain import (
     auth_method, available_models, key_hint, maker, model_name, openai_auth, openai_key_hint, price_page, reset_client,
 )
@@ -209,8 +209,38 @@ class Session:
         threading.Thread(target=self._run, args=(text,), daemon=True).start()
         return True
 
+    def _compact(self, auto: bool) -> None:
+        compact(self.history, self.earlier, self.last_context, emit=self.emit, approvals=self.approvals,
+                settings=self.settings, auto=auto)
+
+    def start_compact(self) -> HTTPStatus:
+        """［今すぐ縮める］：会話を要約1つに縮める。指示1つとして数える（指示ごとの料金のまとめがずれないように）。"""
+        with self._lock:
+            if self.running:
+                return HTTPStatus.CONFLICT
+            if not can_compact(self.history):
+                return HTTPStatus.BAD_REQUEST
+            self.running = True
+            self.turn += 1
+        self.stop.clear()
+        threading.Thread(target=self._run_compact, daemon=True).start()
+        return HTTPStatus.OK
+
+    def _run_compact(self) -> None:
+        try:
+            self._compact(auto=False)
+        except Exception as e:  # 想定外のエラーでも、画面が固まらないようにする
+            self.emit("error", {"agent": "main", "message": f"想定外のエラー: {type(e).__name__}: {e}"})
+        finally:
+            self.save()
+            self.running = False
+            self.emit("idle", {"agent": "main"})
+
     def _run(self, text: str) -> None:
         try:
+            # 会話の部分がしきいを超えていたら、指示を送る前に縮める（失敗しても、指示はそのまま動かす）
+            if can_compact(self.history) and conversation_tokens(self.last_context) >= limits.get(self.settings, "compact_tokens"):
+                self._compact(auto=True)
             run_agent(
                 text, self.history, emit=self.emit, approvals=self.approvals,
                 settings=self.settings, stop=self.stop, workspace=self.workspace, rules=self.root,
@@ -451,6 +481,13 @@ class Handler(BaseHTTPRequestHandler):
             if session.running:
                 return self._send(HTTPStatus.CONFLICT, "実行中はリセットできません".encode())
             session.reset()
+            return self._json({"ok": True})
+        if path == "/compact":
+            status = session.start_compact()
+            if status == HTTPStatus.CONFLICT:
+                return self._send(status, "AI が動いている間は、縮められません".encode())
+            if status == HTTPStatus.BAD_REQUEST:
+                return self._send(status, "縮める会話がありません".encode())
             return self._json({"ok": True})
         if path == "/settings":
             return self._settings(body)
