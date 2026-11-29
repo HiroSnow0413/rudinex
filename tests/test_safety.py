@@ -260,8 +260,9 @@ def test_danger_is_quiet_on_normal_commands():
 
 
 def test_danger_chatgpt_store():
-    assert "ChatGPT のログイン情報に触れます" in danger("cat ~/.config/rudinex/chatgpt.json")
-    assert "ChatGPT のログイン情報に触れます" in danger("type %USERPROFILE%\\.config\\rudinex\\chatgpt.json")
+    assert "Rudinex のログイン情報か、保存した会話に触れます" in danger("cat ~/.config/rudinex/chatgpt.json")
+    assert "Rudinex のログイン情報か、保存した会話に触れます" in danger("type %USERPROFILE%\\.config\\rudinex\\chatgpt.json")
+    assert "Rudinex のログイン情報か、保存した会話に触れます" in danger("cat ~/.config/rudinex/conversations/workspace-0123456789ab.json")
 
 
 def test_danger_path():
