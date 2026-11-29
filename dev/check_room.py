@@ -24,7 +24,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 import rudinex.server
-from rudinex import chatgpt
+from rudinex import brain, chatgpt, conversation
 from rudinex.server import make_server
 
 OUT = Path(__file__).parent / "out"
@@ -52,6 +52,8 @@ class Room:
         self.chatgpt = (chatgpt.STORE, chatgpt.AUTH_BASE, chatgpt.API_BASE)
         chatgpt.STORE = Path(self.tmp.name) / "chatgpt" / "chatgpt.json"
         chatgpt.AUTH_BASE = chatgpt.API_BASE = "http://127.0.0.1:9"
+        self.conversations = conversation.DIR  # 保存した会話も一時フォルダに置く（この PC の本物の会話を読まない・書かない）
+        conversation.DIR = Path(self.tmp.name) / "conversations"
         self.env_path = Path(self.tmp.name) / ".env"
         self.server = make_server(0, Path(self.tmp.name), TOKEN, env_path=self.env_path)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -98,6 +100,7 @@ class Room:
         os.environ.clear()
         os.environ.update(self.environ)
         chatgpt.STORE, chatgpt.AUTH_BASE, chatgpt.API_BASE = self.chatgpt
+        conversation.DIR = self.conversations
 
 
 # ── 確認 ────────────────────────────────────────────────
@@ -1125,7 +1128,8 @@ def check_limits_in_settings(r: Room):
     # ［設定］で上限を変えると、次の指示から使われ、.env に残る。範囲の外は断って、入力欄を戻す
     r.open()
     open_settings(r, "limits")
-    assert r.page.locator("#limits input[type=number]").count() == 8, "上限の入力欄が8つない"
+    assert r.page.locator("#limits input[type=number]").count() == 9, "上限の入力欄が9つない"
+    assert r.page.locator("#step-limits #limit-compact_tokens").count() == 1, "縮めるしきいが、いつも見える側にない"
     assert r.page.locator("#tool-limits input[type=number]").count() == 6, "道具の上限が、たたむ所に入っていない"
     assert r.page.input_value("#limit-max_steps") == "10", "今の値が入っていない"
     change_limit(r, "max_steps", "20")
@@ -1621,6 +1625,85 @@ def check_plan_error_link(r: Room):
 
 
 # ── 実行 ────────────────────────────────────────────────
+
+
+# ── 会話を残す・縮める ────────────────────────────────
+
+
+def two_turns() -> list[dict]:
+    return [{"role": "user", "text": "天気のアプリを作って"}, {"role": "assistant", "text": "できました", "tool_calls": [], "raw": None}]
+
+
+def thick_context(user_tokens: int, rules_tokens: int) -> dict:
+    return {"agent": "main", "total": user_tokens + rules_tokens,
+            "sections": [{"kind": "rules", "label": "基本ルール", "tokens": rules_tokens}, {"kind": "user", "label": "人の指示", "tokens": user_tokens}],
+            "messages": [{"kind": "rules", "label": "基本ルール", "text": "r" * 800}, {"kind": "user", "label": "人の指示", "text": "x" * 6000}]}
+
+
+@check
+def check_conversation_restored(r: Room):
+    # 起動し直すと、前の会話がチャットに出て、束の厚さが戻る
+    r.session.history[:] = two_turns()
+    r.session.last_context = thick_context(18_000, 2_000)
+    r.session.save()
+    r.server.shutdown()
+    r.server.server_close()
+    r.server = make_server(0, Path(r.tmp.name), TOKEN, env_path=r.env_path)
+    threading.Thread(target=r.server.serve_forever, daemon=True).start()
+    r.session = r.server.session
+    r.open()
+    r.until("[...document.querySelectorAll('#messages .msg.user')].some((m) => m.textContent === '天気のアプリを作って')", why="前の指示が出ない")
+    assert "できました" in r.page.inner_text("#messages .msg.ai")
+    assert "前回の会話を読み込みました" in r.page.inner_text("#messages .note.restored")
+    r.until(PAPERS + ".dataset.stage === '3'", 5.0, "束の厚さが戻らない")
+    r.shot()
+
+
+@check
+def check_compact_shrinks(r: Room):
+    # ［今すぐ縮める］で、束が薄くなり、チャットに区切りの線と要約の札が出る。前のやりとりは残る
+    real = brain.call_model
+
+    def fake(system, history, tools, model=None):
+        time.sleep(1)
+        return {"text": "要約です", "tool_calls": [], "raw": None, "usage": {"input": 34_000, "cached": 0, "output": 50, "thoughts": 0}}
+
+    brain.call_model = fake
+    try:
+        r.session.history[:] = two_turns()
+        r.session.last_context = thick_context(30_000, 4_000)
+        r.open()
+        r.until(PAPERS + ".dataset.stage === '4'", 5.0, "厚い束にならない")
+        r.page.click('button.part[aria-label="Context（資料の束）"]')
+        r.until("document.querySelector('#part-dialog #compact-now') && !document.querySelector('#compact-now').disabled", why="［今すぐ縮める］が押せない")
+        r.page.click("#compact-now")
+        r.until(PAPERS + ".dataset.stage === '2'", 8.0, "束が薄くならない")
+        r.until("!!document.querySelector('#messages .summary-card') && !!document.querySelector('#messages .compact-line')", why="要約の札が出ない")
+        r.until("document.querySelector('#compact-now').disabled", why="要約しかないのに［今すぐ縮める］が押せる")
+        r.shot()
+        r.page.keyboard.press("Escape")
+        r.page.click("#messages .summary-card summary")
+        assert "要約です" in r.page.inner_text("#messages .summary-card"), "札を開いても要約が見えない"
+        assert "天気のアプリを作って" in r.page.inner_text("#messages"), "前のやりとりが消えた"
+        r.shot("-open")
+    finally:
+        brain.call_model = real
+
+
+@check
+def check_reset_confirms(r: Room):
+    # 会話があるときの［会話をリセット］は、保存した会話も消えることを確かめてから消す
+    r.session.history[:] = two_turns()
+    r.open()
+    r.page.once("dialog", lambda d: d.dismiss())
+    r.page.click("#reset")
+    r.page.wait_for_timeout(500)
+    assert r.session.history and r.page.query_selector("#messages .msg"), "断ったのに会話が消えた"
+    assert "保存した会話も消えます" in (r.attr("#reset", "title") or "")
+    r.page.once("dialog", lambda d: d.accept())
+    r.page.click("#reset")
+    r.until("!document.querySelector('#messages .msg')", why="リセットしても会話が残る")
+    assert r.session.history == []
 
 
 def main(names: list[str]) -> int:

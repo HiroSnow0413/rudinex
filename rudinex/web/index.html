@@ -309,6 +309,11 @@
   .note.warn { color: #8a3a12; border-color: var(--orange); }
   .note .btn { margin-left: 6px; padding: 0 8px; font-size: 12px; box-shadow: 1px 1px 0 var(--ink); }
   .note.err { color: #9b1c14; border-color: var(--red); background: #fdeceb; padding: 6px 8px; }
+  /* 会話を縮めたところ：区切りの線と、要約の札 */
+  .compact-line { align-self: stretch; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-soft); }
+  .compact-line::before, .compact-line::after { content: ""; flex: 1; border-top: 2px dashed var(--wall-deep); }
+  .summary-card { align-self: stretch; font-size: 13px; background: #fffbea; border: 2px solid var(--ink); padding: 6px 10px; }
+  .summary-card pre { white-space: pre-wrap; max-height: 20em; overflow: auto; margin: 6px 0 0; }
   .empty-hint { color: var(--ink-soft); font-size: 14px; margin: auto 8px; text-align: center; }
 
   .approval { align-self: stretch; padding: 10px 12px; border-color: var(--red); box-shadow: 4px 4px 0 var(--red); }
@@ -363,7 +368,7 @@
       <b id="tot-cost">¥0</b><a id="price-link" target="_blank" rel="noopener noreferrer" title="公式の料金表を開きます">推定</a>
     </div>
     <div class="spacer"></div>
-    <button class="btn" id="reset">会話をリセット</button>
+    <button class="btn" id="reset" title="会話を消して、最初からにします。保存した会話も消えます">会話をリセット</button>
     <button class="btn danger" id="stop" disabled>停止</button>
     <button class="btn" id="open-tools" title="ツール（AI が使う道具）を、一覧・作成・編集します">ツール</button>
     <button class="btn" id="open-skills" title="スキル（作業の手順書）を、一覧・作成・編集します">スキル</button>
@@ -576,7 +581,7 @@ const PARTS = {
   },
   context: {
     title: "Context（資料の束）",
-    desc: "モデルに毎回送っている中身のすべてです。ルール、道具の説明書、会話、道具の結果が積み重なっていきます。束が厚いほど、使うトークン（＝料金）が増えます。",
+    desc: "モデルに毎回送っている中身のすべてです。ルール、道具の説明書、会話、道具の結果が積み重なっていきます。束が厚いほど、使うトークン（＝料金）が増えます。長くなったら、AI が要約して薄くします（自動、または［今すぐ縮める］）。",
     spots: [[36.2, 33.0, 8.6, 27.0]], tag: [40.5, 66.0],  // 上は、いちばん高い束（papers_4）の上まで
   },
   model: {
@@ -624,13 +629,15 @@ const PARTS = {
 };
 const KIND_COLORS = {
   rules: "#3d6cb3", agents_md: "#6c8fd0", skills_index: "#a9bde3", agents_index: "#b9a6dc", agent_prompt: "#7d62b3", tools: "#8a97b3",
-  user: "#e2703a", assistant: "#2f8f6a", tool: "#b87a45", skill: "#f1c232",
+  user: "#e2703a", assistant: "#2f8f6a", tool: "#b87a45", skill: "#f1c232", summary: "#d4a017",
 };
+const CONVERSATION_KINDS = ["user", "assistant", "tool", "skill", "summary"];  // 縮められる部分（ルールと道具の説明書は縮められない）
 const KIND_HELP = {
   rules: "Rudinex が最初から入れているルール", agents_md: "workspace/AGENTS.md の中身",
   skills_index: "スキルの名前と説明だけの一覧", agents_index: "サブエージェントの名前と説明だけの一覧",
   agent_prompt: "サブエージェントへの指示（役割）", tools: "モデルに渡す道具の説明書",
   user: "あなたの指示", assistant: "AI の返事", tool: "道具を使った結果", skill: "読み込んだスキルの本文",
+  summary: "長くなった会話を AI が要約したもの",
 };
 
 // ─────────────────────────────────────────────
@@ -865,7 +872,7 @@ function contextView(ctx, who) {
   if (!ctx) return h("p", { class: "hint" }, `${who}は、まだモデルに何も送っていません。`);
   const box = h("div");
   const total = ctx.total || 1;
-  box.append(h("div", {}, h("b", {}, fmt(ctx.total)), " トークン（直前にモデルへ送った量）"));
+  box.append(h("div", {}, h("b", {}, fmt(ctx.total)), ctx.estimate ? " トークン（推定。次に送ると実際の数になります）" : " トークン（直前にモデルへ送った量）"));
   const bar = h("div", { class: "bar", role: "img", "aria-label": "コンテキストの内訳" });
   const legend = h("div", { class: "legend" });
   for (const s of ctx.sections) {
@@ -894,7 +901,9 @@ function renderInspector() {
   if (p.hint) el.append(h("p", { class: "hint" }, p.hint));
   const ctx = S.context;
   if (id === "context") {
-    el.append(contextView(ctx, "Rudinex"));
+    const view = contextView(ctx, "Rudinex");
+    if (ctx) view.firstChild.after(compactRow());
+    el.append(view);
   } else if (id === "rules") {
     const parts = (ctx?.messages || []).filter((m) => m.kind === "rules" || m.kind === "agents_md");
     if (!parts.length) el.append(h("p", { class: "hint" }, "最初の指示を送ると、ここに中身が出ます。"));
@@ -909,7 +918,7 @@ function renderInspector() {
       }
       const t = h("table", {}, h("tr", {}, ...["", "モデル", "入力", "うちキャッシュ", "出力", "思考", "料金（推定）"].map((x) => h("th", {}, x))));
       for (const u of S.usage) {
-        t.append(h("tr", {}, h("td", {}, whoTag(u.agent), `指示 ${u.turn}・Step ${u.step}`), h("td", {}, u.model), h("td", {}, fmt(u.input)),
+        t.append(h("tr", {}, h("td", {}, whoTag(u.agent), `指示 ${u.turn}・${u.compact ? "要約" : "Step " + u.step}`), h("td", {}, u.model), h("td", {}, fmt(u.input)),
           h("td", {}, fmt(u.cached)), h("td", {}, fmt(u.output)), h("td", {}, fmt(u.thoughts)), h("td", {}, stepCost(u))));
       }
       el.append(h("div", { class: "scroll-x" }, t), h("p", { class: "hint" }, "思考トークンは、答えを出す前にモデルが考えた分です。出力と同じ単価で課金されます。"));
@@ -950,7 +959,7 @@ function renderInspector() {
     if (turn) {
       el.append(h("b", {}, `指示 ${turn} のくり返し（合計 ${costText(turnCost(turn))}）`));
       const steps = S.usage.filter((u) => u.turn === turn).map((u) => h("div", { class: "log-item" }, whoTag(u.agent),
-        `Step ${u.step}：入力 ${fmt(u.input)} / 出力 ${fmt(u.output + u.thoughts)} トークン、${stepCost(u)}`));
+        `${u.compact ? "要約" : "Step " + u.step}：入力 ${fmt(u.input)} / 出力 ${fmt(u.output + u.thoughts)} トークン、${stepCost(u)}`));
       el.append(...steps);
     }
   }
@@ -981,6 +990,31 @@ function renderFolders() {
 function emptyHint() {
   messages.replaceChildren(h("p", { class: "empty-hint" }, "作りたいものを、下の欄に書いて送ってください。部屋の絵で、エージェントの中で何が起きているかが見えます。部屋の物をクリックすると、説明と中身が出ます。"));
 }
+// 会話を縮めたところ：区切りの線と、要約の札（札を開くと、AI が作った要約の全文）
+const SUMMARY_HEAD = /^（ここまでの会話を、AI が要約したものです。[^）]*）\n\n/;
+function summaryNodes(item, reason = "") {
+  return [
+    h("div", { class: "compact-line" }, "ここから上は、AI には要約だけが届いています"),
+    h("div", { class: "summary-card" },
+      h("b", {}, `会話を縮めました（約 ${fmt(item.before)} → 約 ${fmt(item.after)} トークン）`),
+      reason ? h("div", {}, reason) : null,
+      h("details", {}, h("summary", {}, "AI が作った要約を見る"), h("pre", {}, item.text.replace(SUMMARY_HEAD, "")))),
+  ];
+}
+function compactRow() {
+  const conv = (S.context?.sections || []).filter((s) => CONVERSATION_KINDS.includes(s.kind));
+  const btn = h("button", { class: "btn", id: "compact-now", type: "button", onclick: compactNow }, "今すぐ縮める");
+  btn.disabled = S.running || !conv.some((s) => s.kind !== "summary");  // 動いている間と、要約しかない間は押せない
+  return h("div", {}, h("p", {}, btn), h("p", { class: "hint" },
+    `会話の部分が ${fmt(S.limits.compact_tokens)} トークンを超えると、次の指示の前に自動で縮めます（［設定］の「上限」で変えられます）。`
+    + "ルールと道具の説明書は縮められないので数えません。"));
+}
+async function compactNow() {
+  setRunning(true);
+  const res = await api("/compact");
+  if (!res.ok) setRunning(false);
+}
+const savedAt = (iso) => new Date(iso).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 function diffView(text) {
   const pre = h("pre", { class: "diff" });
   for (const line of text.split("\n")) {
@@ -1177,6 +1211,7 @@ function setRunning(on) {
   $("stop").disabled = !on;
   $("send").disabled = on;
   $("reset").disabled = on;
+  if (S.selected === "context") renderInspector();  // ［今すぐ縮める］を、動いている間は押せなくする
   $("folder").disabled = on;
   if (!on) {
     $("loop-label").textContent = "待機中";
@@ -1246,12 +1281,20 @@ function renderState(st) {
   setPapers(st.context?.total || 0);
   // 会話を描き直す
   messages.replaceChildren();
-  for (const item of st.history) {
-    if (item.role === "user") { S.lastPrompt = item.text; addMsg(h("div", { class: "msg user" }, item.text)); }
+  const items = [...st.earlier, ...st.history];  // earlier は縮める前のやりとり（チャットに出すだけで、AI には届かない）
+  if (!items.length) emptyHint();
+  if (st.broken) note(`前の会話のファイルが読めなかったので、新しい会話で始めました（${st.broken}）。`, "warn");
+  items.forEach((item, i) => {
+    if (item.summary) summaryNodes(item).forEach(addMsg);
+    else if (item.role === "user") { S.lastPrompt = item.text; addMsg(h("div", { class: "msg user" }, item.text)); }
     else if (item.role === "assistant" && item.text) addMsg(h("div", { class: "msg ai" }, item.text));
     else if (item.role === "tool") note(`道具：${item.name}`);
-  }
-  if (!st.history.length) emptyHint();
+    if (st.restored && i === st.restored.count - 1) {  // 前回の会話の終わりに、読み込んだことを書く
+      const missing = st.restored.folder_missing;
+      note(`前回の会話を読み込みました（${savedAt(st.restored.saved_at)} に保存）。続きから話せます。`
+        + (missing ? `作業フォルダ ${missing} が見つからないので、${st.root_name} で始めます。` : ""), "restored");
+    }
+  });
   setRunning(st.running);
   if (st.pending_approvals.length) closePart();  // 接続し直したときも、承認の依頼を説明の裏に隠さない
   for (const req of st.pending_approvals) { approvalCard(req); showAskBubble(req); }
@@ -1280,6 +1323,25 @@ const HANDLERS = {
     if (d.agent !== "main") return;
     room.thinking = true;
     anim.push("think", () => { setPose($("robot"), "think"); $("papers").classList.add("glow"); say("model", `${d.model} が考え中`, { think: true }); });
+  },
+  compact_start() {  // 会話を縮め始めた：束が光り、束の上に「要約中」
+    room.thinking = true;
+    anim.push("compact", () => { setPose($("robot"), "think"); $("papers").classList.add("glow"); say("context", "束を要約中", { think: true }); });
+  },
+  compacted(d) {  // 縮め終えた：束は context の知らせで薄くなる。チャットに区切りの線と要約の札
+    room.thinking = false;
+    const reason = d.auto ? `会話の部分が ${fmt(S.limits.compact_tokens)} トークンを超えたので、指示を送る前に縮めました。` : "";
+    const nodes = summaryNodes({ before: d.before, after: d.after, text: d.summary }, reason);
+    const users = messages.querySelectorAll(".msg.user");
+    if (d.auto && users.length) users[users.length - 1].before(...nodes);  // 自動のときは、AI に届く順と同じく、送った指示の前に
+    else nodes.forEach(addMsg);
+    anim.push(null, () => say("context", "束を縮めました", { ms: 1500 }), 1500);
+  },
+  compact_failed(d) {
+    room.thinking = false;
+    say("context", "");
+    note(`会話を縮められませんでした（${d.message}）。${d.auto ? "このまま送ります。" : ""}`, "warn");
+    if (!anim.busy()) rest();
   },
   usage(d) {
     S.usage.push(d);
@@ -1426,7 +1488,8 @@ const HANDLERS = {
     const turn = lastTurn();
     if (turn > S.reportedTurn) {  // 指示が終わったら、使った量をチャットにまとめる
       S.reportedTurn = turn;
-      note(`この指示で使った量：${costText(turnCost(turn))}`);
+      const onlyCompact = S.usage.filter((u) => u.turn === turn).every((u) => u.compact);
+      note(`${onlyCompact ? "要約で使った量" : "この指示で使った量"}：${costText(turnCost(turn))}`);
     }
     setRunning(false);
     document.querySelectorAll(".approval button").forEach((b) => (b.disabled = true));
@@ -1496,7 +1559,10 @@ function addGrow(area) {
 }
 for (const id of ["input", "ed-desc", "ed-params", "ed-body"]) addGrow($(id));
 $("stop").addEventListener("click", () => api("/stop"));
-$("reset").addEventListener("click", () => api("/reset"));
+$("reset").addEventListener("click", () => {
+  if (messages.querySelector(".msg") && !confirm("会話をリセットすると、保存した会話も消えます。よいですか？")) return;
+  api("/reset");
+});
 $("model").addEventListener("change", (e) => {
   api("/settings", { model: e.target.value });
   updatePriceLink();
@@ -1515,7 +1581,7 @@ $("allow-all-yes").addEventListener("click", () => { $("allow-all-dialog").close
 $("folder").addEventListener("change", async (e) => {
   const create = e.target.value === "/new";
   const name = create ? (prompt("新しいフォルダの名前（文字と数字と - _ と空白。50文字まで）") || "").trim() : e.target.value;
-  const ok = !(create && !name) && (!S.lastPrompt || confirm("作業フォルダを変えると、会話をリセットします。よいですか？"));
+  const ok = !(create && !name) && (!messages.querySelector(".msg") || confirm("作業フォルダを変えると、会話をリセットします（保存した会話も消えます）。よいですか？"));
   const res = ok ? await api("/folder", { name, create }) : null;
   if (!res?.ok) { e.target.value = S.folder; return; }
   await loadState();
@@ -1819,7 +1885,7 @@ $("settings").querySelector("[role=tablist]").addEventListener("keydown", (e) =>
 $("open-settings").addEventListener("click", () => showSettings());
 
 // エージェントの上限。表（rudinex/limits.py）から入力欄を作る
-const STEP_LIMITS = ["max_steps", "sub_max_steps"];  // いつも見せる上限。道具の上限は、たたんでおく
+const STEP_LIMITS = ["max_steps", "sub_max_steps", "compact_tokens"];  // いつも見せる上限。道具の上限は、たたんでおく
 function buildLimits(table) {
   S.limitsTable = table;
   for (const L of table) {
