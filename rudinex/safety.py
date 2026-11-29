@@ -1,7 +1,7 @@
 """安全装置：エージェントが勝手なことをしないための仕組み。
 
 ここにあるのは、柵（ガードレール）の部品です。
-  1. resolve_in_workspace  … ファイルを触れるのは workspace の中だけにする
+  1. resolve_in_workspace  … ファイルを触れるのは作業フォルダの中だけにする
   2. make_diff             … 書き込む前に「どこがどう変わるか」を見せる
   3. Approvals             … 人が［許可］か［拒否］を押すまで待つ（Human-in-the-Loop）
                              人が［全て許可］を選んだら、そのあとは待たずに許可する（危ないものは除く）
@@ -10,9 +10,10 @@
   5. reveal                … 人には見えないが AI には読める文字を、[U+202E] のような印に変える
   6. inspect               … 道具の結果に、AI への指示のような文（プロンプトインジェクション）がないかを見る
   7. danger, danger_path   … 危ないコマンドと書き込み先を見つけ、承認のカードに理由を出す
+  8. secret_file           … .env や秘密鍵を、AI のファイルの道具で読み書きさせない
 
 【安全装置の限界】
-run_command はコマンドを workspace の中で実行するだけです。コマンド自体は
+run_command はコマンドを作業フォルダの中で実行するだけです。コマンド自体は
 PC 全体に触れられます（たとえば「cat ../.env」で設定ファイルを読めます。結果のキーは伏せますが、
 結果を見せずにキーを外へ送るコマンドは作れます）。コマンドに対する守りは、毎回の人の承認だけです。
 承認する前に、必ずコマンドを読んでください。
@@ -21,6 +22,7 @@ PC 全体に触れられます（たとえば「cat ../.env」で設定ファイ
 """
 
 import difflib
+import fnmatch
 import os
 import re
 import threading
@@ -31,7 +33,7 @@ from typing import Callable
 
 
 class SandboxError(Exception):
-    """workspace の外を指すパスが渡されたときのエラー。"""
+    """作業フォルダの外を指すパスが渡されたときのエラー。"""
 
 
 def resolve_in_workspace(workspace: Path, path: str) -> Path:
@@ -44,7 +46,7 @@ def resolve_in_workspace(workspace: Path, path: str) -> Path:
     root = workspace.resolve()
     target = (root / path).resolve()
     if not target.is_relative_to(root):
-        raise SandboxError(f"workspace の外は触れません: {path}")
+        raise SandboxError(f"作業フォルダの外は触れません: {path}")
     return target
 
 
@@ -160,6 +162,41 @@ def inspect(text: str) -> tuple[str, list[dict]]:
     return text + "\n\n【柵からの注意】" + "\n".join(notes), found
 
 
+# ── 秘密のファイル ──────────────────────────────────────
+
+# 秘密の入ったファイルの名前。ファイルの道具の断り（secret_file）と、コマンドの見張り（danger）の両方を、この一覧から作る
+SECRET_NAMES = [
+    ".env", ".env.*", "*.env", ".envrc", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore",
+    "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*", ".netrc", ".npmrc", ".pypirc", ".git-credentials",
+    "credentials.json", "client_secret*.json", "service-account*.json", "service_account*.json",
+]
+NOT_SECRET_NAMES = [".env.example", ".env.sample", ".env.template", ".env.dist", "*.pub"]  # 見本と、公開鍵
+SECRET_DIRS = [".ssh", ".aws", ".gnupg"]
+
+
+class SecretFileError(Exception):
+    """秘密の入ったファイルを、AI の道具で扱おうとしたときのエラー。"""
+
+
+def secret_file(path: str) -> bool:
+    """秘密の入ったファイルか。名前だけで決める（中身は読まない）。
+
+    Windows は「.env.」「.env 」「.env::$DATA」も .env として開くので、名前の終わりを削ってから比べる。
+    """
+    parts = [p.split(":")[0].rstrip(" .") or p for p in path.replace("\\", "/").casefold().split("/") if p not in ("", ".")]
+    if not parts or any(p in SECRET_DIRS for p in parts):
+        return bool(parts)
+    name = parts[-1]
+    if any(fnmatch.fnmatchcase(name, g) for g in NOT_SECRET_NAMES):
+        return False
+    return any(fnmatch.fnmatchcase(name, g) for g in SECRET_NAMES) or parts[-2:] == [".git", "config"]
+
+
+def _names_in_command(globs: list[str]) -> str:
+    """一覧の名前を、コマンドの文の中から探す正規表現にする。先頭の * は1文字以上（jq .key のような書き方に当てない）。"""
+    return "|".join(re.escape(g).replace(r"\*", r"[\w.-]+" if g.startswith("*") else r"[\w.-]*") for g in globs)
+
+
 # ── 危ないコマンドと書き込み先 ──────────────────────────
 
 INVISIBLE_REASON = "見えない文字が入っています（見た目と、動くものがちがうかもしれません）"
@@ -175,9 +212,10 @@ DANGER_PATTERNS = [
     ("ネットにつなぎます（中身を外に送れます）",
      r"(?<![\w.-])(curl|wget|nc|ncat|netcat|scp|sftp|ssh|rsync|ftp|telnet|iwr|irm|invoke-webrequest|invoke-restmethod)\b"),
     ("秘密の入ったファイルや環境変数に触れます",
-     r"\.env\b|\.ssh\b|id_rsa|id_ed25519|\.aws\b|\.netrc\b|\bgcloud\b|credentials|\bprintenv\b|\bsecurity\s+find-\w+-password"
+     rf"(?<![\w.-])(?!(?:{_names_in_command(NOT_SECRET_NAMES)})(?![\w.-]))(?:{_names_in_command(SECRET_NAMES)})(?![\w.-])"
+     r"|\.git[/\\]config\b|\.(ssh|aws|gnupg)\b|\bgcloud\b|credentials|\bprintenv\b|\bos\.environ\b|\bsecurity\s+find-\w+-password"
      r"|(?-i:\$\{?[A-Z0-9_]*(KEY|TOKEN|SECRET|PASSWORD)|%[A-Z0-9_]*(KEY|TOKEN|SECRET|PASSWORD)[A-Z0-9_]*%)"),
-    ("workspace の外を指しています",  # ../ と ~/、/名前/ のような2段以上の絶対パス（dir /b や 1/2 には当てない）、C:\
+    ("作業フォルダの外を指しています",  # ../ と ~/、/名前/ のような2段以上の絶対パス（dir /b や 1/2 には当てない）、C:\
      r"(^|[\s\"'=(])(\.\.([/\\]|\s|$)|~([/\\]|\s|$)|/(?!dev/null\b)[\w.-]+/|[a-z]:[\\/])|\$HOME\b|%USERPROFILE%"),
     ("PC の設定やディスクを変えます",
      r"\bchmod\b[^\n]*\s-[a-z]*R|\bchown\b|\bmkfs|\bdd\s+if=|\b(shutdown|reboot|halt|diskutil)\b|\bformat\s+[a-z]:"),
@@ -197,10 +235,13 @@ def danger(command: str) -> list[str]:
     return list(dict.fromkeys(reasons))
 
 
+AUTO_RUN_DIRS = {".git", ".vscode", ".github", ".husky", ".idea", ".devcontainer"}
+
+
 def danger_path(path: str) -> list[str]:
-    """書き込み先が危ないか。git のフックやエディタの設定は、git やエディタが自動で動かす。"""
+    """書き込み先が危ないか。git のフックやエディタの設定は、git やエディタ（.github は GitHub）が自動で動かす。"""
     parts = path.replace("\\", "/").casefold().split("/")
-    return ["git やエディタが自動で動かすファイルです"] if {".git", ".vscode"} & set(parts) else []
+    return ["git やエディタが自動で動かすファイルです"] if AUTO_RUN_DIRS & set(parts) else []
 
 
 class Approvals:
@@ -215,16 +256,19 @@ class Approvals:
         self._stop = stop  # 停止ボタンの合図。押されたあとの承認は、待たずに「拒否」にする
         self._lock = threading.Lock()
         self._waiting: dict[str, dict] = {}  # id → {"event", "ok", "request"}
-        self.all_allowed = False  # 全て許可（人が選んでから、会話をリセットするまで）
+        self.all_allowed = False  # 全て許可（人が選んでから、会話をリセットするか、フォルダを変えるまで）
+        self.ask_commands = False  # 手元のプロジェクトのとき True。全て許可の間も、コマンドは毎回聞く（見張りの表では、秘密を読むコマンドを防ぎきれないため）
 
     def ask(self, agent: str, kind: str, detail: dict) -> bool:
-        request = {"id": uuid.uuid4().hex[:8], "agent": agent, "kind": kind, "detail": detail}
+        # always：全て許可の間も、人に聞くもの（危ないものと、手元のプロジェクトのコマンド）
+        always = bool(detail.get("danger")) or (self.ask_commands and kind == "run_command")
+        request = {"id": uuid.uuid4().hex[:8], "agent": agent, "kind": kind, "detail": detail, "always": always}
         slot = {"event": threading.Event(), "ok": False, "request": request}
         with self._lock:
             self._waiting[request["id"]] = slot
         # 登録してから停止と全て許可を確かめる。同時に切り替わっても、cancel_all() や allow_all() か、ここのどちらかで必ず解ける
         stopped = self._stop is not None and self._stop.is_set()
-        if stopped or (self.all_allowed and not detail.get("danger")):  # 危ないものは、全て許可の間も人に聞く
+        if stopped or (self.all_allowed and not always):
             with self._lock:
                 self._waiting.pop(request["id"], None)
             if stopped:
@@ -249,7 +293,7 @@ class Approvals:
         self.all_allowed = on
         if on:
             with self._lock:
-                slots = [s for s in self._waiting.values() if not s["request"]["detail"].get("danger")]
+                slots = [s for s in self._waiting.values() if not s["request"]["always"]]
             for slot in slots:
                 slot["ok"] = True
                 slot["event"].set()

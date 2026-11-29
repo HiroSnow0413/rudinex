@@ -29,11 +29,14 @@ from typing import Callable
 from rudinex import limits
 from rudinex.parts import check_template, load_builtin, load_custom_tools, load_skills
 from rudinex.safety import (
-    INVISIBLE_REASON, MARK, REDACTED, SECRET_ENV, SandboxError, danger, danger_path, make_diff, redact, resolve_in_workspace, reveal,
+    INVISIBLE_REASON, MARK, REDACTED, SECRET_ENV, SandboxError, SecretFileError, danger, danger_path, make_diff, redact,
+    resolve_in_workspace, reveal, secret_file,
 )
 
 # 道具の上限（結果の長さ、一覧と検索の件数、コマンドの時間）は rudinex/limits.py にある。画面の［設定］で変えられる
-SKIP_NAMES = {"node_modules", "__pycache__"}  # 一覧と検索で飛ばすフォルダ（. で始まるものも飛ばす）
+SKIP_NAMES = {"node_modules", "__pycache__", "venv"}  # 一覧と検索で飛ばすフォルダ（. で始まるものも飛ばす）
+MAX_WALK = 20_000  # 一覧と検索で見るファイルの数。大きいプロジェクトで、終わらなくならないように
+WALK_STOPPED = "（ファイルが多いので、途中で止めました。path で絞ってください）"
 
 
 def _params(properties: dict, required: list[str]) -> dict:
@@ -199,10 +202,10 @@ def _linked(path: Path) -> bool:
     return path.is_symlink() or path.resolve() != path
 
 
-def _walk(folder: Path) -> tuple[list[Path], bool]:
-    """folder の下のファイルを名前の順に返す。2つ目は、何かを飛ばしたか。
+def _walk(folder: Path) -> tuple[list[Path], bool, bool]:
+    """folder の下のファイルを名前の順に返す。2つ目は何かを飛ばしたか、3つ目は多いので途中で止めたか。
 
-    .git などの . で始まるもの、node_modules、__pycache__、リンクは飛ばす。
+    .git などの . で始まるもの、node_modules、__pycache__、venv、リンクは飛ばす。
     リンクをたどらないので、workspace の外を指すリンクがあっても、外は読まない。
     """
     files, skipped = [], False
@@ -210,13 +213,15 @@ def _walk(folder: Path) -> tuple[list[Path], bool]:
         base = Path(here)
         keep = [d for d in dirs if not _skip(d) and not _linked(base / d)]
         skipped |= len(keep) < len(dirs)
-        dirs[:] = keep
-        for name in names:
+        dirs[:] = sorted(keep)
+        for name in sorted(names):
             if _skip(name) or _linked(base / name):
                 skipped = True
+            elif len(files) == MAX_WALK:
+                return sorted(files), skipped, True
             else:
                 files.append(base / name)
-    return sorted(files), skipped
+    return sorted(files), skipped, False
 
 
 def _is_text(path: Path) -> bool:
@@ -238,12 +243,20 @@ def _line_number(value, name: str) -> int | None:
     return int(number)
 
 
+def _open_path(folder: Path, path: str) -> Path:
+    """読み書きしてよい場所に直す。folder の外は SandboxError、秘密のファイルは SecretFileError（リンクをたどった先の名前でも見る）。"""
+    target = resolve_in_workspace(folder, path)
+    if secret_file(path) or secret_file(target.relative_to(folder.resolve()).as_posix()):
+        raise SecretFileError(f"秘密の入ったファイルなので、AI は読み書きできません。人に頼んでください: {path}")
+    return target
+
+
 def list_files(env: ToolEnv, path: str = ".") -> str:
     folder = resolve_in_workspace(env.workspace, path)
     if not folder.is_dir():
         return f"エラー: フォルダではありません: {path}"
     root = env.workspace.resolve()
-    files, skipped = _walk(folder)
+    files, skipped, more = _walk(folder)
     names = [p.relative_to(root).as_posix() for p in files]
     most, budget = limits.get(env.settings, "list_files"), limits.get(env.settings, "result_chars") - 200
     shown, size = [], 0
@@ -255,8 +268,10 @@ def list_files(env: ToolEnv, path: str = ".") -> str:
     lines = shown or ["（ファイルはありません）"]
     if len(shown) < len(names):
         lines.append(f"（ほかに {len(names) - len(shown)} 件あります。path で絞ってください）")
+    if more:
+        lines.append(WALK_STOPPED)
     if skipped:
-        lines.append("（. で始まるもの、node_modules、__pycache__、リンクは出していません）")
+        lines.append("（. で始まるもの、node_modules、__pycache__、venv、リンクは出していません）")
     return "\n".join(lines)
 
 
@@ -273,8 +288,11 @@ def search_files(env: ToolEnv, pattern: str, path: str = ".", glob: str = "") ->
     most, budget = limits.get(env.settings, "search_matches"), limits.get(env.settings, "result_chars") - 200
     line_chars, max_bytes = limits.get(env.settings, "line_chars"), limits.get(env.settings, "search_file_mb") * 1_000_000
     hits, size, stopped = [], 0, False
-    for file in _walk(folder)[0]:
+    files, _, more = _walk(folder)
+    for file in files:
         rel = file.relative_to(root).as_posix()
+        if secret_file(rel):
+            continue
         if glob and not any(fnmatch(file.name, g) or fnmatch(rel, g) for g in globs):
             continue
         if file.stat().st_size > max_bytes or not _is_text(file):
@@ -298,13 +316,15 @@ def search_files(env: ToolEnv, pattern: str, path: str = ".", glob: str = "") ->
     lines = hits or [f"見つかりませんでした: {pattern}"]
     if stopped:
         lines.append(f"（{len(hits)} 件で止めました。path か glob で絞ってください）")
+    if more:
+        lines.append(WALK_STOPPED)
     if literal:
         lines.append("（正規表現として読めないので、そのままの文字で探しました）")
     return "\n".join(lines)
 
 
 def read_file(env: ToolEnv, path: str, start_line=None, end_line=None) -> str:
-    target = resolve_in_workspace(env.workspace, path)
+    target = _open_path(env.workspace, path)
     try:
         start, end = _line_number(start_line, "start_line"), _line_number(end_line, "end_line")
     except ValueError as e:
@@ -356,7 +376,7 @@ def _in_tools_folder(env: ToolEnv, target: Path) -> bool:
 
 def _writable(env: ToolEnv, path: str) -> Path:
     """書いてよい場所に直す。workspace の外と workspace/tools/ は SandboxError。"""
-    target = resolve_in_workspace(env.workspace, path)
+    target = _open_path(env.workspace, path)
     if _in_tools_folder(env, target):
         # AI が builtin.json を書き換えて、オフにした道具を戻したり、新しい道具を作ったりできないように
         raise SandboxError(f"workspace/tools/ には書けません（道具の設定は、画面の［ツール］で人が変えます）: {path}")
@@ -384,9 +404,9 @@ def _refuse_marks(*texts: str) -> str | None:
     return None
 
 
-def _write_danger(path: str, text: str) -> list[str]:
-    """危ない書き込みの理由。git やエディタが自動で動かすファイルと、見えない文字。"""
-    return danger_path(path) + ([INVISIBLE_REASON] if reveal(text)[1] else [])
+def _write_danger(env: ToolEnv, path: str, target: Path, text: str) -> list[str]:
+    """危ない書き込みの理由。git やエディタが自動で動かすファイル（リンクをたどった先でも見る）と、見えない文字。"""
+    return (danger_path(path) or danger_path(target.relative_to(env.workspace.resolve()).as_posix())) + ([INVISIBLE_REASON] if reveal(text)[1] else [])
 
 
 def _written(env: ToolEnv, target: Path, diff: str) -> None:
@@ -404,7 +424,7 @@ def write_file(env: ToolEnv, path: str, content: str) -> str:
     target = _writable(env, path)
     old = target.read_text(encoding="utf-8", errors="replace") if target.exists() else ""
     diff = make_diff(path, old, content)
-    risky = _write_danger(path, content)
+    risky = _write_danger(env, path, target, content)
     if env.settings.get("confirm_write", True) or risky:  # 危ない書き込みは、確認を外していても聞く
         if not env.ask("write_file", {"path": path, "diff": diff, "new_file": not target.exists(), "danger": risky}):
             return "ユーザーが書き込みを拒否しました。"
@@ -445,7 +465,7 @@ def edit_file(env: ToolEnv, path: str, old_text: str, new_text: str) -> str:
         return f"エラー: old_text が {count} か所以上にあります。前後の行も含めて、1か所に決まるように書いてください。"
     content = old.replace(old_text, new_text, 1)
     diff = make_diff(path, old.replace("\r\n", "\n"), content.replace("\r\n", "\n"))
-    risky = _write_danger(path, new_text)
+    risky = _write_danger(env, path, target, new_text)
     if env.settings.get("confirm_write", True) or risky:  # 危ない書き込みは、確認を外していても聞く
         if not env.ask("write_file", {"path": path, "diff": diff, "new_file": False, "tool": "edit_file", "danger": risky}):
             return "ユーザーが書き込みを拒否しました。"
@@ -541,7 +561,9 @@ def _execute(env: ToolEnv, command: str | list[str], shell: bool) -> str:
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         # Rudinex の API キーは渡さない。中で動く Python には UTF-8 で出力させる
-        env={**{k: v for k, v in os.environ.items() if k not in SECRET_ENV}, "PYTHONUTF8": "1"},
+        env={**{k: v for k, v in os.environ.items() if k not in SECRET_ENV}, "PYTHONUTF8": "1",
+             # Windows で、作業フォルダの git.bat などを、本物の git の代わりに動かさない
+             "NoDefaultCurrentDirectoryInExePath": "1"},
         **group,
     ) as proc:
         # 少しずつ待ちながら、停止ボタンと時間切れを確かめる
@@ -575,7 +597,7 @@ def use_skill(env: ToolEnv, name: str, file: str = "") -> str:
         if skill["dir"] is None:
             return f"エラー: {name} は1つのファイルだけのスキルなので、ほかの資料はありません。"
         try:  # 読めるのは、そのスキルのフォルダの中だけ（作業フォルダの柵と同じ仕組みを使う）
-            text = resolve_in_workspace(skill["dir"], file).read_text(encoding="utf-8", errors="replace")
+            text = _open_path(skill["dir"], file).read_text(encoding="utf-8", errors="replace")
         except SandboxError:
             raise SandboxError(f"スキル {name} のフォルダの外は読めません: {file}") from None
     else:
@@ -587,6 +609,15 @@ def use_skill(env: ToolEnv, name: str, file: str = "") -> str:
 
 
 _TOOLS = {f.__name__: f for f in (list_files, search_files, read_file, edit_file, write_file, run_command, use_skill)}
+
+
+def _hide_place(text: str, env: ToolEnv) -> str:
+    """エラーの文から、作業フォルダと workspace の場所（ユーザー名が入る）を消す。"""
+    for folder in (env.workspace, env.rules or env.workspace):
+        for place in {str(folder.resolve()), str(folder)} - {"."}:
+            for form in (place.replace("\\", "\\\\"), place):  # Windows のエラーの文では、\ が2つになる
+                text = text.replace(form + os.sep, "").replace(form, ".")
+    return text
 
 
 def run_tool(name: str, args: dict, env: ToolEnv) -> str:
@@ -603,10 +634,13 @@ def run_tool(name: str, args: dict, env: ToolEnv) -> str:
     except SandboxError as e:
         env.emit("sandbox_blocked", {"agent": env.agent, "path": str(args.get("path") or args.get("file") or "")})
         result = f"エラー: {e}"
+    except SecretFileError as e:
+        env.emit("secret_file", {"agent": env.agent, "tool": name, "path": str(args.get("path") or args.get("file") or "")})
+        result = f"エラー: {e}"
     except TypeError as e:
         result = f"エラー: 引数が正しくありません（{e}）"
     except Exception as e:  # ファイルが無い、など
-        result = f"エラー: {type(e).__name__}: {e}"
+        result = f"エラー: {type(e).__name__}: {_hide_place(str(e), env)}"
     result = redact(result)[0]  # 柵：キーを伏せてから切り詰める（キーの途中で切れて、前半が残らないように）
     most = limits.get(env.settings, "result_chars")
     if len(result) > most:

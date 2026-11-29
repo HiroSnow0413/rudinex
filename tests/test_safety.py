@@ -6,6 +6,7 @@ from contextlib import contextmanager
 
 from rudinex.safety import (
     INVISIBLE_REASON, REDACTED, Approvals, SandboxError, danger, danger_path, inspect, make_diff, redact, resolve_in_workspace, reveal,
+    secret_file,
 )
 
 
@@ -230,9 +231,9 @@ DANGERS = {
     "cat ../.env": "秘密の入ったファイルや環境変数に触れます",
     "echo $OPENAI_API_KEY": "秘密の入ったファイルや環境変数に触れます",
     "ls ~/.ssh": "秘密の入ったファイルや環境変数に触れます",
-    "cat ../notes.txt": "workspace の外を指しています",
-    "cat /etc/hosts": "workspace の外を指しています",
-    r"type C:\Users\me\a.txt": "workspace の外を指しています",
+    "cat ../notes.txt": "作業フォルダの外を指しています",
+    "cat /etc/hosts": "作業フォルダの外を指しています",
+    r"type C:\Users\me\a.txt": "作業フォルダの外を指しています",
     "chmod -R 777 .": "PC の設定やディスクを変えます",
     "pip install requests": "プログラムを入れます",
     "npm i lodash": "プログラムを入れます",
@@ -268,7 +269,7 @@ def test_danger_chatgpt_store():
 def test_danger_path():
     for p in [".git/hooks/pre-commit", "sub/.git/config", ".vscode/settings.json", ".VSCode/tasks.json", r".git\hooks\x"]:
         assert danger_path(p) == ["git やエディタが自動で動かすファイルです"], p
-    for p in ["index.html", "src/app.js", ".gitignore", ".github/x.yml", "git/notes.txt"]:
+    for p in ["index.html", "src/app.js", ".gitignore", "git/notes.txt"]:
         assert danger_path(p) == [], p
 
 
@@ -321,6 +322,64 @@ def test_inspect_finds_common_variants():
 def test_bom_at_line_start_is_not_invisible():
     out = "終了コード: 0\n--- 出力 ---\n\ufeff名前,年齢\n"
     assert inspect(out) == (out, [])
+
+
+# ── 秘密のファイル ──
+
+def test_secret_file():
+    for path in [
+        ".env", "a/.ENV", ".env.local", ".envrc", "prod.env", "server.pem", "a.key", "my key.pem", "秘密.pem", "x.p12", "x.pfx", "x.jks", "x.keystore",
+        "id_rsa", "id_rsa.bak", "id_ecdsa", "id_ed25519", "id_dsa", ".netrc", ".npmrc", ".pypirc", ".git-credentials", "credentials.json",
+        "client_secret_123.json", "service-account.json", "service_account_x.json", ".git/config", ".ssh/known_hosts", ".aws/credentials",
+        "a\\.gnupg\\x", ".\u017fsh/x", ".env.", ".env ", ".env::$DATA", "./.env", "a/../.env", ".git//config",
+    ]:
+        assert secret_file(path), path
+
+
+def test_not_secret_file():
+    for path in [
+        ".env.example", ".env.sample", ".env.template", ".env.dist", "id_rsa.pub", "environment.py", "keyboard.js", "a.keys", "config",
+        "git/config", "env", "README.md", ".gitignore", "src/key/index.js", "sshd.py",
+    ]:
+        assert not secret_file(path), path
+
+
+SECRET_REASON = "秘密の入ったファイルや環境変数に触れます"
+
+
+def test_danger_knows_secret_names():
+    for command in [
+        "cat server.pem", "cat .envrc", "cat .npmrc", "cat .pypirc", "cat .git/config", "cat service-account.json", "cat id_ecdsa",
+        "cat .git-credentials", "cat prod.env", "type a\\.env", "cat .env.local", "cat < .env", "cp 'client_secret_1.json' x", "cat a/b/server.key",
+    ]:
+        assert SECRET_REASON in danger(command), command
+
+
+def test_danger_leaves_ordinary_names():
+    for command in ["cat .env.example", "ls keys", "npm run keygen", "jq .key a.json", "cat id_rsa.pub", "cat config"]:
+        assert SECRET_REASON not in danger(command), command
+
+
+def test_danger_path_knows_more_auto_run_places():
+    for p in [".github/workflows/ci.yml", ".husky/pre-commit", ".idea/x.xml", ".devcontainer/devcontainer.json", ".GitHub/x"]:
+        assert danger_path(p), p
+
+
+def test_commands_asked_even_when_all_allowed():
+    events, result = [], []
+    ap = Approvals(lambda name, data: events.append((name, data)))
+    ap.ask_commands = True
+    ap.allow_all(True)
+    assert ap.ask("main", "write_file", {"path": "a"}) and events[-1][0] == "auto_approved"
+    t = threading.Thread(target=lambda: result.append(ap.ask("main", "run_command", {"command": "ls"})), daemon=True)
+    t.start()
+    wait_until(lambda: len(ap.pending()) == 1)
+    assert events[-1][0] == "approval_request" and events[-1][1]["always"] is True
+    ap.allow_all(True)  # もう一度［全て許可］を押しても、待っているコマンドは解かない
+    assert len(ap.pending()) == 1
+    ap.answer(events[-1][1]["id"], True)
+    t.join(2)
+    assert result == [True]
 
 
 if __name__ == "__main__":  # 素の python で実行したとき：test_ で始まる関数を順に動かす

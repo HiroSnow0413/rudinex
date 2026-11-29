@@ -808,7 +808,7 @@ def test_custom_tool_paths_are_not_outside(tmp_path):
     run_tool("echo-it", {"text": "a"}, e)
     assert asked[0][1]["danger"] == []
     run_tool("echo-it", {"text": "../.env"}, e)  # AI が渡した値は、ふつうに見る
-    assert "workspace の外を指しています" in asked[1][1]["danger"]
+    assert "作業フォルダの外を指しています" in asked[1][1]["danger"]
 
 
 
@@ -844,3 +844,82 @@ def test_sample_skills_load_with_icons():
     for name, icon in {"weather-app": "book-yellow", "todo-app": "book-green", "plan": "scroll"}.items():
         assert skills[name]["icon"] == icon and (root / f"rudinex/web/img/icons/{icon}.png").is_file()
     assert "「計画して」" in skills["plan"]["description"] and "おまかせ" in skills["plan"]["body"]
+
+
+# ── 秘密のファイルと、手元のプロジェクト ──
+
+SECRET_ERROR = "エラー: 秘密の入ったファイルなので"
+
+
+def test_tools_refuse_secret_files(tmp_path):
+    (tmp_path / ".env").write_text("DB_PASSWORD=hunter2")
+    (tmp_path / "notes.txt").symlink_to(tmp_path / ".env")
+    events, asked = [], []
+    e = env(tmp_path, events=events)
+    e.ask = lambda kind, detail: asked.append(kind) or True
+    for path in (".env", "./.env", ".ENV", "notes.txt"):
+        for name, args in {"read_file": {"path": path}, "write_file": {"path": path, "content": "x"},
+                           "edit_file": {"path": path, "old_text": "hunter2", "new_text": "x"}}.items():
+            events.clear()
+            result = run_tool(name, args, e)
+            assert result.startswith(SECRET_ERROR) and "hunter2" not in result, (name, path, result)
+            assert events == [("secret_file", {"agent": "main", "tool": name, "path": path})]
+    assert asked == [] and (tmp_path / ".env").read_text() == "DB_PASSWORD=hunter2"
+
+
+def test_env_example_is_allowed(tmp_path):
+    e = env(tmp_path)
+    assert "書き込みました" in run_tool("write_file", {"path": ".env.example", "content": "KEY="}, e)
+    assert run_tool("read_file", {"path": ".env.example"}, e) == "KEY="
+
+
+def test_search_skips_secret_files(tmp_path):
+    (tmp_path / "credentials.json").write_text("needle")
+    (tmp_path / "a.txt").write_text("needle")
+    result = run_tool("search_files", {"pattern": "needle"}, env(tmp_path))
+    assert "a.txt:1" in result and "credentials" not in result
+
+
+def test_use_skill_refuses_secret_files(tmp_path):
+    (tmp_path / "skills/s").mkdir(parents=True)
+    (tmp_path / "skills/s/SKILL.md").write_text("---\nname: s\ndescription: d\n---\n本文")
+    (tmp_path / "skills/s/.env").write_text("DB_PASSWORD=hunter2")
+    assert run_tool("use_skill", {"name": "s", "file": ".env"}, env(tmp_path)).startswith(SECRET_ERROR)
+
+
+def test_write_through_link_to_workflows_is_risky(tmp_path):
+    (tmp_path / ".github/workflows").mkdir(parents=True)
+    (tmp_path / "docs").symlink_to(tmp_path / ".github/workflows")
+    asked = []
+    e = env(tmp_path, confirm=False)
+    e.ask = lambda kind, detail: asked.append(detail["danger"]) or False
+    assert "拒否" in run_tool("write_file", {"path": "docs/x.yml", "content": "on: push"}, e)
+    assert asked and asked[0]
+
+
+def test_walk_stops(tmp_path, monkeypatch):
+    monkeypatch.setattr(tools, "MAX_WALK", 5)
+    for i in range(8):
+        (tmp_path / f"f{i}.txt").write_text("needle")
+    (tmp_path / "venv").mkdir()
+    (tmp_path / "venv/lib.txt").write_text("needle")
+    for name, args in {"list_files": {}, "search_files": {"pattern": "needle"}}.items():
+        result = run_tool(name, args, env(tmp_path))
+        assert "（ファイルが多いので、途中で止めました。path で絞ってください）" in result, result
+        assert "venv" not in result.replace("、venv", "")
+
+
+def test_walk_does_not_stop_when_it_fits(tmp_path, monkeypatch):
+    monkeypatch.setattr(tools, "MAX_WALK", 5)
+    for i in range(5):
+        (tmp_path / f"f{i}.txt").write_text("needle")
+    assert "途中で止めました" not in run_tool("list_files", {}, env(tmp_path))
+
+
+def test_file_errors_hide_absolute_path(tmp_path):
+    for name, args in {"read_file": {"path": "sub/none.txt"}, "edit_file": {"path": "none.txt", "old_text": "a", "new_text": "b"},
+                       "write_file": {"path": ".", "content": "x"}}.items():
+        result = run_tool(name, args, env(tmp_path))
+        assert result.startswith("エラー"), result
+        assert str(tmp_path) not in result and str(tmp_path.resolve()) not in result, result
+    assert "none.txt" in run_tool("read_file", {"path": "sub/none.txt"}, env(tmp_path))
