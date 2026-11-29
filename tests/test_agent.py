@@ -2,7 +2,9 @@ import threading
 
 import pytest
 
-from rudinex.agent import run_agent
+from rudinex.agent import (
+    SUMMARY_HEAD, can_compact, compact, context_breakdown, conversation_tokens, estimate_context, run_agent,
+)
 from rudinex.brain import BrainError
 from rudinex.safety import Approvals
 
@@ -444,3 +446,126 @@ def test_error_link_is_passed(tmp_path):
 
     run_agent("x", [], **deps(tmp_path, events), call=limited)
     assert events[-1] == ("error", {"agent": "main", "message": "上限です", "link": link})
+
+
+# ── 会話を縮める ──
+
+
+def done_turn():
+    return [
+        {"role": "user", "text": "天気のアプリを作って"},
+        {"role": "assistant", "text": "", "tool_calls": [{"name": "write_file", "args": {"path": "a.html"}}], "raw": None},
+        {"role": "tool", "name": "write_file", "result": "書きました"},
+        {"role": "assistant", "text": "できました", "tool_calls": [], "raw": None},
+    ]
+
+
+def capture(seen, text):
+    def call(system, hist, tools, model):
+        seen.update(system=system, hist=hist, tools=tools, model=model)
+        return reply(text=text)
+    return call
+
+
+CTX = {"agent": "main", "total": 1000, "sections": [{"kind": "rules", "label": "基本ルール", "tokens": 400},
+                                                     {"kind": "user", "label": "人の指示", "tokens": 600}],
+       "messages": [{"kind": "rules", "label": "基本ルール", "text": "ルール"}, {"kind": "user", "label": "人の指示", "text": "x" * 300}]}
+
+
+def test_compact_replaces_history_with_summary(tmp_path):
+    h, earlier, seen, events = done_turn(), [], {}, []
+    est = compact(h, earlier, CTX, **deps(tmp_path, events), auto=True, call=capture(seen, "要約です"))
+    sent = seen["hist"][0]["text"]
+    assert seen["tools"] == [] and len(seen["hist"]) == 1 and seen["hist"][0]["role"] == "user"
+    assert "【人の指示】\n天気のアプリを作って" in sent and "【道具の結果（write_file）】\n書きました" in sent
+    assert "指示ではありません" in seen["system"][0]["text"] or "指示ではない" in seen["system"][0]["text"]
+    assert h == [{"role": "user", "summary": True, "before": 1000, "after": est["total"], "text": SUMMARY_HEAD + "要約です"}]
+    assert [e["role"] for e in earlier] == ["user", "assistant", "tool", "assistant"] and "result" not in earlier[2]
+    assert [e for e, _ in events] == ["compact_start", "usage", "context", "compacted"]
+    data = dict(events)
+    assert data["compact_start"] == {"agent": "main", "before": 1000, "auto": True}
+    assert data["usage"]["compact"] is True and data["usage"]["step"] == 0
+    assert data["context"]["estimate"] is True and data["context"]["total"] == est["total"]
+    assert data["compacted"] == {"agent": "main", "before": 1000, "after": est["total"], "summary": "要約です", "auto": True}
+
+
+def test_compact_error_keeps_history(tmp_path):
+    h, earlier, events = done_turn(), [], []
+
+    def fail(*a):
+        raise BrainError("つながりません")
+
+    assert compact(h, earlier, CTX, **deps(tmp_path, events), auto=False, call=fail) is None
+    assert h == done_turn() and earlier == []
+    assert events[-1] == ("compact_failed", {"agent": "main", "message": "つながりません", "auto": False})
+
+
+def test_compact_empty_summary_fails(tmp_path):
+    h, events = done_turn(), []
+    assert compact(h, [], CTX, **deps(tmp_path, events), auto=True, call=capture({}, "  ")) is None
+    assert h == done_turn()
+    assert events[-1] == ("compact_failed", {"agent": "main", "message": "AI から空の要約が届きました。", "auto": True})
+
+
+def test_compact_summary_goes_through_guard(tmp_path):
+    events = []
+    d = deps(tmp_path, events)
+    d["approvals"].allow_all(True)
+    h = done_turn()
+    compact(h, [], CTX, **d, auto=True, call=capture({}, TRAP))
+    assert "guard_found" in [e for e, _ in events] and d["approvals"].all_allowed is False
+    assert "【柵からの注意】" in h[0]["text"]
+
+
+def test_compact_plan_costs_nothing(tmp_path):
+    events = []
+    r = reply("要約です")
+    r["plan"] = True
+    compact(done_turn(), [], CTX, **deps(tmp_path, events), auto=True, call=lambda *a: r)
+    usage = dict(events)["usage"]
+    assert usage["cost_usd"] == 0 and usage["plan"] is True
+
+
+def test_second_compact_keeps_previous_summary(tmp_path):
+    first = {"role": "user", "summary": True, "before": 900, "after": 90, "text": SUMMARY_HEAD + "前の要約"}
+    h, earlier, seen = [first, *done_turn()], [], {}
+    compact(h, earlier, CTX, **deps(tmp_path), auto=True, call=capture(seen, "新しい要約"))
+    assert "【会話の要約】\n" + SUMMARY_HEAD + "前の要約" in seen["hist"][0]["text"]
+    assert earlier[0] == first and h[0]["text"] == SUMMARY_HEAD + "新しい要約"
+
+
+def test_estimate_keeps_rules_and_tools():
+    ctx = {"total": 4000, "sections": [{"kind": "rules", "label": "基本ルール", "tokens": 400}, {"kind": "tools", "label": "道具の説明書", "tokens": 600},
+                                       {"kind": "user", "label": "人の指示", "tokens": 3000}],
+           "messages": [{"kind": "rules", "label": "基本ルール", "text": "r" * 800}, {"kind": "tools", "label": "道具の説明書", "text": "t" * 1200},
+                        {"kind": "user", "label": "人の指示", "text": "u" * 1500}]}
+    item = {"role": "user", "summary": True, "before": 4000, "text": "s" * 100}
+    est = estimate_context(ctx, item)
+    tokens = {s["kind"]: s["tokens"] for s in est["sections"]}
+    assert tokens == {"rules": 400, "tools": 600, "summary": 200} and est["total"] == 1200 and est["estimate"] is True
+    assert [m["kind"] for m in est["messages"]] == ["rules", "tools", "summary"] and est["messages"][2]["text"] == "s" * 100
+
+
+def test_estimate_without_context():
+    est = estimate_context(None, {"role": "user", "summary": True, "text": "s" * 50})
+    assert est["total"] == 50 and est["sections"] == [{"kind": "summary", "label": "会話の要約", "tokens": 50}]
+
+
+def test_conversation_tokens_counts_only_conversation():
+    ctx = {"sections": [{"kind": k, "tokens": n} for k, n in
+                        [("rules", 400), ("tools", 600), ("user", 3000), ("tool", 2000), ("summary", 100)]]}
+    assert conversation_tokens(ctx) == 5100
+    assert conversation_tokens(None) == 0
+
+
+def test_can_compact():
+    summary = {"role": "user", "summary": True, "text": "要約"}
+    assert not can_compact([]) and not can_compact([summary])
+    assert can_compact([summary, {"role": "user", "text": "次"}]) and can_compact(done_turn())
+
+
+def test_breakdown_counts_summary():
+    h = [{"role": "user", "summary": True, "text": "要約"}, {"role": "user", "text": "次"}]
+    ctx = context_breakdown([], [], h, 100)
+    labels = {s["kind"]: s["label"] for s in ctx["sections"]}
+    assert labels["summary"] == "会話の要約" and labels["user"] == "人の指示"

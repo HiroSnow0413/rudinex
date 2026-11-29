@@ -284,3 +284,15 @@ def test_brain_error_link():
     link = {"text": "Manage usage", "url": chatgpt.USAGE_URL}
     e = BrainError("上限", link=link)
     assert str(e) == "上限" and e.link == link
+
+
+def test_to_contents_restored_history_with_summary():
+    # 起動し直したあとの会話（raw がない）。要約の人の指示のすぐあとに、次の人の指示が続く
+    h = [{"role": "user", "summary": True, "before": 10, "after": 1, "text": "（要約）"},
+         {"role": "user", "text": "続けて"},
+         {"role": "assistant", "text": "", "tool_calls": [{"name": "list_files", "args": {}, "id": "c1"}]},
+         {"role": "tool", "name": "list_files", "result": "a.txt", "id": "c1"}]
+    c = to_contents(h)
+    assert [x.role for x in c] == ["user", "user", "model", "user"]
+    assert c[0].parts[0].text == "（要約）" and c[1].parts[0].text == "続けて"
+    assert c[2].parts[0].function_call.name == "list_files" and c[3].parts[0].function_response.id == "c1"

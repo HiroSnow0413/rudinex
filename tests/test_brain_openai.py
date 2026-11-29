@@ -299,3 +299,19 @@ def test_to_input_rebuilt_calls_get_namespace_in_chatgpt():
     assert to_input(history, "gpt-6-luna", via="chatgpt")[1] == {
         "type": "function_call", "call_id": "call_1", "name": "list_files", "arguments": "{}", "namespace": "rudinex"}
     assert "namespace" not in to_input(history, "gpt-6-luna")[1]
+
+
+def test_to_input_restored_history_with_summary():
+    # 起動し直したあとの会話（raw がない）を、そのまま送れる形にする
+    history = [
+        {"role": "user", "summary": True, "before": 10, "after": 1, "text": "（要約）"},
+        {"role": "user", "text": "続けて"},
+        {"role": "assistant", "text": "", "tool_calls": [{"name": "list_files", "args": {}, "id": "c1"}]},
+        {"role": "tool", "name": "list_files", "result": "a.txt", "id": "c1"},
+    ]
+    assert to_input(history, "gpt-6.1-sol") == [
+        {"role": "user", "content": "（要約）"},
+        {"role": "user", "content": "続けて"},
+        {"type": "function_call", "call_id": "c1", "name": "list_files", "arguments": "{}"},
+        {"type": "function_call_output", "call_id": "c1", "output": "a.txt"},
+    ]
