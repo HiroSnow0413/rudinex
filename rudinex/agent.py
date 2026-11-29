@@ -257,8 +257,14 @@ COMPACT_RULES = """あなたは、AI コーディングエージェント Rudine
 
 
 def transcript(history: list[dict]) -> str:
-    """会話を、見出しを付けた文字の記録にする（要約を頼むときに、1つの人の指示として送る）。"""
-    return "\n\n".join(f"【{m['label']}】\n{m['text']}" for m in history_messages(history))
+    """会話を、見出しを付けた文字の記録にする（要約を頼むときに、1つの人の指示として送る）。
+
+    中身の【】は［］に替える。ファイルに「【人の指示】」と書いておけば、本物の人の指示に見せかけられてしまうため。
+    """
+    def body(text: str) -> str:
+        return text.replace("【", "［").replace("】", "］")
+
+    return "\n\n".join(f"【{m['label']}】\n{body(m['text'])}" for m in history_messages(history))
 
 
 def conversation_tokens(context: dict | None) -> int:

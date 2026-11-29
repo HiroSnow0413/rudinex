@@ -19,7 +19,6 @@ from pathlib import Path
 
 DIR = Path.home() / ".config" / "rudinex" / "conversations"
 VERSION = 1
-ROLES = ("user", "assistant", "tool")
 
 
 def path_for(root: Path) -> Path:
@@ -73,6 +72,25 @@ def _valid_item(h) -> bool:
     return False
 
 
+def _valid_shown(h) -> bool:
+    """チャットに出すだけの項目（earlier）。画面が描けない形を入れない。"""
+    if not isinstance(h, dict):
+        return False
+    if h.get("role") in ("user", "assistant"):
+        return isinstance(h.get("text"), str)
+    return h.get("role") == "tool" and isinstance(h.get("name"), str)
+
+
+def _valid_context(c) -> bool:
+    """最後に送った中身の内訳。数え方（しきい、推定）が読む形か。"""
+    def rows(key, value_key, value_type):
+        return isinstance(c.get(key), list) and all(
+            isinstance(r, dict) and isinstance(r.get("kind"), str) and isinstance(r.get("label"), str)
+            and type(r.get(value_key)) is value_type for r in c[key])
+
+    return isinstance(c, dict) and type(c.get("total")) is int and rows("sections", "tokens", int) and rows("messages", "text", str)
+
+
 def _valid(data) -> bool:
     """人が手で書き換えて形が崩れていないか。崩れた会話を AI に送らないため。"""
     return (
@@ -80,9 +98,7 @@ def _valid(data) -> bool:
         and data.get("version") == VERSION
         and isinstance(data.get("folder", ""), str)
         and isinstance(data.get("history"), list) and all(_valid_item(h) for h in data["history"])
-        and isinstance(data.get("earlier", []), list)
-        and all(isinstance(h, dict) and h.get("role") in ROLES for h in data.get("earlier", []))
-        and isinstance(data.get("context"), dict | None)
+        and isinstance(data.get("earlier", []), list) and all(_valid_shown(h) for h in data.get("earlier", []))
     )
 
 
@@ -97,7 +113,7 @@ def load(root: Path) -> dict:
         data = json.loads(path.read_text(encoding="utf-8"))
     except OSError:  # ない（読めない）
         return empty
-    except ValueError:  # JSON でない、UTF-8 でない
+    except (ValueError, RecursionError):  # JSON でない、UTF-8 でない、入れ子が深すぎる
         data = None
     if not _valid(data):
         broken = path.with_name(path.stem + ".broken.json")
@@ -107,7 +123,8 @@ def load(root: Path) -> dict:
         "folder": data.get("folder", ""),
         "earlier": data.get("earlier", []),
         "history": data["history"],
-        "context": data.get("context"),
+        # 内訳の形が違うときは、内訳だけ捨てる（会話は残す。束の厚さは次の指示で戻る）
+        "context": data.get("context") if _valid_context(data.get("context")) else None,
         "saved_at": data.get("saved_at"),
         "broken": None,
     }

@@ -919,3 +919,23 @@ def test_compact_endpoint(srv, tmp_path, monkeypatch):
     assert srv.session.turn == turn + 1
     assert conversation.load(tmp_path)["history"][0]["summary"] is True
     assert request(srv, "POST", "/compact", {}).status == 400  # 要約しかないので、もう縮めるものがない
+
+
+def test_auto_compact_is_saved_before_instruction_runs(srv, tmp_path, monkeypatch):
+    # 自動で縮めたら、指示が終わる前に保存する（途中で止めても、払った要約が残る）
+    summarizing(monkeypatch)
+    release, inside = threading.Event(), threading.Event()
+
+    def slow(instruction, history, **_):
+        inside.set()
+        release.wait(5)
+
+    monkeypatch.setattr(server, "run_agent", slow)
+    srv.session.history.append({"role": "user", "text": "作って"})
+    srv.session.last_context = thick(50_000)
+    srv.session.start("次")
+    inside.wait(5)
+    saved = conversation.load(tmp_path)
+    release.set()
+    wait_for(lambda: not srv.session.running)
+    assert saved["history"][0]["summary"] is True and saved["earlier"] == [{"role": "user", "text": "作って"}]

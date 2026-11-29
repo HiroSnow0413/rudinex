@@ -241,6 +241,7 @@ class Session:
             # 会話の部分がしきいを超えていたら、指示を送る前に縮める（失敗しても、指示はそのまま動かす）
             if can_compact(self.history) and conversation_tokens(self.last_context) >= limits.get(self.settings, "compact_tokens"):
                 self._compact(auto=True)
+                self.save()  # 要約を払ったので、指示の途中で止められても残るように、ここで書く（会話は要約1つで、組は崩れていない）
             run_agent(
                 text, self.history, emit=self.emit, approvals=self.approvals,
                 settings=self.settings, stop=self.stop, workspace=self.workspace, rules=self.root,
