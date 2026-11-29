@@ -24,7 +24,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 import rudinex.server
-from rudinex import brain, chatgpt, conversation
+from rudinex import brain, chatgpt, conversation, folders
 from rudinex.server import make_server
 
 OUT = Path(__file__).parent / "out"
@@ -54,6 +54,11 @@ class Room:
         chatgpt.AUTH_BASE = chatgpt.API_BASE = "http://127.0.0.1:9"
         self.conversations = conversation.DIR  # 保存した会話も一時フォルダに置く（この PC の本物の会話を読まない・書かない）
         conversation.DIR = Path(self.tmp.name) / "conversations"
+        # 手元のプロジェクト：ホームも一時フォルダにして、本物の一覧を読み書きせず、OS の窓も開かない
+        self.home_tmp = tempfile.TemporaryDirectory()
+        self.home = folders.real(Path(self.home_tmp.name))
+        self.folders = (folders.HOME, folders.STORE, folders.pick)
+        folders.HOME, folders.STORE, folders.pick = self.home, self.home / ".config" / "rudinex" / "folders.json", lambda: None
         self.env_path = Path(self.tmp.name) / ".env"
         self.server = make_server(0, Path(self.tmp.name), TOKEN, env_path=self.env_path)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -101,6 +106,8 @@ class Room:
         os.environ.update(self.environ)
         chatgpt.STORE, chatgpt.AUTH_BASE, chatgpt.API_BASE = self.chatgpt
         conversation.DIR = self.conversations
+        folders.HOME, folders.STORE, folders.pick = self.folders
+        self.home_tmp.cleanup()
 
 
 # ── 確認 ────────────────────────────────────────────────

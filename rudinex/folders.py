@@ -1,0 +1,302 @@
+"""手元のプロジェクト：workspace の外のフォルダを、作業フォルダに選べるようにする。
+
+  1. check  … 選んでよいフォルダかを調べる（ホーム全体や、秘密の置き場所、Rudinex 自身は選ばせない）
+  2. 覚える … 選んだフォルダ、AGENTS.md を AI に従わせるか、最後に使ったフォルダ（~/.config/rudinex/folders.json）
+  3. rules  … そのフォルダの AGENTS.md を、人に見せ、AI に送る形で読む
+  4. pick   … OS の、フォルダを選ぶ窓を開く
+
+借りたプロジェクトの AGENTS.md は、AI への指示になります。だから、人が中身を見て「従わせる」と決めたものだけを台本に入れ、
+中身が変わったら（SHA-256 が変わったら）、もう一度決めてもらいます。
+"""
+
+import hashlib
+import json
+import os
+import stat
+import subprocess
+import sys
+import unicodedata
+from pathlib import Path
+
+from rudinex import chatgpt, conversation
+from rudinex.safety import SECRET_ENV, SandboxError, inspect, redact, resolve_in_workspace, reveal, secret_file
+
+HOME = Path.home()
+DEFAULT_STORE = HOME / ".config" / "rudinex" / "folders.json"
+STORE = DEFAULT_STORE
+VERSION = 1
+RULES_MAX = 100_000  # AGENTS.md の大きさの上限（バイト）。毎回 AI に送るので、大きすぎるものは入れない
+PICK_SECONDS = 300
+
+PACKAGE = Path(__file__).resolve().parent
+# Rudinex のコードと守り、.env。AI が書き換えられないように、そのもの、その中、それを含むフォルダを選ばせない
+PROTECTED = [PACKAGE, PACKAGE.parent] if (PACKAGE.parent / "pyproject.toml").is_file() else [PACKAGE]
+
+# ホームの直下の、いろいろなものが入っているフォルダ。そのものは選ばせない（中のフォルダは選べる）
+BIG_FOLDERS = {"desktop", "documents", "downloads", "pictures", "movies", "videos", "music", "public", "library", "dropbox", "onedrive",
+               "icloud drive", "google drive", "appdata"}
+BUNDLES = (".app", ".bundle", ".framework", ".pkg", ".workflow", ".photoslibrary", ".xcodeproj")  # フォルダに見えて、開くと動くもの
+
+
+class FolderError(Exception):
+    """選べないフォルダ。文は、画面に出す理由。"""
+
+
+class PickUnavailable(Exception):
+    """OS の窓を出せない（tkinter がない、画面がない）。"""
+
+
+# ── 選んでよいフォルダか ────────────────────────────────
+
+def real(path: Path) -> Path:
+    """リンクをたどり、ディスク上の表記にそろえた場所。
+
+    macOS の resolve() は大文字と小文字、濁点の形を直さないので、上のフォルダの一覧と見比べて直す
+    （~/library と ~/Library を、ちがうフォルダだと思わないように）。
+    """
+    path = path.resolve()
+    out = Path(path.anchor)
+    for name in path.parts[1:]:
+        try:
+            names = os.listdir(out)
+        except OSError:  # 一覧を見られないフォルダは、そのまま
+            names = [name]
+        if name not in names:
+            same = [n for n in names if _fold(n) == _fold(name) and _same(out / n, out / name)]
+            name = same[0] if same else name
+        out /= name
+    return out
+
+
+def _fold(name: str) -> str:
+    return unicodedata.normalize("NFC", name).casefold()
+
+
+def _same(a: Path, b: Path) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def inside(path: Path, other: Path) -> bool:
+    """path が other と同じか、その中か。文字ではなく、同じ場所かで比べる。"""
+    return any(_same(p, other) for p in (path, *path.parents))
+
+
+def _readable(name: str) -> bool:
+    """名前に、制御文字や見えない文字がないか。名前は AI への台本に入るので、指示のような文も断る。"""
+    return not any(unicodedata.category(c) in ("Cc", "Cf", "Cs", "Zl", "Zp") for c in name) and not inspect(name)[1]
+
+
+def _place(path: Path) -> list[str] | None:
+    """path が、ホームの中か外付けのディスクの中にあるときの、そこからの名前の並び。どちらでもなければ None。"""
+    home = real(HOME)
+    if path != home and path.is_relative_to(home):
+        return list(path.relative_to(home).parts)
+    skip = {"Volumes": 3, "mnt": 3, "media": 4}  # /Volumes/<名前>/…、/mnt/<名前>/…、/media/<名前>/<名前>/…
+    parts = path.parts
+    if os.name == "nt":
+        system = os.environ.get("SystemDrive", "C:").casefold()
+        return list(parts[1:]) if len(parts) > 1 and path.drive.casefold() != system and len(path.drive) == 2 else None
+    if len(parts) > 2 and parts[1] in skip and len(parts) > skip[parts[1]]:
+        return list(parts[skip[parts[1]]:])
+    return None
+
+
+def check(path: str, *, root: Path) -> Path:
+    """作業フォルダに選んでよければ、本当の場所を返す。だめなら FolderError（文は画面に出す）。root は workspace。"""
+    text = path.strip()
+    if text == "~" or text.startswith(("~/", "~\\")):
+        text = str(HOME) + text[1:]
+    if not text or "\0" in text or not Path(text).is_absolute():
+        raise FolderError("フォルダの場所を、/ や C:\\ から始まる形（絶対パス）で書いてください。")
+    try:
+        folder = real(Path(text))
+        ok = folder.is_dir()
+    except (OSError, RuntimeError, ValueError):  # 読めない、リンクが輪になっている、名前が長すぎる
+        ok = False
+    if not ok:
+        raise FolderError("そのフォルダは見つかりません。")
+    places = [STORE.parent, conversation.DIR, chatgpt.STORE.parent]
+    if any(inside(folder, p) or inside(real(p), folder) for p in (*PROTECTED, root)):
+        raise FolderError("Rudinex のフォルダと、それを含むフォルダは選べません（Rudinex の守りを、AI が書き換えられるため）。"
+                          "workspace の中のフォルダは、作業フォルダの欄から選べます。")
+    if any(inside(folder, p) or inside(real(p), folder) for p in places):
+        raise FolderError("Rudinex のログイン情報や会話の置き場所と、それを含むフォルダは選べません。")
+    parts = _place(folder)
+    if parts is None:
+        raise FolderError("選べるのは、ホームフォルダの中か、外付けのディスクの中のフォルダです（ホームフォルダそのものは選べません）。")
+    if any(p.startswith(".") for p in parts) or any(secret_file(p) for p in parts):
+        raise FolderError("「.」で始まるフォルダと、その中は選べません（鍵や設定の置き場所のため）。")
+    if any(p.casefold().endswith(BUNDLES) for p in parts):
+        raise FolderError("アプリなどのフォルダと、その中は選べません（開くと動いてしまうため）。")
+    if not all(_readable(p) for p in folder.parts):
+        raise FolderError("フォルダの名前に、見えない文字か、AI への指示のような文があるので選べません。")
+    if folder.is_relative_to(real(HOME)):
+        _check_home(parts)
+    return folder
+
+
+def _check_home(parts: list[str]) -> None:
+    names = [_fold(p) for p in parts]
+    if names[0] == "appdata":
+        raise FolderError("AppData の中は選べません（アプリの設定の置き場所のため）。")
+    if names[0] == "library":  # macOS。Dropbox や iCloud に置いたプロジェクトは、この中にある
+        if len(names) < 4 or names[1] not in ("cloudstorage", "mobile documents"):
+            raise FolderError("ライブラリ（Library）の中で選べるのは、CloudStorage と Mobile Documents のサービスの中のフォルダだけです。")
+    elif len(names) == 1 and (names[0] in BIG_FOLDERS or names[0].startswith(("onedrive -", "dropbox ("))):
+        raise FolderError(f"{parts[0]} の全体は選べません。その中の、プロジェクトのフォルダを選んでください。")
+
+
+def has_git(path: Path) -> bool:
+    """git で管理しているか。上へ .git を探すだけ（git を動かすと、借りたフォルダの設定にあるコマンドが動くため）。"""
+    return any((p / ".git").exists() for p in (path, *path.parents))
+
+
+def labels(paths: list[str]) -> dict[str, str]:
+    """画面に出す名前。同じ名前があれば、1つ上のフォルダの名前も付ける。"""
+    names = [Path(p).name for p in paths]
+    return {p: n if names.count(n) == 1 else f"{Path(p).parent.name}/{n}" for p, n in zip(paths, names)}
+
+
+# ── 覚えておくもの ──────────────────────────────────────
+
+def _load() -> dict:
+    """覚えているもの。ない、読めないときは空。壊れたファイルは folders.broken.json に名前を変えて残す。"""
+    try:
+        data = json.loads(STORE.read_text(encoding="utf-8"))
+    except OSError:
+        data = {"version": VERSION}
+    except (ValueError, RecursionError):
+        data = None
+    if not (isinstance(data, dict) and data.get("version") == VERSION and isinstance(data.get("projects", []), list)
+            and isinstance(data.get("last", {}), dict)):
+        os.replace(STORE, STORE.with_name("folders.broken.json"))
+        data = {}
+    items = [p for p in data.get("projects", []) if isinstance(p, dict) and isinstance(p.get("path"), str)]
+    return {
+        "version": VERSION,
+        "projects": [{"path": p["path"], "agents_md": p.get("agents_md") if _valid_decision(p.get("agents_md")) else None} for p in items],
+        "last": {k: v for k, v in data.get("last", {}).items() if isinstance(v, str)},
+    }
+
+
+def _valid_decision(d) -> bool:
+    return isinstance(d, dict) and isinstance(d.get("sha256"), str) and isinstance(d.get("use"), bool)
+
+
+def _save(data: dict) -> None:
+    """本人だけが読める形で書く。一時ファイルに書いてから置き換える（conversation.py と同じ）。"""
+    STORE.parent.mkdir(parents=True, exist_ok=True)
+    STORE.parent.chmod(0o700)
+    tmp = STORE.with_name(STORE.name + ".tmp")
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, STORE)
+    STORE.chmod(0o600)
+
+
+def projects() -> list[dict]:
+    """選んだことのある手元のプロジェクト（新しく使った順）。"""
+    return _load()["projects"]
+
+
+def remember(path: Path) -> None:
+    data = _load()
+    old = [p for p in data["projects"] if p["path"] == str(path)]
+    data["projects"] = (old or [{"path": str(path), "agents_md": None}]) + [p for p in data["projects"] if p["path"] != str(path)]
+    _save(data)
+
+
+def forget(path: str) -> None:
+    data = _load()
+    data["projects"] = [p for p in data["projects"] if p["path"] != path]
+    _save(data)
+
+
+def decide(path: Path, sha256: str, use: bool) -> None:
+    """この中身の AGENTS.md に、AI を従わせるか。"""
+    data = _load()
+    for p in data["projects"]:
+        if p["path"] == str(path):
+            p["agents_md"] = {"sha256": sha256, "use": use}
+    _save(data)
+
+
+def last(root: Path) -> str:
+    """その workspace で、最後に使った作業フォルダ。"""
+    return _load()["last"].get(str(root.resolve()), "")
+
+
+def set_last(root: Path, path: Path) -> None:
+    data = _load()
+    data["last"][str(root.resolve())] = str(path)
+    _save(data)
+
+
+# ── AGENTS.md ────────────────────────────────────────────
+
+def rules(path: Path) -> dict | None:
+    """作業フォルダの直下の AGENTS.md。なければ None。
+
+    text は、人に見せ、AI に送るもの（キーを伏せ、見えない文字を印に変えてある）。decided は、人が決めたこと
+    （True は従わせる、False は従わせない、None はまだ決めていないか、決めたあとで中身が変わった）。
+    """
+    file = path / "AGENTS.md"
+    if not os.path.lexists(file):
+        return None
+    bad = {"text": "", "sha256": "", "findings": [], "decided": None}
+    try:
+        target = resolve_in_workspace(path, "AGENTS.md")
+        if secret_file(target.relative_to(path.resolve()).as_posix()):
+            return {**bad, "error": "AGENTS.md が、秘密の入ったファイルへのリンクなので、読みません。"}
+        if not stat.S_ISREG(target.stat().st_mode):  # フォルダや、読むと止まる特別なファイル
+            return {**bad, "error": "AGENTS.md がファイルではないので、読みません。"}
+        with open(target, "rb") as f:
+            data = f.read(RULES_MAX + 1)
+        if len(data) > RULES_MAX:
+            return {**bad, "error": f"AGENTS.md が大きすぎる（{RULES_MAX:,} バイトまで）ので、読みません。"}
+        text = data.decode("utf-8-sig")
+    except SandboxError:
+        return {**bad, "error": "AGENTS.md が、このフォルダの外へのリンクなので、読みません。"}
+    except UnicodeDecodeError:
+        return {**bad, "error": "AGENTS.md を文字として読めません（UTF-8 ではありません）。"}
+    except (OSError, RuntimeError):
+        return {**bad, "error": "AGENTS.md を読めません。"}
+    sha256 = hashlib.sha256(data).hexdigest()
+    decision = next((p["agents_md"] for p in projects() if p["path"] == str(path)), None)
+    decided = decision["use"] if decision and decision["sha256"] == sha256 else None
+    return {"text": redact(reveal(text)[0])[0], "sha256": sha256, "findings": inspect(text)[1], "decided": decided, "error": ""}
+
+
+# ── OS の窓 ──────────────────────────────────────────────
+
+# 別のプロセスで動かす（tkinter は、そのプロセスの最初のスレッドでしか動かないため）。選んだ場所を1行で書く
+_PICK = """
+import sys, tkinter
+from tkinter import filedialog
+root = tkinter.Tk()
+root.withdraw()
+root.attributes("-topmost", True)
+root.lift()
+root.focus_force()
+sys.stdout.reconfigure(encoding="utf-8")
+print(filedialog.askdirectory(parent=root, title="Rudinex：手元のプロジェクトを選ぶ", mustexist=True) or "")
+"""
+
+
+def pick() -> Path | None:
+    """OS の、フォルダを選ぶ窓を開く。選ぶまで待つ。やめたときと、時間切れのときは None。"""
+    env = {k: v for k, v in os.environ.items() if k not in SECRET_ENV}
+    try:
+        done = subprocess.run([sys.executable, "-I", "-c", _PICK], stdin=subprocess.DEVNULL, capture_output=True,
+                              encoding="utf-8", errors="replace", timeout=PICK_SECONDS, env=env)
+    except subprocess.TimeoutExpired:
+        return None
+    except OSError as e:
+        raise PickUnavailable from e
+    if done.returncode:
+        raise PickUnavailable
+    text = done.stdout.strip("\r\n")
+    return Path(text) if text else None

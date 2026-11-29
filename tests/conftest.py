@@ -1,13 +1,19 @@
-"""すべてのテストの共通の準備：この PC の本物の ChatGPT のログインと保存した会話（~/.config/rudinex/）、.env のつなぎ方を読まない。"""
+"""すべてのテストの共通の準備：この PC の本物の ChatGPT のログイン、保存した会話、手元のプロジェクトの一覧（~/.config/rudinex/）、
+ホーム、.env のつなぎ方を読まない。OS の窓も開かない。"""
 
 import pytest
 
-from rudinex import chatgpt, conversation
+from rudinex import chatgpt, conversation, folders
 
 
 @pytest.fixture(autouse=True)
-def no_real_chatgpt_login(tmp_path_factory, monkeypatch):
+def no_real_chatgpt_login(request, tmp_path_factory, monkeypatch):
     monkeypatch.setattr(chatgpt, "STORE", tmp_path_factory.mktemp("chatgpt") / "chatgpt.json")
     monkeypatch.setattr(conversation, "DIR", tmp_path_factory.mktemp("conversations") / "conversations")
+    home = folders.real(tmp_path_factory.mktemp("home"))
+    monkeypatch.setattr(folders, "HOME", home)
+    monkeypatch.setattr(folders, "STORE", home / ".config" / "rudinex" / "folders.json")
+    if request.module.__name__.rpartition(".")[2] != "test_folders":  # test_folders は、プロセスの起動のほうを差し替えて調べる
+        monkeypatch.setattr(folders, "pick", lambda: None)
     monkeypatch.setenv("RUDINEX_OPENAI_AUTH", "")  # 先に覚えさせる（設定の保存が os.environ に書いても、テストのあとで消えるように）
     monkeypatch.delenv("RUDINEX_OPENAI_AUTH")
