@@ -71,7 +71,7 @@ class ChatGPTError(Exception):
 
 
 _pending: dict | None = None  # 始めたログイン（1つだけ覚える）
-_lock = threading.RLock()  # トークンの更新とファイルの書き換えを1つずつ（同僚のサブエージェントも同時に AI を呼ぶため）
+_lock = threading.RLock()  # トークンの更新とファイルの書き換えを1つずつ（サブエージェントも同時に AI を呼ぶため）
 
 
 # ── 保存 ────────────────────────────────────────────────

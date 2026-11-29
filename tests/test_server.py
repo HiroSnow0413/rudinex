@@ -939,3 +939,20 @@ def test_auto_compact_is_saved_before_instruction_runs(srv, tmp_path, monkeypatc
     release.set()
     wait_for(lambda: not srv.session.running)
     assert saved["history"][0]["summary"] is True and saved["earlier"] == [{"role": "user", "text": "作って"}]
+
+
+# ── サブエージェントが動いている間の再読み込み ──
+
+def test_state_tells_which_sub_is_working(srv):
+    def sub():
+        return json.loads(request(srv, "GET", "/state").read())["sub"]
+
+    start = {"agent": "sub", "task": "見て", "name": "checker", "icon": "robot-green"}
+    assert sub() is None
+    srv.session.emit("sub_start", start)
+    assert sub() == {"name": "checker", "icon": "robot-green"}
+    srv.session.emit("sub_end", {"agent": "sub", "result": "x"})
+    assert sub() is None
+    srv.session.emit("sub_start", start)
+    srv.session.emit("idle", {"agent": "main"})  # 想定外のエラーで、sub_end が出ないまま終わったとき
+    assert sub() is None

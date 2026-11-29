@@ -158,23 +158,23 @@ def check_done(r: Room):
 @check
 def check_sub(r: Room):
     r.open()
-    r.emit("sub_start", agent="sub", task="調べて")
-    r.until(POSE.format(sel="#sub", pose="work"), 1.0, "同僚が起きない")
+    r.emit("sub_start", agent="sub", task="調べて", name="", icon="")
+    r.until(POSE.format(sel="#sub", pose="work"), 1.0, "サブエージェントが起きない")
     r.shot()
     r.emit("sub_end", agent="sub", result="報告です")
-    r.until(POSE.format(sel="#sub", pose="sleep"), 3.0, "同僚が寝ない")
+    r.until(POSE.format(sel="#sub", pose="sleep"), 3.0, "サブエージェントが寝ない")
 
 
 @check
 def check_sub_waits(r: Room):
-    # 同僚が作業している間、机のロボットは考え中ではなく、報告を待っている
+    # サブエージェントが作業している間、机のロボットは考え中ではなく、報告を待っている
     r.open()
     r.emit("thinking", model="gemini-3.8-flash")
     r.emit("usage", step=1, model="m", input=1, cached=0, output=1, thoughts=0, cost_usd=0.0, cost_jpy=0.0)
-    r.emit("sub_start", agent="sub", task="調べて")
-    r.until(POSE.format(sel="#sub", pose="work"), 2.0, "同僚が起きない")
+    r.emit("sub_start", agent="sub", task="調べて", name="", icon="")
+    r.until(POSE.format(sel="#sub", pose="work"), 2.0, "サブエージェントが起きない")
     r.until(POSE.format(sel="#robot", pose="idle") + " && !document.querySelectorAll('.bubble')[[...document.querySelectorAll('.tag')].findIndex((t) => t.textContent === 'モデル')]?.classList.contains('show')",
-            0.3, "同僚が起きたとき、机のロボットが考え中のまま")
+            0.3, "サブエージェントが起きたとき、机のロボットが考え中のまま")
 
 
 @check
@@ -252,7 +252,7 @@ def check_answer_in_bubble(r: Room):
     r.until(BUBBLE_SHOWN, 2.0, "承認の吹き出しが出ない")
     r.page.click("#ask-bubble .ask-yes")
     assert wait_answer(box) is True, "吹き出しで許可したのに、許可として届かない"
-    r.until("[...document.querySelectorAll('.approval button')].every((b) => b.disabled)", 1.0, "チャットのカードが押せるまま残っている")
+    r.until("[...document.querySelectorAll('.approval .row button')].every((b) => b.disabled)", 1.0, "チャットのカードが押せるまま残っている")
     r.until("!(" + BUBBLE_SHOWN + ")", 1.0, "吹き出しが消えない")
 
 
@@ -284,10 +284,10 @@ def check_sub_approval(r: Room):
     r.open()
     ask_later(r, "sub", "run_command", {"command": "ls weather"})
     r.until(BUBBLE_SHOWN, 2.0, "承認の吹き出しが出ない")
-    assert "同僚" in r.page.inner_text("#ask-bubble"), "同僚からの承認だと分からない"
+    assert "サブエージェント" in r.page.inner_text("#ask-bubble"), "サブエージェントからの承認だと分からない"
     x = r.page.evaluate("""(() => { const s = document.querySelector('#stage').getBoundingClientRect(), b = document.querySelector('#ask-bubble').getBoundingClientRect();
         return (b.left + b.width / 2 - s.left) / s.width; })()""")
-    assert x > 0.6, f"吹き出しが同僚の近くに出ていない（横の位置 {x:.2f}）"
+    assert x > 0.6, f"吹き出しがサブエージェントの近くに出ていない（横の位置 {x:.2f}）"
     r.shot()
 
 
@@ -378,7 +378,7 @@ def check_long_command(r: Room):
 @check
 def check_stop_clears_sub_bubble(r: Room):
     r.open()
-    r.emit("sub_start", agent="sub", task="調べて")
+    r.emit("sub_start", agent="sub", task="調べて", name="", icon="")
     r.emit("step", agent="sub", step=2, max_steps=5)
     for name in ("list_files", "read_file", "list_files", "read_file"):
         r.emit("tool_start", agent="sub", name=name, args={})
@@ -807,7 +807,7 @@ def check_agents_editor(r: Room):
     r.page.select_option("#ed-model", "gemini-3.5-flash-lite")
     r.page.check("input[name=ed-icon][value=robot-green]")
     r.until("document.querySelector('#ed-preview').textContent === '- checker: 作ったものを確かめる'", why="親に届く一覧の1行が出ない")
-    r.until("document.querySelector('#ed-preview-note').textContent.includes('list_files, read_file')", why="同僚に渡す道具が出ない")
+    r.until("document.querySelector('#ed-preview-note').textContent.includes('list_files, read_file')", why="サブエージェントに渡す道具が出ない")
     r.shot("-new")
     r.page.click("#ed-save")
     r.until(ITEM.format("checker") + " !== null", why="保存したサブエージェントが一覧に出ない")
@@ -877,17 +877,17 @@ def check_agents_editor_switch_kind(r: Room):
 
 @check
 def check_agents_editor_from_room(r: Room):
-    # 部屋の同僚の説明パネルからも、サブエージェントの編集画面を開ける
+    # 部屋のサブエージェントの説明パネルからも、サブエージェントの編集画面を開ける
     r.open()
     r.page.evaluate("select('sub')")
     r.page.click("#inspector .edit-part")
     r.until("document.querySelector('#editor').open && document.querySelector('#editor-title').textContent === 'サブエージェント'",
-            why="同僚から編集画面が開かない")
+            why="サブエージェントから編集画面が開かない")
 
 
 @check
 def check_sub_bubble_shows_name(r: Room):
-    # 名前のあるサブエージェントに任せると、同僚の吹き出しに名前とアイコンが出る
+    # 名前のあるサブエージェントに任せると、サブエージェントの吹き出しに名前とアイコンが出る
     r.open()
     r.emit("sub_start", agent="sub", task="見て", name="checker", icon="robot-green")
     r.until("document.querySelector('.bubble img.bubble-icon')?.getAttribute('src') === '/img/icons/robot-green.png'", why="吹き出しにアイコンが出ない")
@@ -899,6 +899,115 @@ def check_sub_bubble_shows_name(r: Room):
     r.until("[...document.querySelectorAll('.bubble img.bubble-icon')].some((i) => i.getAttribute('src') === '/img/icons/robot-blue.png')",
             why="候補にないアイコンが、既定の絵にならない")
     r.errors[:] = [e for e in r.errors if "404" not in e]  # 候補にない絵を読もうとした 404 はわざと
+
+
+@check
+def check_sub_moves(r: Room):
+    # サブエージェントが動いている間は、見て分かるように動く（前は、部屋の幅 998px で上下に 3.6px だけだった）
+    r.open()
+    r.emit("sub_start", agent="sub", task="見て", name="checker", icon="robot-green")
+    r.emit("step", agent="sub", step=1, max_steps=5)
+    r.until("document.querySelector('.flying')?.getAttribute('src') === '/img/icons/scroll.png'", 1.0, "頼む仕事の紙が飛ばない")
+    r.until("document.querySelectorAll('.bubble.show')[0]?.textContent === 'checker：引き受けました'", 0.5, "引き受けたことが、次の Step で消えた")
+    r.until("document.querySelectorAll('.bubble.show')[0]?.textContent === 'checker：Step 1 / 5'", 2.0, "Step の吹き出しに名前が残らない")
+    r.until("document.querySelector('.bubble.show img.bubble-icon')?.getAttribute('src') === '/img/icons/robot-green.png'", 0.5, "Step の吹き出しにアイコンが残らない")
+    moved = r.page.evaluate("""async () => { const tops = []; const s = document.querySelector('#sub');
+        for (let i = 0; i < 30; i++) { tops.push(s.getBoundingClientRect().top); await new Promise((ok) => setTimeout(ok, 50)); }
+        return (Math.max(...tops) - Math.min(...tops)) / document.querySelector('#stage').clientWidth; }""")
+    assert moved > 0.008, f"動きが小さい（部屋の幅の {moved:.2%}）"
+    assert "drop-shadow" in r.page.evaluate("getComputedStyle(document.querySelector('#sub')).filter"), "動いている間、光らない"
+    r.shot()
+    # 道具を使うと、道具箱が開いて、工具がサブエージェントのほうへ飛ぶ
+    r.emit("tool_start", agent="sub", name="read_file", args={"path": "a.html"}, icon="magnifier")
+    r.emit("tool_end", agent="sub", name="read_file", result="x")
+    r.emit("step", agent="sub", step=2, max_steps=5)
+    r.until("document.querySelector('#toolbox').dataset.open === '1' && document.querySelector('.flying')?.getAttribute('src') === '/img/icons/magnifier.png'",
+            1.0, "工具が飛ばない")
+    r.until("document.querySelectorAll('.bubble.show')[0]?.textContent === 'checker：read_file'", 0.5, "道具の吹き出しが、次の Step で消えた")
+    r.until("document.querySelectorAll('.bubble.show')[0]?.textContent === 'checker：Step 2 / 5'", 2.0, "次の Step に進まない")
+    r.until("document.querySelector('#toolbox').dataset.open === '0'", 2.0, "道具箱が閉じない")
+    # 報告すると、紙が机に戻って寝る
+    r.emit("sub_end", agent="sub", result="報告")
+    r.until("document.querySelector('.flying')?.getAttribute('src') === '/img/icons/scroll.png'", 1.0, "報告の紙が飛ばない")
+    r.until("document.querySelectorAll('.bubble.show')[0]?.textContent === 'checker：報告しました'", 0.5, "報告したことが出ない")
+    r.until(POSE.format(sel="#sub", pose="sleep") + " && !document.querySelector('.bubble.show')", 3.0, "サブエージェントが寝ない")
+
+
+@check
+def check_sub_reload(r: Room):
+    # サブエージェントが動いている途中で再読み込みしても、寝た姿に戻らない
+    r.open()
+    r.session.running = True
+    r.emit("sub_start", agent="sub", task="見て", name="checker", icon="robot-green")
+    r.open()
+    r.until(POSE.format(sel="#sub", pose="work"), 1.0, "再読み込みで寝た姿になった")
+    r.until("document.querySelectorAll('.bubble.show')[0]?.textContent === 'checker：作業中'", 1.0, "再読み込みで吹き出しが消えた")
+    r.emit("sub_end", agent="sub", result="報告")
+    r.until(POSE.format(sel="#sub", pose="sleep"), 3.0, "サブエージェントが寝ない")
+    r.session.running = False
+
+
+SUB_PANEL = "document.querySelector('#part-dialog').open && document.querySelector('#inspector h2').textContent.includes('Sub Agents')"
+
+
+@check
+def check_sub_link(r: Room):
+    # 会話の中の「サブエージェント」を押すと、部屋のサブエージェントを押したときと同じ説明が開く
+    r.open()
+    r.emit("sub_start", agent="sub", task="見て", name="checker", icon="")
+    r.emit("tool_start", agent="sub", name="read_file", args={"path": "a.html"}, icon="")
+    r.emit("sub_end", agent="sub", result="まちがいは<b>ありません</b>")
+    r.emit("assistant_text", text="サブエージェントに見てもらいました。サブエージェントの報告は…")
+    r.until("document.querySelectorAll('#messages .part-link').length >= 5", why="押せるようになっていない")
+    texts = r.page.evaluate("[...document.querySelectorAll('#messages .note')].map((n) => n.textContent)")
+    assert "サブエージェント「checker」に任せました：見て" in texts and "サブエージェントからの報告：まちがいは<b>ありません</b>" in texts, texts
+    assert r.page.inner_text("#messages .msg.ai") == "サブエージェントに見てもらいました。サブエージェントの報告は…", "文が変わった"
+    for sel in ("#messages .note .part-link", "#messages .msg.ai .part-link"):
+        r.page.click(sel)
+        r.until(SUB_PANEL, 1.0, f"{sel} で説明が開かない")
+        r.page.keyboard.press("Escape")
+        r.until("!document.querySelector('#part-dialog').open")
+    r.page.focus("#messages .part-link")
+    r.page.keyboard.press("Enter")
+    r.until(SUB_PANEL, 1.0, "キーボードで説明が開かない")
+    r.page.keyboard.press("Escape")
+    # 文を選んでコピーしたとき、押せる言葉が抜けない
+    copied = r.page.evaluate("""(() => { const m = document.querySelector('#messages .msg.ai'); getSelection().selectAllChildren(m); return getSelection().toString(); })()""")
+    assert copied == "サブエージェントに見てもらいました。サブエージェントの報告は…", f"コピーで言葉が抜ける：{copied!r}"
+    r.shot()
+
+
+@check
+def check_sub_link_in_approval(r: Room):
+    # 承認のカードの中の「サブエージェント」も押せる。押せる言葉を、答えていない承認と数えない（柵の点滅が止まらなくなる）
+    r.open()
+    ask_later(r, "sub", "run_command", {"command": "echo サブエージェント"})
+    r.until("document.querySelector('.approval .part-link') !== null", why="カードの中の言葉が押せない")
+    assert r.page.locator(".approval pre .part-link").count() == 0, "コマンドの中身まで押せる言葉になった"
+    r.page.click(".approval .part-link")
+    r.until(SUB_PANEL, 1.0, "説明が開かない")
+    r.page.keyboard.press("Escape")
+    r.page.click(".approval .btn.primary")
+    r.until("!document.querySelector('#stop-sign').classList.contains('blink')", 2.0, "答えたのに、柵が点滅したまま")
+
+
+@check
+def check_sub_restored(r: Room):
+    # 起動し直して読み込んだ会話でも、任せた仕事と報告が説明に出て、チャットの言葉から開ける
+    r.session.history[:] = [
+        {"role": "user", "text": "見て"},
+        {"role": "assistant", "text": "", "tool_calls": [{"name": "delegate", "args": {"task": "a.html を見て", "agent": "checker"}, "id": "c"}]},
+        {"role": "tool", "name": "delegate", "result": "まちがいはありません", "id": "c"},
+        {"role": "assistant", "text": "できました", "tool_calls": []},
+    ]
+    r.open()
+    r.page.click("#messages .note .part-link")
+    r.until(SUB_PANEL, 1.0, "説明が開かない")
+    text = r.page.inner_text("#inspector")
+    assert "任された仕事（checker）：a.html を見て" in text and "報告：まちがいはありません" in text, text
+    r.open()  # 読み直しても、記録が二重にならない
+    r.page.evaluate("select('sub')")
+    assert r.page.inner_text("#inspector").count("任された仕事") == 1, "記録が二重に出る"
 
 
 @check
@@ -1155,7 +1264,7 @@ def check_limits_in_room(r: Room):
     r.open()
     r.page.evaluate("select('loop')")
     r.until("document.querySelector('#inspector').textContent.includes('最大 20 回')", why="くり返しの説明に回数が出ない")
-    assert "同僚は 5 回" in r.page.text_content("#inspector"), "同僚の回数が出ない"
+    assert "サブエージェントは 5 回" in r.page.text_content("#inspector"), "サブエージェントの回数が出ない"
     r.page.click("#inspector .open-limits")
     r.until("document.querySelector('#settings').open && document.activeElement.id === 'limit-max_steps'",
             why="ボタンで［設定］の上限の欄に移らない")

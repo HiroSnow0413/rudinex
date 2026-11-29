@@ -23,7 +23,7 @@ def sub_tools(root: Path) -> list[dict]:
     """サブエージェントに渡せる道具。delegate は渡さない（子がさらに子を作れないように）。"""
     return [d for d in declarations(root) if d["name"] != "delegate"]
 
-# 1つの指示で AI に問い合わせる回数の上限は rudinex/limits.py にある（親は max_steps、同僚は sub_max_steps）
+# 1つの指示で AI に問い合わせる回数の上限は rudinex/limits.py にある（親は max_steps、サブエージェントは sub_max_steps）
 
 # コンテキストの内訳で使う、種類ごとの名前
 KIND_LABELS = {
@@ -209,7 +209,7 @@ def _guard(result: str, tool: str, *, say: Callable, approvals: Approvals, setti
 def _delegate(task: str, name: str, *, emit, approvals, settings, stop, workspace, rules, call) -> str:
     """サブエージェント：まっさらな履歴で同じループを回し、最後の報告だけを親に返す。
 
-    name があれば、agents/<name>.md の指示・道具・モデルで動く。なければ、名前のない同僚（親と同じ道具とモデル）。
+    name があれば、agents/<name>.md の指示・道具・モデルで動く。なければ、名前のないサブエージェント（親と同じ道具とモデル）。
     """
     if not task.strip():
         return "エラー: delegate には task（任せる仕事の内容）が必要です。"
@@ -218,7 +218,7 @@ def _delegate(task: str, name: str, *, emit, approvals, settings, stop, workspac
         agents = load_agents(rules)
         found = agents.get(name)
         if found is None:
-            return f"エラー: {name} というサブエージェントはありません。あるのは: {', '.join(agents) or 'なし'}（agent を省くと、名前のない同僚に任せます）"
+            return f"エラー: {name} というサブエージェントはありません。あるのは: {', '.join(agents) or 'なし'}（agent を省くと、名前のないサブエージェントに任せます）"
         mapped, _ = map_tools(found["tools"], [d["name"] for d in sub_tools(rules)])  # Claude Code の名前（Read など）も読み替える
         profile = {
             "name": name,

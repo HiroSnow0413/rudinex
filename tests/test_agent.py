@@ -151,7 +151,7 @@ def test_sub_reports_last_text_at_step_limit(tmp_path):
 
 
 def test_agents_md_comes_from_rules_folder(tmp_path):
-    # 作業フォルダが workspace の中のフォルダでも、AGENTS.md は workspace の直下から読む（同僚も同じ）
+    # 作業フォルダが workspace の中のフォルダでも、AGENTS.md は workspace の直下から読む（サブエージェントも同じ）
     (tmp_path / "AGENTS.md").write_text("クラスのルール", encoding="utf-8")
     sub = tmp_path / "weather"
     sub.mkdir()
@@ -159,14 +159,14 @@ def test_agents_md_comes_from_rules_folder(tmp_path):
 
     def call(system, hist, tools, model):
         systems.append(system)
-        if hist[0]["text"] == "x":  # 親：まず同僚に任せ、報告が来たら答える
+        if hist[0]["text"] == "x":  # 親：まずサブエージェントに任せ、報告が来たら答える
             return reply(tool_calls=[{"name": "delegate", "args": {"task": "調べて"}}]) if len(hist) == 1 else reply(text="できました")
         return reply(text="報告")
 
     run_agent("x", [], **{**deps(sub), "rules": tmp_path}, call=call)
     assert len(systems) == 3
     assert all(any(s["text"] == "クラスのルール" for s in system) for system in systems)
-    assert all("直下" in system[0]["text"] for system in systems)  # weather の中にいることも、親と同僚の両方に伝える
+    assert all("直下" in system[0]["text"] for system in systems)  # weather の中にいることも、親とサブエージェントの両方に伝える
 
 
 # ── 名前のあるサブエージェント ──
@@ -272,7 +272,7 @@ def test_disabled_tool_not_given_to_anyone(tmp_path):
     seen, call = delegating("checker")
     run_agent("x", [], **deps(tmp_path), call=call)
     assert "run_command" not in seen[0][1] and seen[1][1] == ["read_file"]
-    seen, call = delegating("")  # 名前のない同僚にも渡らない
+    seen, call = delegating("")  # 名前のないサブエージェントにも渡らない
     run_agent("x", [], **deps(tmp_path), call=call)
     assert "run_command" not in seen[1][1]
 

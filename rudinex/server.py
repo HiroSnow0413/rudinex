@@ -134,6 +134,7 @@ class Session:
         self.approvals = Approvals(self.emit, self.stop)
         self.restored: dict | None = None  # 前回の会話を読み込んだときの {saved_at, count, folder_missing}
         self.broken: str | None = None  # 読めなかった会話のファイル（名前を変えて残したもの）
+        self.sub: dict | None = None  # いま動いているサブエージェントの {name, icon}（再読み込みしても、部屋で寝た姿に戻らないように）
         self._restore()
 
     def _restore(self) -> None:
@@ -172,6 +173,10 @@ class Session:
                 self.totals["cost_usd"] += data["cost_usd"]
         if event == "context" and data["agent"] == "main":
             self.last_context = data
+        if event == "sub_start":
+            self.sub = {"name": data["name"], "icon": data["icon"]}
+        elif event in ("sub_end", "idle"):
+            self.sub = None
         self._broadcast(event, data)
         if event == "usage":
             self._broadcast("totals", self.totals_view())
@@ -289,6 +294,7 @@ class Session:
             "settings": self.settings,
             "limits_table": limits.table(),  # 上限の入力欄を作るための、名前・単位・範囲
             "running": self.running,
+            "sub": self.sub,
             "pending_approvals": self.approvals.pending(),
             "context": self.last_context,
             "usage": self.usage_log,

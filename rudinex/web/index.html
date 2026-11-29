@@ -148,7 +148,7 @@
   #robot { left: 41.1%; top: 30.3%; width: 18.9%; z-index: 1; }
   #desk { left: 35.5%; top: 51.1%; width: 29.1%; z-index: 2; }
   #toolbox { left: 67.4%; top: 77.8%; width: 10.2%; z-index: 3; }
-  #sub { left: 85%; top: 44.4%; width: 20%; z-index: 3; }
+  #sub { left: 85%; top: 44.4%; width: 20%; z-index: 3; transform-origin: 50% 100%; }
   #guard { left: 6.5%; top: 69.2%; width: 18.5%; z-index: 3; }
   #stop-sign { left: 16.1%; top: 28.0%; width: 10.0%; z-index: 3; }
   /* クリックできる場所。枠は出さず、マウスを乗せたときだけ薄く光らせる */
@@ -202,14 +202,15 @@
   #robot[data-pose="think"] { animation: bob 1s steps(2) infinite; }
   #robot[data-pose="tool"] { animation: bob .5s steps(2) infinite; }
   #robot[data-pose="done"] { animation: hop .5s steps(2) 3; }
-  #sub[data-pose="work"] { animation: bob .8s steps(2) infinite; }
+  #sub[data-pose="work"] { animation: work .6s steps(2) infinite; filter: drop-shadow(0 0 2px var(--yellow)) drop-shadow(0 0 3px var(--yellow)); }
   #guard.shake { animation: shake .15s steps(2) 6; }
   #stop-sign.blink { animation: blink .5s steps(2) infinite; }
   @keyframes bob { 50% { transform: translateY(-2%); } }
+  @keyframes work { 50% { transform: scaleY(.94); } }  /* 床に着いたまま、頭だけが大きく上下する */
   @keyframes hop { 50% { transform: translateY(-6%); } }
   @keyframes shake { 50% { transform: translateX(4%); } }
   @keyframes blink { 50% { filter: brightness(1.2) drop-shadow(0 0 4px rgb(255 77 64 / .6)); } }
-  /* 承認の吹き出し（ロボットか同僚の頭の上に出る） */
+  /* 承認の吹き出し（ロボットかサブエージェントの頭の上に出る） */
   .ask-bubble {
     position: absolute;
     z-index: 10;
@@ -243,6 +244,9 @@
   .ask-bubble .hint { font-size: 12px; color: var(--ink-soft); }
   .ask-bubble code { display: block; font-size: 13px; background: #f3f5fa; border: 1px solid var(--wall-deep); padding: 2px 6px; margin: 4px 0 6px; word-break: break-all; max-height: 7.5em; overflow: auto; }
   .ask-bubble .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  /* 会話の中の、押すと部屋の部品の説明が開く言葉 */
+  .part-link { display: inline; font: inherit; color: inherit; background: none; border: 0; padding: 0; text-decoration: underline dotted; cursor: pointer; user-select: text; -webkit-user-select: text; }
+  .part-link:hover { text-decoration-style: solid; }
   .linkish { background: none; border: 0; padding: 0; color: var(--blue); text-decoration: underline; cursor: pointer; font-size: 13px; }
   /* 本棚から机へ、道具箱から手へ飛ぶ小物 */
   .sprite.flying { z-index: 6; transform: translate(-50%, -50%); transition: left .7s steps(7), top .7s steps(7); }
@@ -372,7 +376,7 @@
     <button class="btn danger" id="stop" disabled>停止</button>
     <button class="btn" id="open-tools" title="ツール（AI が使う道具）を、一覧・作成・編集します">ツール</button>
     <button class="btn" id="open-skills" title="スキル（作業の手順書）を、一覧・作成・編集します">スキル</button>
-    <button class="btn" id="open-agents" title="サブエージェント（仕事を任せる同僚）を、一覧・作成・編集します">サブエージェント</button>
+    <button class="btn" id="open-agents" title="サブエージェント（仕事を任せる相手）を、一覧・作成・編集します">サブエージェント</button>
     <button class="btn" id="open-settings">設定</button>
   </header>
 
@@ -533,7 +537,7 @@
 
   <div class="left">
     <div class="stage win" id="stage">
-      <img class="room" src="/img/room/bg.png" alt="ハーネスの部屋。モデルのロボットが机にいて、まわりに資料、ルール、マニュアル、道具箱、同僚、柵がある">
+      <img class="room" src="/img/room/bg.png" alt="ハーネスの部屋。モデルのロボットが机にいて、まわりに資料、ルール、マニュアル、道具箱、サブエージェント、柵がある">
       <img class="sprite" id="robot" data-pose="idle" src="/img/room/robot_idle.png" alt="">
       <img class="sprite" id="desk" src="/img/room/desk.png" alt="">
       <img class="papers" id="papers" src="/img/room/papers_1.png" alt="" hidden>
@@ -605,7 +609,7 @@ const PARTS = {
     spots: [[68.2, 18.0, 16.7, 49.5]], tag: [76.5, 17.4],
   },
   sub: {
-    title: "Sub Agents（同僚）",
+    title: "Sub Agents（サブエージェント）",
     desc: "仕事を任せる相手です。まっさらな資料の束で作業し、最後の報告だけを返します。だから、親の資料の束が膨らみません。名前のあるサブエージェントは、自分の指示と、選んだ道具とモデルで動きます。",
     spots: [[85.8, 40.6, 14.2, 35.5]], tag: [92.6, 40.0],
   },
@@ -683,7 +687,7 @@ const k = (n) => (n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n));
 const yen = (v) => (v == null ? "料金未設定" : "¥" + (v < 1 ? v.toFixed(2) : v.toFixed(1)));
 const usd = (v) => (v == null ? "料金未設定" : "$" + v.toFixed(4));
 const money = (jpy, dollars) => (S.lang === "en" ? usd(dollars) : yen(jpy));  // 日本語は円、英語はドル
-// 1つの指示で使った量。同僚（サブエージェント）の分も足し込み、別にも数える
+// 1つの指示で使った量。サブエージェントの分も足し込み、別にも数える
 function turnCost(turn) {
   const rows = S.usage.filter((u) => u.turn === turn);
   const sum = (list, f) => list.reduce((a, u) => a + f(u), 0);
@@ -701,9 +705,9 @@ function turnCost(turn) {
 const stepCost = (u) => (u.plan ? "プラン" : money(u.cost_jpy, u.cost_usd));
 const priceText = (plan, jpy, usd) => (plan ? (jpy ? `推定 ${money(jpy, usd)} ＋ プラン` : "プラン") : `推定 ${money(jpy, usd)}`);
 const costText = (c) => `${fmt(c.tokens)} トークン、${priceText(c.plan, c.jpy, c.usd)}`
-  + (c.hasSub ? `。うち同僚 ${fmt(c.subTokens)} トークン、${c.subPlan && !c.subJpy ? "プラン" : money(c.subJpy, c.subUsd)}` : "");
+  + (c.hasSub ? `。うちサブエージェント ${fmt(c.subTokens)} トークン、${c.subPlan && !c.subJpy ? "プラン" : money(c.subJpy, c.subUsd)}` : "");
 const lastTurn = () => S.usage.reduce((a, u) => Math.max(a, u.turn || 0), 0);
-const whoTag = (agent) => h("span", { class: "who" + (agent === "sub" ? " sub" : "") }, agent === "sub" ? "同僚" : "Rudinex");
+const whoTag = (agent) => h("span", { class: "who" + (agent === "sub" ? " sub" : "") }, agent === "sub" ? "サブエージェント" : "Rudinex");
 
 // ─────────────────────────────────────────────
 // 部屋を組み立てる
@@ -724,7 +728,7 @@ for (const [id, p] of Object.entries(PARTS)) {
   stage.append(bub);
   bubbles[id] = bub;
 }
-// ロボットや同僚のポーズを変える（data-pose と絵を同時に変える）
+// ロボットやサブエージェントのポーズを変える（data-pose と絵を同時に変える）
 function setPose(el, pose) {
   el.dataset.pose = pose;
   el.src = `/img/room/${el.id}_${pose}.png`;
@@ -791,7 +795,7 @@ function fly(src, width, from, to, fallback = null) {
 // 部屋の動き：知らせを「動き」に直して並べ、1つずつ見せる
 // 道具はほぼ一瞬で終わるので、そのままでは目で追えないため。チャットと説明パネルは待たずに更新する
 // ─────────────────────────────────────────────
-const room = { thinking: false, subWorking: false, asking: null, tool: null };  // 動きが一段落したときに、どの姿に落ち着くか
+const room = { thinking: false, sub: null, asking: null, tool: null };  // 動きが一段落したときに、どの姿に落ち着くか
 const anim = {
   queue: [], current: null, timer: null,
   // 動きを並べる。直前の動きと key が同じなら、新しく並べずに回数を数える（update で吹き出しを書き直す）
@@ -829,13 +833,19 @@ const anim = {
 // 動きが一段落したときの姿
 function rest() {
   setPose($("robot"), room.asking?.agent === "main" ? "ask" : room.tool ? "tool" : room.thinking ? "think" : "idle");
-  setPose($("sub"), room.subWorking || room.asking?.agent === "sub" ? "work" : "sleep");
+  setPose($("sub"), room.sub || room.asking?.agent === "sub" ? "work" : "sleep");
   openToolbox(!!room.tool);  // コマンドは最大60秒動くので、終わるまで道具箱は開けたまま
   $("papers").classList.toggle("glow", room.thinking);
   if (room.tool && !room.asking) say("model", room.tool);
   else if (!room.thinking) say("model", "");
-  if (!room.subWorking && room.asking?.agent !== "sub") say("sub", "");
+  if (!room.sub && room.asking?.agent !== "sub") say("sub", "");
 }
+// サブエージェントの吹き出し。名前のあるサブエージェントなら、いつも名前とアイコンを付ける
+function saySub(text, opts = {}, who = room.sub) {
+  say("sub", who?.name ? `${who.name}：${text}` : text,
+    { ...opts, ...(who?.name ? { icon: iconUrl("agents", who.icon), fallback: iconUrl("agents", "") } : {}) });
+}
+const PAPER = "/img/icons/scroll.png";  // サブエージェントに頼む仕事と、報告の紙
 const count = (name, it) => (it.count > 1 ? `${name} ×${it.count}` : name);
 
 // ─────────────────────────────────────────────
@@ -940,7 +950,7 @@ function renderInspector() {
     }
   } else if (id === "sub") {
     el.append(h("p", {}, h("button", { class: "btn edit-part", type: "button", onclick: () => openEditor("agents") }, "サブエージェントを編集する")));
-    el.append(contextView(S.subContext, "同僚"));
+    el.append(contextView(S.subContext, "サブエージェント"));
     for (const s of S.subLog.slice().reverse()) el.append(h("div", { class: "log-item" }, s));
   } else if (id === "guard") {
     el.append(S.allowAll
@@ -954,7 +964,7 @@ function renderInspector() {
     for (const g of S.guardLog.slice().reverse()) el.append(h("div", { class: "log-item" }, g));
   } else if (id === "loop") {
     el.append(h("p", {}, S.step ? `今：${S.step}` : "待機中"));
-    el.append(h("p", {}, `1つの指示で AI に問い合わせるのは、最大 ${S.limits.max_steps} 回です（同僚は ${S.limits.sub_max_steps} 回）。`), limitsButton());
+    el.append(h("p", {}, `1つの指示で AI に問い合わせるのは、最大 ${S.limits.max_steps} 回です（サブエージェントは ${S.limits.sub_max_steps} 回）。`), limitsButton());
     const turn = lastTurn();
     if (turn) {
       el.append(h("b", {}, `指示 ${turn} のくり返し（合計 ${costText(turnCost(turn))}）`));
@@ -969,7 +979,25 @@ function renderInspector() {
 // チャット
 // ─────────────────────────────────────────────
 const messages = $("messages");
+// 会話の中の「サブエージェント」を押せる言葉にする（押すと、部屋のサブエージェントを押したときと同じ）。コードの中は変えない
+const SUB_WORD = /サブエージェント(?:「[^「」]{1,64}」)?/g;
+function linkSub(node) {
+  const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+  const texts = [];
+  while (walker.nextNode()) if (!walker.currentNode.parentElement.closest("pre, code, button, a, summary")) texts.push(walker.currentNode);
+  for (const t of texts) {
+    const parts = [];
+    let end = 0;
+    for (const m of t.data.matchAll(SUB_WORD)) {
+      parts.push(t.data.slice(end, m.index),
+        h("button", { class: "part-link", type: "button", title: "サブエージェントの説明と記録を開きます", onclick: () => openPart("sub") }, m[0]));
+      end = m.index + m[0].length;
+    }
+    if (parts.length) t.replaceWith(...parts, t.data.slice(end));
+  }
+}
 function addMsg(node) {
+  linkSub(node);
   messages.querySelector(".empty-hint")?.remove();
   const stick = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 80;
   messages.append(node);
@@ -1043,12 +1071,12 @@ const GUARD_DOES = [
 ];
 // 答えていない承認カードが残っていなければ、柵の点滅を止める
 function updateGuard() {
-  const waiting = [...document.querySelectorAll(".approval button")].some((b) => !b.disabled);
+  const waiting = [...document.querySelectorAll(".approval .row button")].some((b) => !b.disabled);
   $("stop-sign").classList.toggle("blink", waiting);
   if (!waiting) say("guard", "");
 }
 // 承認は、部屋の吹き出しとチャットのカードの両方に出す。どちらで答えても、両方を閉じる
-const askWho = (req) => (req.agent === "sub" ? "同僚（サブエージェント）" : "Rudinex");
+const askWho = (req) => (req.agent === "sub" ? "サブエージェント" : "Rudinex");
 // 新しい道具のコマンドなら、どの道具かも出す
 const askHint = (req) => `${askWho(req)} が${req.detail.tool ? `、道具「${req.detail.tool}」で` : ""}求めています`;
 // 危ないところ（柵が見つけた理由）があるか。あれば題に ⚠ を付け、［全て許可］を出さない
@@ -1250,9 +1278,10 @@ async function loadState() {
 }
 function renderState(st) {
   // 部屋の古い状態を捨てる（つなぎ直したときに、答え済みの吹き出しが残らないように）
-  Object.assign(room, { thinking: false, subWorking: false, asking: null, tool: null });
+  Object.assign(room, { thinking: false, sub: st.sub, asking: null, tool: null });
   hideAskBubble();
   anim.clear();
+  if (room.sub) saySub("作業中", { think: true });
   const sel = $("model");
   S.makers = st.makers;
   const openaiLabel = st.auth.openai_method === "chatgpt" ? "OpenAI（ChatGPT プラン）" : "OpenAI（API キー）";
@@ -1279,6 +1308,12 @@ function renderState(st) {
   S.reportedTurn = st.running ? st.turn - 1 : st.turn;  // 動いている途中の指示は、終わったときにまとめる
   S.context = st.context;
   setPapers(st.context?.total || 0);
+  // サブエージェントの記録を、会話から作り直す
+  S.subLog = [];
+  for (const item of st.history) {
+    for (const c of item.tool_calls || []) if (c.name === "delegate") S.subLog.push(`任された仕事${c.args.agent ? "（" + c.args.agent + "）" : ""}：${c.args.task || ""}`);
+    if (item.role === "tool" && item.name === "delegate") S.subLog.push(`報告：${item.result}`);
+  }
   // 会話を描き直す
   messages.replaceChildren();
   const items = [...st.earlier, ...st.history];  // earlier は縮める前のやりとり（チャットに出すだけで、AI には届かない）
@@ -1288,7 +1323,7 @@ function renderState(st) {
     if (item.summary) summaryNodes(item).forEach(addMsg);
     else if (item.role === "user") { S.lastPrompt = item.text; addMsg(h("div", { class: "msg user" }, item.text)); }
     else if (item.role === "assistant" && item.text) addMsg(h("div", { class: "msg ai" }, item.text));
-    else if (item.role === "tool") note(`道具：${item.name}`);
+    else if (item.role === "tool") note(`道具：${item.name}${item.name === "delegate" ? "（サブエージェントに任せる）" : ""}`);
     if (st.restored && i === st.restored.count - 1) {  // 前回の会話の終わりに、読み込んだことを書く
       const missing = st.restored.folder_missing;
       note(`前回の会話を読み込みました（${savedAt(st.restored.saved_at)} に保存）。続きから話せます。`
@@ -1317,7 +1352,10 @@ function toolWhat(name, a) {
 const HANDLERS = {
   step(d) {
     if (d.agent === "main") { S.step = `Step ${d.step} / ${d.max_steps}`; $("loop-label").textContent = S.step; }
-    else say("sub", `Step ${d.step} / ${d.max_steps}`, { think: true });
+    else {  // 並べて出す（すぐ出すと、前の「引き受けました」や道具の吹き出しが見えないうちに消える）
+      const who = room.sub;
+      anim.push(null, () => { setPose($("sub"), "work"); saySub(`Step ${d.step} / ${d.max_steps}`, { think: true }, who); }, 0);
+    }
   },
   thinking(d) {
     if (d.agent !== "main") return;
@@ -1360,12 +1398,18 @@ const HANDLERS = {
   tool_start(d) {
     S.tools.push({ agent: d.agent, name: d.name, args: d.args, result: null });
     if (S.selected === "tool") renderInspector();
-    if (d.name === "delegate") return;  // 同僚の動きは sub_start で見せる
+    if (d.name === "delegate") return;  // サブエージェントの動きは sub_start で見せる
     if (d.agent === "main") room.tool = d.name;
     const what = toolWhat(d.name, d.args || {});
-    note(`${d.agent === "sub" ? "同僚が" : ""}道具を使う：${d.name}${what ? "（" + what + "）" : ""}`);
+    note(`${d.agent === "sub" ? "サブエージェントが" : ""}道具を使う：${d.name}${what ? "（" + what + "）" : ""}`);
     if (d.agent === "sub") {
-      anim.push(`subtool:${d.name}`, (it) => { setPose($("sub"), "work"); say("sub", count(d.name, it)); }, 900, (it) => say("sub", count(d.name, it)));
+      const who = room.sub;
+      anim.push(`subtool:${d.name}`, (it) => {
+        openToolbox(true);
+        fly(iconUrl("tools", d.icon), 3.5, $("toolbox"), $("sub"), iconUrl("tools", ""));
+        setPose($("sub"), "work");
+        saySub(count(d.name, it), {}, who);
+      }, 900, (it) => saySub(count(d.name, it), {}, who));
       return;
     }
     anim.push(`tool:${d.name}`, (it) => {
@@ -1385,7 +1429,7 @@ const HANDLERS = {
     const html = /\.html?$/i.test(d.path);
     // 差分は閉じておく（「書き込みを毎回確認」がオフでも、何が変わったかを後から見られるように）
     const diff = d.diff ? h("details", {}, h("summary", {}, `変更を見る（${diffStat(d.diff)}）`), diffView(d.diff)) : null;
-    addMsg(h("div", { class: "note" }, `${d.agent === "sub" ? "同僚が" : ""}ファイルを書きました：${folderLabel(S.folder)}/${d.path}`,
+    addMsg(h("div", { class: "note" }, `${d.agent === "sub" ? "サブエージェントが" : ""}ファイルを書きました：${folderLabel(S.folder)}/${d.path}`,
       h("button", { class: "btn", type: "button", title: html ? "ブラウザで開きます" : "Finder やエクスプローラーで、ファイルの場所を開きます", onclick: () => api("/open", { path: d.path }) }, "開く"), diff));
   },
   skill_loaded(d) {
@@ -1445,17 +1489,25 @@ const HANDLERS = {
     showAskBubble(d);
   },
   sub_start(d) {
-    room.subWorking = true;
-    const icon = d.name ? iconUrl("agents", d.icon) : null;  // 名前のあるサブエージェントなら、名前とアイコンを出す
-    anim.push(null, () => { setPose($("sub"), "work"); say("sub", `${d.name ? d.name + "：" : ""}引き受けました`, { think: true, icon, fallback: iconUrl("agents", "") }); });
+    const who = room.sub = { name: d.name, icon: d.icon };
+    anim.push(null, () => {  // 頼む仕事の紙が、ロボットからサブエージェントへ飛ぶ
+      fly(PAPER, 4, $("robot"), $("sub"));
+      setPose($("sub"), "work");
+      saySub("引き受けました", { think: true }, who);
+    }, 1200);
     S.subLog.push(`任された仕事${d.name ? "（" + d.name + "）" : ""}：${d.task}`);
-    note(`${d.name ? "サブエージェント「" + d.name + "」" : "同僚（サブエージェント）"}に任せました：${d.task}`);
+    note(`サブエージェント${d.name ? "「" + d.name + "」" : ""}に任せました：${d.task}`);
   },
   sub_end(d) {
-    room.subWorking = false;
-    anim.push(null, () => { setPose($("sub"), "sleep"); say("sub", "報告しました", { ms: 1500 }); });
+    const who = room.sub;
+    room.sub = null;
+    anim.push(null, () => {  // 報告の紙が、ロボットの机に戻る
+      fly(PAPER, 4, $("sub"), [46, 47]);
+      setPose($("sub"), "sleep");
+      saySub("報告しました", { ms: 1500 }, who);
+    }, 1200);
     S.subLog.push(`報告：${d.result}`);
-    note(`同僚からの報告：${d.result.slice(0, 300)}`);
+    note(`サブエージェントからの報告：${d.result.slice(0, 300)}`);
     if (S.selected === "sub") renderInspector();
   },
   done(d) {
@@ -1492,11 +1544,11 @@ const HANDLERS = {
       note(`${onlyCompact ? "要約で使った量" : "この指示で使った量"}：${costText(turnCost(turn))}`);
     }
     setRunning(false);
-    document.querySelectorAll(".approval button").forEach((b) => (b.disabled = true));
+    document.querySelectorAll(".approval .row button").forEach((b) => (b.disabled = true));
     hideAskBubble();
     updateGuard();
     room.thinking = false;
-    room.subWorking = false;
+    room.sub = null;
     room.tool = null;
     // 終わったのに部屋だけ動き続けないよう、たまった動きは捨てる。「完了」だけは見せてから待機に戻る
     anim.queue = anim.queue.filter((it) => it.key === "done");
@@ -1504,7 +1556,7 @@ const HANDLERS = {
   },
   reset() {
     setAllowAll(false);
-    S.context = null; S.subContext = null; S.lastPrompt = "";
+    S.context = null; S.subContext = null; S.subLog = []; S.lastPrompt = "";
     setPapers(0); emptyHint(); renderInspector();
   },
 };
@@ -1612,14 +1664,14 @@ const EDITORS = {
     note: () => `本文（${fmt($("ed-body").value.length)} 文字）は、AI が use_skill で読み込んだときだけ届きます。`,
   },
   agents: {
-    title: "サブエージェント", noun: "サブエージェント", bodyLabel: "指示（役割）", bodyHint: "この同僚の役割と、仕事の進め方を書きます。",
+    title: "サブエージェント", noun: "サブエージェント", bodyLabel: "指示（役割）", bodyHint: "このサブエージェントの役割と、仕事の進め方を書きます。",
     nameHint: "英小文字・数字・ハイフン（例：checker）。ファイルの名前になります。作ったあとは変えられません。",
-    descHint: "親の AI はこの説明を読んで、この同僚に任せるかを決めます。何が得意で、いつ任せるとよいのかを書きます。",
-    lead: "仕事を任せる同僚です。親の AI はふだん名前と説明だけを読み、delegate の agent に名前を書いて任せます。"
-      + "任された同僚は、まっさらな資料の束で動き、報告だけを返します。変更は次の指示から効きます。",
+    descHint: "親の AI はこの説明を読んで、このサブエージェントに任せるかを決めます。何が得意で、いつ任せるとよいのかを書きます。",
+    lead: "仕事を任せる相手です。親の AI はふだん名前と説明だけを読み、delegate の agent に名前を書いて任せます。"
+      + "任されたサブエージェントは、まっさらな資料の束で動き、報告だけを返します。変更は次の指示から効きます。",
     previewLead: "親に届く、サブエージェントの一覧の1行：",
     path: (name) => `${S.rootName}/agents/${name}.md`,
-    note: () => `任されたとき、この同僚に届く台本は、基本ルール → AGENTS.md → ${checkedTools().includes("use_skill") ? "スキルの一覧 → " : ""}下の指示（${fmt($("ed-body").value.length)} 文字）の順です。`
+    note: () => `任されたとき、このサブエージェントに届く台本は、基本ルール → AGENTS.md → ${checkedTools().includes("use_skill") ? "スキルの一覧 → " : ""}下の指示（${fmt($("ed-body").value.length)} 文字）の順です。`
       + `道具：${checkedTools().join(", ") || "なし"}。モデル：${modelText($("ed-model").value)}。`,
   },
 };
@@ -1746,7 +1798,7 @@ function showAgentFields(it) {
   if (it?.off_tools.length) notes.push(`${it.off_tools.join("、")} は、［ツール］でオフになっているので使いません。`);
   for (const t of (it?.tools || []).filter((x) => x.includes("(") && it.tool_map[x])) notes.push(`${t} は ${it.tool_map[t]} として、括弧の中の制限なしで使います。`);
   if (notes.length) notes.push("保存しても、ファイルにはもとの名前のまま残します。");
-  $("ed-tools-note").textContent = notes.join("") || "印を外した道具は、この同僚には渡しません。";
+  $("ed-tools-note").textContent = notes.join("") || "印を外した道具は、このサブエージェントには渡しません。";
   const model = it?.model || "";
   const options = [["", "親と同じモデル"], ...ED.models.map((m) => [m, m])];
   if (model && !ED.models.includes(model)) options.push([model, `${model}（選べないので、親と同じモデル）`]);

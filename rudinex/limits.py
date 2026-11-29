@@ -22,7 +22,7 @@ class Limit:
 
 LIMITS = {
     "max_steps": Limit("1つの指示で AI に問い合わせる回数", "回", 10, 1, 100, "RUDINEX_MAX_STEPS"),
-    "sub_max_steps": Limit("同僚が AI に問い合わせる回数", "回", 5, 1, 50, "RUDINEX_SUB_MAX_STEPS"),
+    "sub_max_steps": Limit("サブエージェントが AI に問い合わせる回数", "回", 5, 1, 50, "RUDINEX_SUB_MAX_STEPS"),
     "result_chars": Limit("道具の結果の長さ", "文字", 10_000, 1_000, 100_000, "RUDINEX_RESULT_CHARS"),
     "list_files": Limit("一覧に出すファイルの数", "件", 200, 10, 5_000, "RUDINEX_LIST_FILES"),
     "search_matches": Limit("検索で出す件数", "件", 100, 10, 1_000, "RUDINEX_SEARCH_MATCHES"),
