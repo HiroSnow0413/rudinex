@@ -106,7 +106,8 @@ rudinex/
     ├── AGENTS.md           # ルールファイルのサンプル（git で管理する）
     └── skills/
         ├── weather-app/SKILL.md  # サンプルのスキル（git で管理する）
-        └── todo-app/SKILL.md
+        ├── todo-app/SKILL.md
+        └── plan/SKILL.md         # 作り始める前の、軽い計画
 ```
 
 ハーネスの部品とファイルが1対1で対応するようにしている。頭脳は `brain.py`、手足は `tools.py`、ループは `agent.py`、安全装置は `safety.py`、窓口は `server.py`。授業では「どの部品がどのファイルにあるか」から説明できる。

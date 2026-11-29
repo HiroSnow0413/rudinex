@@ -3,6 +3,7 @@ import re
 import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -835,3 +836,11 @@ def test_secret_hidden_only_when_result_has_key(tmp_path):
     assert "secret_hidden" not in [e for e, _ in events]
     run_tool("read_file", {"path": "a.html"}, env(tmp_path, events=events))
     assert ("secret_hidden", {"agent": "main", "tool": "read_file", "count": 1}) in events
+
+
+def test_sample_skills_load_with_icons():
+    root = Path(__file__).resolve().parents[1]
+    skills = load_skills(root / "workspace")
+    for name, icon in {"weather-app": "book-yellow", "todo-app": "book-green", "plan": "scroll"}.items():
+        assert skills[name]["icon"] == icon and (root / f"rudinex/web/img/icons/{icon}.png").is_file()
+    assert "「計画して」" in skills["plan"]["description"] and "おまかせ" in skills["plan"]["body"]
