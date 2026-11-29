@@ -10,7 +10,7 @@ from urllib.parse import parse_qsl, urlparse
 
 import pytest
 
-from rudinex import brain, chatgpt, server
+from rudinex import brain, chatgpt, conversation, server
 from rudinex.limits import LIMITS
 from rudinex.server import make_server
 
@@ -706,3 +706,125 @@ def test_logo_is_served(srv):
 def test_callback_page_has_icon(srv):
     body = request(srv, "GET", "/auth/callback?state=x", token=None).read().decode()
     assert '<link rel="icon" href="/img/logo.png">' in body
+
+
+# ── 会話を残す ──
+
+
+@pytest.fixture
+def second(tmp_path):
+    """同じ workspace で起動し直したサーバー（テストの最後に閉じる）。"""
+    made = []
+
+    def start():
+        s = make_server(0, tmp_path, TOKEN, env_path=tmp_path / ".env")
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        made.append(s)
+        return s
+
+    yield start
+    for s in made:
+        s.shutdown()
+        s.server_close()
+
+
+def answering(text="はい"):
+    """指示と返事を1つずつ会話に足す、偽のエージェント。"""
+    def fake(instruction, history, **_):
+        history += [{"role": "user", "text": instruction}, {"role": "assistant", "text": text, "tool_calls": [], "raw": object()}]
+    return fake
+
+
+def test_instruction_end_saves(srv, tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "run_agent", answering())
+    assert srv.session.start("こんにちは")
+    wait_for(lambda: not srv.session.running)
+    assert [h["text"] for h in conversation.load(tmp_path)["history"]] == ["こんにちは", "はい"]
+
+
+def test_restart_restores_conversation_folder_and_context(srv, tmp_path, second):
+    (tmp_path / "weather").mkdir()
+    assert request(srv, "POST", "/folder", {"name": "weather"}).status == 200
+    srv.session.history += [{"role": "user", "text": "作って"}, {"role": "assistant", "text": "できました", "tool_calls": [], "raw": None}]
+    srv.session.last_context = {"agent": "main", "total": 20000, "sections": [], "messages": []}
+    srv.session.save()
+    st = state_of(second())
+    assert [h["text"] for h in st["history"]] == ["作って", "できました"]
+    assert st["folder"] == "weather" and st["context"]["total"] == 20000
+    assert st["restored"]["count"] == 2 and st["restored"]["folder_missing"] == "" and st["restored"]["saved_at"]
+    assert st["broken"] is None
+
+
+def test_restart_with_missing_folder_falls_back(srv, tmp_path, second):
+    (tmp_path / "weather").mkdir()
+    request(srv, "POST", "/folder", {"name": "weather"})
+    srv.session.history.append({"role": "user", "text": "作って"})
+    srv.session.save()
+    (tmp_path / "weather").rmdir()
+    s = second()
+    st = state_of(s)
+    assert st["folder"] == "" and s.session.workspace == tmp_path and st["restored"]["folder_missing"] == "weather"
+
+
+def test_nothing_restored_on_first_start(srv):
+    st = state_of(srv)
+    assert st["restored"] is None and st["broken"] is None and st["earlier"] == []
+
+
+def test_broken_file_is_reported(tmp_path, second):
+    path = conversation.path_for(tmp_path)
+    path.parent.mkdir(parents=True)
+    path.write_text("{", encoding="utf-8")
+    st = state_of(second())
+    assert st["broken"] == str(path.with_name(path.stem + ".broken.json")) and st["history"] == [] and st["restored"] is None
+
+
+def test_reset_empties_saved_conversation(srv, tmp_path, second):
+    srv.session.history.append({"role": "user", "text": "作って"})
+    srv.session.earlier.append({"role": "user", "text": "前"})
+    srv.session.save()
+    s = second()
+    assert state_of(s)["restored"] is not None
+    assert request(s, "POST", "/reset", {}).status == 200
+    data = conversation.load(tmp_path)
+    assert data["history"] == [] and data["earlier"] == []
+    assert state_of(s)["restored"] is None and s.session.earlier == []
+
+
+def test_no_save_during_instruction(srv, tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "run_agent", answering("1つ目"))
+    srv.session.start("一")
+    wait_for(lambda: not srv.session.running)
+    release, inside = threading.Event(), threading.Event()
+
+    def slow(instruction, history, **_):
+        history.append({"role": "user", "text": instruction})
+        history.append({"role": "assistant", "text": "", "tool_calls": [{"name": "list_files", "args": {}}], "raw": None})
+        inside.set()
+        release.wait(5)
+        history.append({"role": "tool", "name": "list_files", "result": "a.txt"})
+
+    monkeypatch.setattr(server, "run_agent", slow)
+    srv.session.start("二")
+    inside.wait(5)
+    assert [h["role"] for h in conversation.load(tmp_path)["history"]] == ["user", "assistant"]  # 途中の会話は書かない
+    release.set()
+    wait_for(lambda: not srv.session.running)
+    assert len(conversation.load(tmp_path)["history"]) == 5
+
+
+def test_save_failure_is_reported(srv, monkeypatch):
+    events = queue.Queue()
+    srv.session.subscribe(events)
+    monkeypatch.setattr(server, "run_agent", answering())
+
+    def fail(*a, **k):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(conversation, "save", fail)
+    srv.session.start("こんにちは")
+    wait_for(lambda: not srv.session.running)
+    got = [json.loads(events.get(timeout=1)) for _ in range(events.qsize())]
+    errors = [m["data"]["message"] for m in got if m["event"] == "error"]
+    assert errors and "会話を保存できませんでした" in errors[0]
+    assert got[-1]["event"] == "idle"

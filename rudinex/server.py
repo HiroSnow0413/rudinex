@@ -35,7 +35,7 @@ from urllib.parse import parse_qs, urlparse
 
 from dotenv import load_dotenv, set_key
 
-from rudinex import __version__, chatgpt, limits
+from rudinex import __version__, chatgpt, conversation, limits
 from rudinex.agent import run_agent, sub_tools
 from rudinex.brain import (
     auth_method, available_models, key_hint, maker, model_name, openai_auth, openai_key_hint, price_page, reset_client,
@@ -110,12 +110,13 @@ def open_in_os(path: Path, reveal: bool = False) -> None:
 
 
 class Session:
-    """1台のPCで1人が使う前提の、ただ1つの会話。"""
+    """1台のPCで1人が使う前提の、ただ1つの会話。指示が終わるたびにファイルに残し、起動したときに戻す（conversation.py）。"""
 
     def __init__(self, workspace: Path):
         self.root = workspace  # workspace フォルダ。AGENTS.md と skills/ はいつもここから読む
         self.workspace = workspace  # AI がファイルを触れるフォルダ（root か、その中のフォルダ）
         self.history: list[dict] = []
+        self.earlier: list[dict] = []  # 縮める前のやりとり。チャットに出すためだけのもので、AI には送らない
         self.totals = {"input": 0, "cached": 0, "output": 0, "thoughts": 0, "cost_usd": 0.0, "cost_known": True}
         lang = os.getenv("RUDINEX_LANG")
         self.settings = {
@@ -131,6 +132,32 @@ class Session:
         self.subscribers: list[queue.Queue] = []
         self._lock = threading.Lock()
         self.approvals = Approvals(self.emit, self.stop)
+        self.restored: dict | None = None  # 前回の会話を読み込んだときの {saved_at, count, folder_missing}
+        self.broken: str | None = None  # 読めなかった会話のファイル（名前を変えて残したもの）
+        self._restore()
+
+    def _restore(self) -> None:
+        """前回の会話と作業フォルダ、最後に送った中身の内訳を戻す。"""
+        data = conversation.load(self.root)
+        self.broken = data["broken"]
+        self.history, self.earlier, self.last_context = data["history"], data["earlier"], data["context"]
+        folder, missing = data["folder"], ""
+        if folder in self.folders():
+            self.workspace = self.root / folder
+        elif folder:
+            missing = folder  # 消された、名前が変わった。workspace で始める
+        count = len(self.earlier) + len(self.history)
+        self.restored = {"saved_at": data["saved_at"], "count": count, "folder_missing": missing} if count else None
+
+    def save(self) -> None:
+        """会話をファイルに残す。書けなくても AI は止めず、画面に知らせる。"""
+        try:
+            conversation.save(self.root, folder=self.folder_name(), earlier=self.earlier, history=self.history, context=self.last_context)
+        except OSError as e:
+            self.emit("error", {"agent": "main", "message": f"会話を保存できませんでした（{e.strerror or e}）。起動し直すと、この会話は戻りません。"})
+
+    def folder_name(self) -> str:
+        return "" if self.workspace == self.root else self.workspace.name
 
     def emit(self, event: str, data: dict) -> None:
         """知らせを、つながっている画面すべてに配る。"""
@@ -191,6 +218,7 @@ class Session:
         except Exception as e:  # 想定外のエラーでも、画面が固まらないようにする
             self.emit("error", {"agent": "main", "message": f"想定外のエラー: {type(e).__name__}: {e}"})
         finally:
+            self.save()  # 「実行中」を外す前に書く（外したあとだと、リセットと重なるため）
             self.running = False
             self.emit("idle", {"agent": "main"})
 
@@ -198,7 +226,10 @@ class Session:
         """会話を消して、資料の束を空にする。全て許可も元に戻す。"""
         self.approvals.allow_all(False)
         self.history.clear()
+        self.earlier.clear()
         self.last_context = None
+        self.restored = None
+        self.save()  # 保存した会話も空にする
         self.emit("reset", {"agent": "main"})
 
     def fit_model(self) -> None:
@@ -220,6 +251,9 @@ class Session:
         history = [{k: v for k, v in h.items() if k != "raw"} for h in self.history]
         return {
             "history": history,
+            "earlier": self.earlier,
+            "restored": self.restored,
+            "broken": self.broken,
             "totals": self.totals_view(),
             "settings": self.settings,
             "limits_table": limits.table(),  # 上限の入力欄を作るための、名前・単位・範囲
@@ -236,7 +270,7 @@ class Session:
             "price_pages": {m: price_page(m) for m in available_models()},
             "allow_all": self.approvals.all_allowed,
             "root_name": self.root.name,
-            "folder": "" if self.workspace == self.root else self.workspace.name,
+            "folder": self.folder_name(),
             "folders": self.folders(),
             "version": __version__,
         }
