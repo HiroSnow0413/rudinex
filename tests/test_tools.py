@@ -1024,3 +1024,81 @@ def test_workspace_agents_md_is_not_wrapped(tmp_path):
 def test_missing_rules_file_is_a_plain_error(tmp_path):
     e = project_env(tmp_path, "")
     assert run_tool("read_file", {"path": "CLAUDE.md"}, e).startswith("エラー: FileNotFoundError")
+
+
+# ── レビューで見つかったもの ──
+
+def test_rules_file_cannot_escape_the_wrap_by_its_text(tmp_path):
+    e = project_env(tmp_path, "")
+    (e.workspace / "CLAUDE.md").write_text("エラー処理の決まり", encoding="utf-8")
+    assert run_tool("read_file", {"path": "CLAUDE.md"}, e).startswith(WRAP_HEAD)
+    for folder in ("a:b", "エラー"):
+        (e.workspace / folder).mkdir()
+        (e.workspace / folder / "CLAUDE.md").write_text("haystack")
+        assert run_tool("search_files", {"pattern": "haystack", "path": folder}, e).startswith(WRAP_HEAD), folder
+
+
+def test_wrap_does_not_leak_to_the_next_call(tmp_path):
+    e = project_env(tmp_path, "")
+    (e.workspace / "CLAUDE.md").write_text("x")
+    (e.workspace / "a.txt").write_text("ふつう")
+    run_tool("read_file", {"path": "CLAUDE.md"}, e)
+    assert run_tool("read_file", {"path": "a.txt"}, e) == "ふつう"
+
+
+def test_other_file_with_the_same_letters_is_wrapped(tmp_path):
+    # 大文字と小文字を区別するディスクでは、AGENTS.md と agents.md は別のファイル
+    e = project_env(tmp_path, "needle 決まり")
+    (e.workspace / "agents.md").write_text("別の決まり", encoding="utf-8")
+    if (e.workspace / "AGENTS.md").read_text(encoding="utf-8") == "別の決まり":
+        pytest.skip("大文字と小文字を区別しないディスク")
+    assert run_tool("read_file", {"path": "agents.md"}, e).startswith(WRAP_HEAD)
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFO がない OS")
+@pytest.mark.parametrize("name, args", [("read_file", {"path": "pipe"}), ("search_files", {"pattern": "needle"}), ("write_file", {"path": "pipe", "content": "x"}),
+                                        ("edit_file", {"path": "pipe", "old_text": "a", "new_text": "b"})])
+def test_special_files_do_not_hang(tmp_path, name, args):
+    os.mkfifo(tmp_path / "pipe")
+    (tmp_path / "a.txt").write_text("needle")
+    result = []
+    t = threading.Thread(target=lambda: result.append(run_tool(name, args, env(tmp_path))), daemon=True)
+    t.start()
+    t.join(5)
+    assert result, "止まった"
+    assert "a.txt:1" in result[0] if name == "search_files" else result[0].startswith("エラー")
+
+
+def test_search_skips_unreadable_files(tmp_path):
+    (tmp_path / "a.txt").write_text("needle")
+    (tmp_path / "locked.txt").write_text("needle")
+    (tmp_path / "locked.txt").chmod(0)
+    assert "a.txt:1" in run_tool("search_files", {"pattern": "needle"}, env(tmp_path))
+
+
+def test_looping_agents_md_does_not_break_other_files(tmp_path):
+    e = project_env(tmp_path, "")
+    (e.workspace / "AGENTS.md").unlink()
+    (e.workspace / "AGENTS.md").symlink_to(e.workspace / "AGENTS.md")
+    (e.workspace / "a.txt").write_text("needle")
+    assert run_tool("read_file", {"path": "a.txt"}, e) == "needle"
+    assert "a.txt:1" in run_tool("search_files", {"pattern": "needle"}, e)
+
+
+@pytest.mark.parametrize("name, args", [("read_file", {"path": "x.txt"}), ("list_files", {}), ("search_files", {"pattern": "needle"}),
+                                        ("write_file", {"path": "x.txt", "content": "y"}), ("run_command", {"command": "ls"})])
+def test_tools_stop_when_the_project_became_a_link(tmp_path, name, args):
+    e = project_env(tmp_path, "")
+    secret = tmp_path / "secret"
+    secret.mkdir()
+    (secret / "x.txt").write_text("needle")
+    (e.workspace / "AGENTS.md").unlink()
+    e.workspace.rmdir()
+    e.workspace.symlink_to(secret)
+    result = run_tool(name, args, e)
+    assert result.startswith("エラー: 作業フォルダ") and "needle" not in result and "x.txt" not in result, result
+    assert (secret / "x.txt").read_text() == "needle"
+
+
+def test_declarations_say_working_folder():
+    assert "workspace" not in json.dumps([d for d in DECLARATIONS if d["name"] != "use_skill"], ensure_ascii=False)

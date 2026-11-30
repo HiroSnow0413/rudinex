@@ -33,8 +33,9 @@ PACKAGE = Path(__file__).resolve().parent
 PROTECTED = [PACKAGE, PACKAGE.parent] if (PACKAGE.parent / "pyproject.toml").is_file() else [PACKAGE]
 
 # ホームの直下の、いろいろなものが入っているフォルダ。そのものは選ばせない（中のフォルダは選べる）
-BIG_FOLDERS = {"desktop", "documents", "downloads", "pictures", "movies", "videos", "music", "public", "library", "dropbox", "onedrive",
-               "icloud drive", "google drive", "appdata"}
+BIG_FOLDERS = {"desktop", "documents", "downloads", "pictures", "movies", "videos", "music", "public", "templates", "library", "dropbox", "onedrive",
+               "icloud drive", "google drive", "appdata",
+               "デスクトップ", "ドキュメント", "書類", "ダウンロード", "ピクチャ", "画像", "ムービー", "ビデオ", "動画", "ミュージック", "音楽", "公開", "テンプレート"}
 BUNDLES = (".app", ".bundle", ".framework", ".pkg", ".workflow", ".photoslibrary", ".xcodeproj")  # フォルダに見えて、開くと動くもの
 
 
@@ -113,7 +114,7 @@ def check(path: str, *, root: Path) -> Path:
         raise FolderError("フォルダの場所を、/ や C:\\ から始まる形（絶対パス）で書いてください。")
     try:
         folder = real(Path(text))
-        ok = folder.is_dir()
+        ok = os.path.isdir(folder)
     except (OSError, RuntimeError, ValueError):  # 読めない、リンクが輪になっている、名前が長すぎる
         ok = False
     if not ok:
@@ -138,6 +139,14 @@ def check(path: str, *, root: Path) -> Path:
     return folder
 
 
+def still(path: Path, *, root: Path) -> bool:
+    """選んだときと同じ場所のままか。選んだあとで、フォルダがリンクに変わることがある（借りたリポジトリの git pull など）。"""
+    try:
+        return check(str(path), root=root) == path
+    except FolderError:
+        return False
+
+
 def _check_home(parts: list[str]) -> None:
     names = [_fold(p) for p in parts]
     if names[0] == "appdata":
@@ -145,13 +154,17 @@ def _check_home(parts: list[str]) -> None:
     if names[0] == "library":  # macOS。Dropbox や iCloud に置いたプロジェクトは、この中にある
         if len(names) < 4 or names[1] not in ("cloudstorage", "mobile documents"):
             raise FolderError("ライブラリ（Library）の中で選べるのは、CloudStorage と Mobile Documents のサービスの中のフォルダだけです。")
-    elif len(names) == 1 and (names[0] in BIG_FOLDERS or names[0].startswith(("onedrive -", "dropbox ("))):
+        names, parts = names[3:], parts[3:]
+    elif _fold(parts[0]).startswith(("onedrive", "dropbox", "google drive", "icloud drive")) and len(names) > 1:
+        names, parts = names[1:], parts[1:]  # 同期フォルダの中の Desktop など（Windows では、デスクトップが OneDrive の中にある）
+    names = [_fold(n) for n in names]
+    if len(names) == 1 and (names[0] in {_fold(b) for b in BIG_FOLDERS} or names[0].startswith(("onedrive -", "dropbox ("))):
         raise FolderError(f"{parts[0]} の全体は選べません。その中の、プロジェクトのフォルダを選んでください。")
 
 
 def has_git(path: Path) -> bool:
     """git で管理しているか。上へ .git を探すだけ（git を動かすと、借りたフォルダの設定にあるコマンドが動くため）。"""
-    return any((p / ".git").exists() for p in (path, *path.parents))
+    return any(os.path.exists(p / ".git") for p in (path, *path.parents))  # os.path は、読めない場所でも例外を出さない
 
 
 def labels(paths: list[str]) -> dict[str, str]:

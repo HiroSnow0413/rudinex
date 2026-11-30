@@ -162,8 +162,9 @@ class Session:
             return self.root / last.name, ""
         if any(p["path"] == saved for p in folders.projects()):  # 人が確かめたものだけ
             try:
-                return folders.check(saved, root=self.root), ""
-            except folders.FolderError:
+                if folders.still(last, root=self.root):  # 選んだあとでリンクに変わっていたら、戻さない
+                    return last, ""
+            except OSError:
                 pass
         return self.root, last.name
 
@@ -171,7 +172,7 @@ class Session:
         """読み込んだ会話を、いまの会話にする。手元のプロジェクトなら、守りを強くする。"""
         self.broken = data["broken"]
         self.history, self.earlier, self.last_context = data["history"], data["earlier"], data["context"]
-        missing = missing or data["folder"]  # 前の形で、そのフォルダがもうない
+        missing = missing or (data["folder"] if self.workspace == self.root else "")  # 前の形で、そのフォルダがもうない
         count = len(self.earlier) + len(self.history)
         self.restored = {"saved_at": data["saved_at"], "count": count, "folder_missing": missing} if count or missing else None
         self.approvals.ask_commands = self.outside
@@ -191,7 +192,7 @@ class Session:
     @property
     def outside(self) -> bool:
         """手元のプロジェクト（workspace の外のフォルダ）を触っているか。"""
-        return not self.workspace.resolve().is_relative_to(self.root.resolve())
+        return self.workspace != self.root and self.root not in self.workspace.parents  # リンクをたどらない（選んだときのまま）
 
     def folder_name(self) -> str:
         """workspace の中で選んだフォルダの名前。workspace そのものと、手元のプロジェクトのときは空。"""
@@ -216,9 +217,10 @@ class Session:
             if self.history or self.earlier or conversation.path_for(self.root, self.workspace).exists():
                 self._write()
             data = conversation.load(self.root, target)
-            if not target.resolve().is_relative_to(self.root.resolve()):
+            inside = target == self.root or self.root in target.parents
+            if not inside:
                 folders.remember(target)
-            folders.set_last(self.root, target.resolve())
+            folders.set_last(self.root, target.resolve() if inside else target)
             self.approvals.allow_all(False)
             self.workspace = target
             self._enter(data)
@@ -358,7 +360,7 @@ class Session:
     def projects_view(self) -> list[dict]:
         paths = [p["path"] for p in folders.projects()]
         names = folders.labels(paths)
-        return [{"path": p, "label": names[p], "missing": not Path(p).is_dir()} for p in paths]
+        return [{"path": p, "label": names[p], "missing": not os.path.isdir(p)} for p in paths]
 
     def project_view(self) -> dict | None:
         """いまの手元のプロジェクト（workspace のときは None）。AGENTS.md の中身は入れない。"""
@@ -565,7 +567,9 @@ class Handler(BaseHTTPRequestHandler):
             text = str(body.get("text", "")).strip()
             if not text:
                 return self._send(HTTPStatus.BAD_REQUEST, "指示が空です".encode())
-            if not session.workspace.is_dir():  # 消された、外付けのディスクが外れた（書き込みで、空のフォルダを作り直さないように）
+            if session.outside and not folders.still(session.workspace, root=session.root) and os.path.isdir(session.workspace):
+                return self._send(HTTPStatus.CONFLICT, "作業フォルダが、選んだときと変わりました（リンクに変わったなど）。作業フォルダを選び直してください".encode())
+            if not os.path.isdir(session.workspace):  # 消された、外付けのディスクが外れた（書き込みで、空のフォルダを作り直さないように）
                 return self._send(HTTPStatus.CONFLICT, "作業フォルダが見つかりません。消されたか、ディスクが外れているかもしれません。作業フォルダを選び直してください".encode())
             if not session.start(text):
                 return self._send(HTTPStatus.CONFLICT, "まだ前の指示を実行中です".encode())
@@ -695,7 +699,7 @@ class Handler(BaseHTTPRequestHandler):
                     return bad("そのフォルダを作れませんでした（同じ名前のファイルがあるかもしれません）")
             elif not target.is_dir():
                 return bad("そのフォルダはありません")
-            target = session.root / name
+            target = session.root / folders.real(target).name  # ディスク上の表記にそろえる（Weather と打っても、weather の会話に）
         return self._switch(target)
 
     def _switch(self, target: Path) -> None:
@@ -743,6 +747,8 @@ class Handler(BaseHTTPRequestHandler):
         if rules and not rules["error"] and (rules["decided"] is None or "agents_md" in body):
             if not self._decide(path, rules, body.get("agents_md")):
                 return None
+            if path == session.workspace:  # フォルダは変わらないので、決めたことだけを画面に知らせる
+                session.emit("folder", {"agent": "main"})
         return self._switch(path)
 
     def _decide(self, path: Path, rules: dict | None, decision) -> bool:
@@ -767,6 +773,8 @@ class Handler(BaseHTTPRequestHandler):
         session = self.server.session
         if not session.outside:
             return self._send(HTTPStatus.BAD_REQUEST, "手元のプロジェクトを選んでいるときだけ、決められます".encode())
+        if not folders.still(session.workspace, root=session.root):
+            return self._send(HTTPStatus.CONFLICT, "作業フォルダが、見つからないか、選んだときと変わりました。選び直してください".encode())
         if not self._decide(session.workspace, folders.rules(session.workspace), body):
             return None
         session.emit("folder", {"agent": "main"})  # ほかのタブのドアの説明も、描き直す
@@ -899,6 +907,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class RudinexServer(ThreadingHTTPServer):
+    request_queue_size = 128  # つながるのを待つ列の長さ。既定の 5 だと、画面が絵をまとめて読むときにあふれて、絵が欠ける
     daemon_threads = True  # 終了するときに、SSE のスレッドを待たない
 
     def __init__(self, port: int, workspace: Path, token: str, env_path: Path | None = None):

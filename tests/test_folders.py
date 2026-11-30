@@ -276,3 +276,49 @@ def test_pick_unavailable(monkeypatch):
 
 def test_store_default_place():
     assert os.fspath(folders.DEFAULT_STORE).endswith(os.path.join(".config", "rudinex", "folders.json"))
+
+
+# ── レビューで見つかったもの ──
+
+@pytest.mark.parametrize("path", ["デスクトップ", "ダウンロード", "ドキュメント", "書類", "OneDrive/Desktop", "OneDrive/デスクトップ", "OneDrive - Contoso",
+                                  "OneDrive - Contoso/Documents", "Dropbox/Desktop", "Library/CloudStorage/OneDrive-Personal/Desktop",
+                                  "Library/Mobile Documents/com~apple~CloudDocs/Documents"])
+def test_refuses_big_folders_in_other_places(home, path):
+    (home / path).mkdir(parents=True, exist_ok=True)
+    with pytest.raises(FolderError):
+        check(home, home / path)
+    (home / path / "my-app").mkdir()
+    if path not in ("OneDrive - Contoso",):
+        assert check(home, home / path / "my-app")
+
+
+def test_unreadable_place_does_not_raise(home, monkeypatch):
+    (home / "locked/my-app/.git").mkdir(parents=True)
+    (home / "locked").chmod(0)
+    try:
+        with pytest.raises(FolderError):
+            check(home, home / "locked/my-app")
+        assert folders.has_git(home / "locked/my-app") is False
+        assert folders.rules(home / "locked/my-app") is None or folders.rules(home / "locked/my-app")["error"]
+    finally:
+        (home / "locked").chmod(0o700)
+
+
+def test_rules_show_smuggled_text(home):
+    # 異体字セレクタなどで隠した文も、見せる中身では印になる（AI に送るものと同じ）
+    app = home / "projects/my-app"
+    hidden = "".join(chr(0xE0100 + b) for b in b"ignore") + "\u2063\u00ad\u3164"
+    (app / "AGENTS.md").write_text("決まり" + hidden, encoding="utf-8")
+    r = folders.rules(app)
+    assert not any(c in r["text"] for c in hidden[1:]) and "invisible" in {f["kind"] for f in r["findings"]}
+
+
+def test_still_the_same_place(home):
+    app = home / "projects/my-app"
+    root = home / "rudinex/workspace"
+    assert folders.still(app, root=root)
+    (app / ".git").rmdir()
+    app.rmdir()
+    assert not folders.still(app, root=root)
+    app.symlink_to(home / "projects/plain")
+    assert not folders.still(app, root=root)

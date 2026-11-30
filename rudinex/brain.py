@@ -16,6 +16,7 @@ call_model がモデルの名前を見て、どちらで呼ぶかを振り分け
 
 import os
 import platform
+import re
 from datetime import date
 from pathlib import Path
 
@@ -172,7 +173,8 @@ def build_system_prompt(workspace: Path, folder: str = "", with_agents: bool = F
     rules += (EDIT_RULE if with_edit else "") + (SEARCH_RULE if with_search else "")
     if folder:
         rules += FOLDER_RULE.format(path=f"{workspace.name}/{folder}")
-    name = project["name"][:50] if project else ""
+    # 名前は借りたフォルダの作者が決められるので、文にならないように、文字と数字と - _ . 空白だけにする（「」や句点を除く）
+    name = re.sub(r"[^\w\-. ]", "", project["name"])[:50].strip() or "（名前なし）" if project else ""
     if project:
         rules += PROJECT_RULE.format(name=name)
     sections = [{"kind": "rules", "label": "基本ルール", "text": rules}]

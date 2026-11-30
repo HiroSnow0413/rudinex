@@ -26,6 +26,7 @@ import fnmatch
 import os
 import re
 import threading
+import unicodedata
 import uuid
 from collections.abc import Mapping
 from pathlib import Path
@@ -43,6 +44,9 @@ def resolve_in_workspace(workspace: Path, path: str) -> Path:
     その場所が workspace の中にあるかどうかで判定するので、どんな書き方でも外には出られません。
     （絶対パス "/etc/passwd" は、workspace / "/etc/passwd" が "/etc/passwd" になるので、ここで弾かれます）
     """
+    # HFS+ のディスクは、名前を比べるときに U+200C などを無視する（「.en<U+200C>v」で .env が開き、名前で決める守りを抜ける）
+    if any(unicodedata.category(c) in ("Cc", "Cf") for c in path):
+        raise SandboxError("見えない文字の入ったパスは使えません")
     root = workspace.resolve()
     target = (root / path).resolve()
     if not target.is_relative_to(root):
@@ -100,7 +104,14 @@ def redact(text: str, environ: Mapping[str, str] = os.environ, values: set[str] 
 # 人には見えないが、AI には読める文字。タグ文字は ASCII の文を丸ごと隠せる。向きを変える文字は、見た目の順番を入れ替える。
 # U+200D（ゼロ幅接合子）は絵文字の組み合わせ（👨‍👩‍👧）に使うので入れない。
 # U+FEFF は、ファイルの先頭（BOM）なら入れない。コマンドの出力では行の頭に来る（Excel の CSV を cat したとき）ので、行の頭も入れない
-INVISIBLE = re.compile("[\U000E0000-\U000E007F\u202A-\u202E\u2066-\u2069\u200E\u200F\u200B\u200C\u2060]|(?<=[^\n])\uFEFF")
+# 異体字セレクタ（U+E0100 から）は、漢字のすぐ後ろの1つだけなら、ふつうの異体字（葛󠄀）。続けて並べると文を隠せるので、印にする。
+# U+FE0E と U+FE0F は、絵文字の見た目を決めるのに使うので入れない
+INVISIBLE = re.compile(
+    "[\U000E0000-\U000E007F\u202A-\u202E\u2066-\u2069\u200E\u200F\u200B\u200C\u2060"
+    "\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180E\u2061-\u2064\u206A-\u206F\u3164\uFE00-\uFE0D\uFFA0\uFFF9-\uFFFB"
+    "\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A]"
+    "|(?<![\u3400-\u9FFF\uF900-\uFAFF\U00020000-\U0003FFFF])[\U000E0100-\U000E01EF]"
+    "|(?<=[^\n])\uFEFF")
 MARK = re.compile(r"\[U\+[0-9A-F]{4,5}\]")  # reveal が付けた印
 
 
@@ -166,11 +177,11 @@ def inspect(text: str) -> tuple[str, list[dict]]:
 
 # 秘密の入ったファイルの名前。ファイルの道具の断り（secret_file）と、コマンドの見張り（danger）の両方を、この一覧から作る
 SECRET_NAMES = [
-    ".env", ".env.*", "*.env", ".envrc", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore",
-    "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*", ".netrc", ".npmrc", ".pypirc", ".git-credentials",
+    ".env", ".env[!a-z]*", "*.env", "*.env[!a-z]*", ".envrc", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore",
+    "*id_rsa*", "*id_dsa*", "*id_ecdsa*", "*id_ed25519*", ".netrc*", ".npmrc*", ".pypirc*", ".git-credentials*",
     "credentials.json", "client_secret*.json", "service-account*.json", "service_account*.json",
 ]
-NOT_SECRET_NAMES = [".env.example", ".env.sample", ".env.template", ".env.dist", "*.pub"]  # 見本と、公開鍵
+NOT_SECRET_NAMES = ["*.env.example", "*.env.sample", "*.env.template", "*.env.dist", "*.pub"]  # 見本と、公開鍵
 SECRET_DIRS = [".ssh", ".aws", ".gnupg"]
 
 
@@ -189,16 +200,20 @@ def secret_file(path: str) -> bool:
     name = parts[-1]
     if any(fnmatch.fnmatchcase(name, g) for g in NOT_SECRET_NAMES):
         return False
-    return any(fnmatch.fnmatchcase(name, g) for g in SECRET_NAMES) or parts[-2:] == [".git", "config"]
+    return any(fnmatch.fnmatchcase(name, g) for g in SECRET_NAMES) or (".git" in parts and name in ("config", "config.worktree"))
 
 
 def _names_in_command(globs: list[str]) -> str:
-    """一覧の名前を、コマンドの文の中から探す正規表現にする。先頭の * は1文字以上（jq .key のような書き方に当てない）。"""
-    return "|".join(re.escape(g).replace(r"\*", r"[\w.-]+" if g.startswith("*") else r"[\w.-]*") for g in globs)
+    """一覧の名前を、コマンドの文の中から探す正規表現にする。*.key の * は1文字以上（jq .key のような書き方に当てない）。"""
+    def regex(glob: str) -> str:
+        return re.escape(glob).replace(r"\*", r"[\w.-]+" if glob.startswith("*.") and not glob.startswith("*.env") else r"[\w.-]*")
+
+    return "|".join(regex(g) for g in globs if "[" not in g)  # [!a-z] の付いたものは、下の表の緩い書き方で当てる
 
 
 # ── 危ないコマンドと書き込み先 ──────────────────────────
 
+SECRET_REASON = "秘密の入ったファイルや環境変数に触れます"
 INVISIBLE_REASON = "見えない文字が入っています（見た目と、動くものがちがうかもしれません）"
 
 # 承認のカードに出す理由と、それを見つける書き方。大文字と小文字は区別しない。危ないものも、人が許可すれば動く
@@ -211,9 +226,9 @@ DANGER_PATTERNS = [
      r"(sh|bash|zsh|fish|dash|python[\d.]*|node|perl|ruby|iex|invoke-expression|powershell|pwsh)\b"),
     ("ネットにつなぎます（中身を外に送れます）",
      r"(?<![\w.-])(curl|wget|nc|ncat|netcat|scp|sftp|ssh|rsync|ftp|telnet|iwr|irm|invoke-webrequest|invoke-restmethod)\b"),
-    ("秘密の入ったファイルや環境変数に触れます",
-     rf"(?<![\w.-])(?!(?:{_names_in_command(NOT_SECRET_NAMES)})(?![\w.-]))(?:{_names_in_command(SECRET_NAMES)})(?![\w.-])"
-     r"|\.git[/\\]config\b|\.(ssh|aws|gnupg)\b|\bgcloud\b|credentials|\bprintenv\b|\bos\.environ\b|\bsecurity\s+find-\w+-password"
+    (SECRET_REASON,  # 一覧の名前のほかに、緩い書き方（.env-old、deploy_id_rsa など）にも当てる
+     rf"(?<![\w.-])(?:{_names_in_command(SECRET_NAMES)})(?![\w.-])|\.env(\b|_)|id_(rsa|dsa|ecdsa|ed25519)|\.netrc\b"
+     r"|\.git[/\\](\S*[/\\])?config\b|\.(ssh|aws|gnupg)\b|\bgcloud\b|credentials|\bprintenv\b|\bos\.environ\b|\bsecurity\s+find-\w+-password"
      r"|(?-i:\$\{?[A-Z0-9_]*(KEY|TOKEN|SECRET|PASSWORD)|%[A-Z0-9_]*(KEY|TOKEN|SECRET|PASSWORD)[A-Z0-9_]*%)"),
     ("作業フォルダの外を指しています",  # ../ と ~/、/名前/ のような2段以上の絶対パス（dir /b や 1/2 には当てない）、C:\
      r"(^|[\s\"'=(])(\.\.([/\\]|\s|$)|~([/\\]|\s|$)|/(?!dev/null\b)[\w.-]+/|[a-z]:[\\/])|\$HOME\b|%USERPROFILE%"),
@@ -227,9 +242,13 @@ DANGER_PATTERNS = [
 _DANGERS = [(reason, re.compile(pattern, re.IGNORECASE | re.MULTILINE)) for reason, pattern in DANGER_PATTERNS]
 
 
+_SAMPLES = re.compile(rf"(?<![\w.-])(?:{_names_in_command(NOT_SECRET_NAMES)})(?![\w.-])", re.IGNORECASE)
+
+
 def danger(command: str) -> list[str]:
     """コマンドの危ないところの理由を、表の順に重ならずに返す。何もなければ空。"""
-    reasons = [reason for reason, regex in _DANGERS if regex.search(command)]
+    rest = _SAMPLES.sub("", command)  # 見本（.env.example）と公開鍵の名前は、秘密に数えない
+    reasons = [reason for reason, regex in _DANGERS if regex.search(rest if reason == SECRET_REASON else command)]
     if reveal(command)[1]:
         reasons.append(INVISIBLE_REASON)
     return list(dict.fromkeys(reasons))

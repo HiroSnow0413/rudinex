@@ -1047,7 +1047,7 @@ def check_tools_editor_builtin(r: Room):
     r.page.click('#editor-items [data-name="run_command"]')
     assert r.page.is_disabled("#ed-name") and r.page.is_hidden("#ed-delete") and r.page.is_hidden("#ed-command-box"), "最初からある道具を変えられる"
     assert r.page.evaluate("document.querySelector('#ed-params').readOnly"), "最初からある道具の引数を書き換えられる"
-    assert "workspace をカレントディレクトリ" in (r.attr("#ed-desc", "placeholder") or ""), "元の説明が見えない"
+    assert "作業フォルダをカレントディレクトリ" in (r.attr("#ed-desc", "placeholder") or ""), "元の説明が見えない"
     r.until("document.querySelector('#ed-preview').textContent.includes('\"name\": \"run_command\"')", why="AI に届く説明書が出ない")
     r.page.fill("#ed-desc", "コマンドを実行する（短く）")
     r.page.uncheck("#ed-enabled")
@@ -2121,6 +2121,43 @@ def check_rules_refused_note(r: Room):
     r.emit("rules_refused", path="AGENTS.md")
     r.until("document.querySelector('#guard').classList.contains('shake')", 1.0, "柵が揺れない")
     r.until("document.querySelector('#messages').innerText.includes('従わせると決めていない手順書')", why="チャットに出ない")
+
+
+@check
+def check_project_reselect_keeps_decision(r: Room):
+    # 選んだことのあるプロジェクトを、場所を貼って選び直しても、前に決めたほうが選ばれている
+    app = make_app(r, agents_md="手元の決まり")
+    folders.remember(app)
+    folders.decide(app, folders.rules(app)["sha256"], True)
+    r.open()
+    paste(r, app)
+    r.until("document.querySelector('#project-use-yes')?.checked", why="前に決めた「従わせる」が、「従わせない」に戻っている")
+
+
+@check
+def check_door_follows_rules_changed(r: Room):
+    # AGENTS.md が変わって台本から外れたら、ドアの説明も変わる
+    app = make_app(r, agents_md="手元の決まり")
+    folders.remember(app)
+    folders.decide(app, folders.rules(app)["sha256"], True)
+    r.session.switch(app)
+    r.open()
+    r.page.evaluate("select('folder')")
+    r.until("document.querySelector('#inspector').innerText.includes('台本に入れています')")
+    (app / "AGENTS.md").write_text("変えた", encoding="utf-8")
+    r.emit("rules_changed", name="my-app", error="")
+    r.until("document.querySelector('#inspector').innerText.includes('台本に入れていません')", why="ドアの説明が古いまま")
+
+
+@check
+def check_command_card_names_the_folder(r: Room):
+    app = make_app(r)
+    r.open()
+    start_app(r, app)
+    ask_later(r, "main", "run_command", {"command": "git clean -fd"})
+    r.until("document.querySelector('.approval') !== null", why="カードが出ない")
+    text = r.page.inner_text(".approval")
+    assert "コマンドは my-app（手元） で実行されます" in text, f"動く場所がちがう: {text}"
 
 
 @check

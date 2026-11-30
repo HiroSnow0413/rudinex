@@ -438,7 +438,7 @@ def test_parts_tools_list(srv):
     rc = next(i for i in items if i["name"] == "run_command")
     assert (rc["kind"], rc["enabled"], rc["icon"], rc["description"], rc["parameters"]) == (
         "builtin", True, "terminal", "", {"command": "実行するコマンド"})
-    assert rc["default_description"].startswith("workspace をカレントディレクトリ") and rc["declaration"]["name"] == "run_command"
+    assert rc["default_description"].startswith("作業フォルダをカレントディレクトリ") and rc["declaration"]["name"] == "run_command"
 
 
 def test_parts_tools_builtin_edit(srv, tmp_path):
@@ -1326,3 +1326,104 @@ def test_store_failure_is_500(srv, tmp_path, app, monkeypatch):
     assert post(srv, "/folder", {"project": str(app), "confirm": True, "agents_md": {"sha256": sha(app), "use": True}})[0] == 500
     assert post(srv, "/folder/forget", {"project": str(app)})[0] == 500
     assert srv.session.workspace == tmp_path
+
+
+# ── レビューで見つかったもの ──
+
+
+def swap_to_link(app, target):
+    """選んだあとで、フォルダがリンクに変わる（git pull など）。"""
+    app.rmdir()
+    app.symlink_to(target)
+
+
+def test_chat_refused_when_the_project_became_a_link(srv, app, monkeypatch):
+    ran = []
+    monkeypatch.setattr(server, "run_agent", lambda *a, **k: ran.append(1))
+    srv.session.switch(app)
+    secret = folders.HOME / "secret"
+    secret.mkdir()
+    swap_to_link(app, secret)
+    status, text = post(srv, "/chat", {"text": "見て"})
+    assert status == 409 and "作業フォルダ" in text and not ran
+    assert post(srv, "/folder/rules", {"sha256": "x", "use": True})[0] == 409
+    assert state_of(srv)["project"]["path"] == str(app)
+
+
+def test_project_stays_outside_after_becoming_a_link(srv, tmp_path, app):
+    # workspace の中へのリンクに変わっても、手元のプロジェクトの守り（コマンドを毎回聞く、会話のファイル）のまま
+    (tmp_path / "weather").mkdir()
+    srv.session.switch(app)
+    talk(srv.session, "手元の話")
+    swap_to_link(app, tmp_path / "weather")
+    assert srv.session.outside
+    srv.session.switch(tmp_path / "weather")
+    assert srv.session.history == []
+
+
+def test_restart_does_not_follow_a_link(srv, tmp_path, app, second):
+    srv.session.switch(app)
+    private = folders.HOME / "private"
+    private.mkdir()
+    swap_to_link(app, private)
+    s = second().session
+    assert s.workspace == tmp_path and s.restored["folder_missing"] == "my-app"
+
+
+def test_state_survives_an_unreadable_project(srv, app):
+    folders.remember(app)
+    app.parent.chmod(0)
+    try:
+        assert state_of(srv)["projects"][0]["missing"] is True
+    finally:
+        app.parent.chmod(0o700)
+    srv.session.switch(app)
+    app.parent.chmod(0)
+    try:
+        assert state_of(srv)["project"]["name"] == "my-app"
+        assert post(srv, "/chat", {"text": "x"})[0] == 409
+    finally:
+        app.parent.chmod(0o700)
+
+
+def test_folder_name_uses_the_real_case(srv, tmp_path):
+    (tmp_path / "weather").mkdir()
+    if not (tmp_path / "WEATHER").exists():
+        pytest.skip("大文字と小文字を区別するディスク")
+    assert post(srv, "/folder", {"name": "Weather", "create": True})[0] == 200
+    assert srv.session.workspace.name == "weather" and state_of(srv)["folder"] == "weather"
+
+
+def test_no_false_missing_note_after_migration(tmp_path, second):
+    (tmp_path / "weather").mkdir()
+    conversation.save(tmp_path, folder=tmp_path, earlier=[], history=[{"role": "user", "text": "天気"}], context=None)
+    path = conversation.path_for(tmp_path)
+    path.write_text(json.dumps({**json.loads(path.read_text()), "folder": "weather"}))
+    assert second().session.restored["folder_missing"] == ""
+
+
+def test_deciding_again_for_the_current_project_tells_the_screens(srv, app):
+    post(srv, "/folder", {"project": str(app), "confirm": True})
+    (app / "AGENTS.md").write_text("手元の決まり", encoding="utf-8")
+    events = events_of(srv)
+    assert post(srv, "/folder", {"project": str(app), "agents_md": {"sha256": sha(app), "use": True}})[0] == 200
+    assert "folder" in [e["event"] for e in events()]
+
+
+def test_many_connections_at_once(srv):
+    # 画面は絵をまとめて読む。待ち行列が短いと（既定は 5）、あふれた分が切れて、絵が欠ける
+    failed = []
+
+    def get():
+        try:
+            assert request(srv, "GET", "/img/room/bg.png").read()
+        except (OSError, http.client.HTTPException, AssertionError) as e:
+            failed.append(e)
+
+    for _ in range(3):
+        threads = [threading.Thread(target=get) for _ in range(60)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    assert not failed, f"{len(failed)} / 180 本が切れた"

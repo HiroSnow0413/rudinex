@@ -624,7 +624,7 @@ const PARTS = {
   },
   rules: {
     title: "ルール（貼り紙）",
-    desc: "基本ルールと workspace/AGENTS.md の中身です。毎回、資料の束のいちばん上に入れてモデルに渡します。",
+    desc: "基本ルールと AGENTS.md の中身です（手元のプロジェクトのときは、あなたが従わせると決めた AGENTS.md）。毎回、資料の束のいちばん上に入れてモデルに渡します。",
     spots: [[29.1, 18.6, 10.8, 23.0]], tag: [34.5, 18.0],
   },
   context: {
@@ -681,7 +681,7 @@ const KIND_COLORS = {
 };
 const CONVERSATION_KINDS = ["user", "assistant", "tool", "skill", "summary"];  // 縮められる部分（ルールと道具の説明書は縮められない）
 const KIND_HELP = {
-  rules: "Rudinex が最初から入れているルール", agents_md: "workspace/AGENTS.md の中身",
+  rules: "Rudinex が最初から入れているルール", agents_md: "AGENTS.md の中身",
   skills_index: "スキルの名前と説明だけの一覧", agents_index: "サブエージェントの名前と説明だけの一覧",
   agent_prompt: "サブエージェントへの指示（役割）", tools: "モデルに渡す道具の説明書",
   user: "あなたの指示", assistant: "AI の返事", tool: "道具を使った結果", skill: "読み込んだスキルの本文",
@@ -1187,7 +1187,7 @@ function approvalCard(req) {
   addMsg(h("div", { class: "approval win", "data-id": req.id, ...(mustAsk(req) ? { "data-danger": "" } : {}) },
     h("h3", {}, askTitle(req)), h("div", { class: "hint" }, askHint(req)), body,
     danger ? dangerBox(req) : null,
-    isCmd ? h("div", { class: "hint" }, "コマンドは workspace で実行されますが、PC 全体に触れられます。中身を読んでから決めてください。") : null,
+    isCmd ? h("div", { class: "hint" }, `コマンドは ${hereLabel()} で実行されますが、PC 全体に触れられます。中身を読んでから決めてください。`) : null,
     danger && S.allowAll ? h("div", { class: "hint" }, "全て許可の間でも、危ないものは確かめます。") : null,
     req.always && !danger ? h("div", { class: "hint" }, "手元のプロジェクトでは、全て許可の間も、コマンドを毎回確かめます。") : null,
     h("div", { class: "row" }, yes, no, mustAsk(req) ? null : all), h("div", { class: "done" })));
@@ -1525,7 +1525,7 @@ const HANDLERS = {
   sandbox_blocked(d) {
     S.guardLog.push(`作業フォルダの外に出ようとしたので止めました：${d.path}`);
     guardAlert("外には出られません");
-    note(`柵が止めました：作業フォルダの外（${d.path}）は触れません`, "warn");
+    note(`柵が止めました：作業フォルダの外か、使えないパスです（${d.path}）`, "warn");
   },
   async folder() {  // 作業フォルダか、手元のプロジェクトの一覧が変わった（別のタブで変えたときも届く）
     const before = folderValue();
@@ -1539,6 +1539,8 @@ const HANDLERS = {
     note(`作業フォルダを ${hereLabel()} にしました。AI のファイルの道具が触れるのは、このフォルダの中だけです。`);
   },
   rules_changed(d) {
+    if (S.project) S.project.agents_md = { ...S.project.agents_md, decided: null, error: d.error };  // ドアの説明も合わせる
+    if (S.selected === "folder") renderInspector();
     addMsg(h("div", { class: "note warn" }, d.error ? `${d.name} の AGENTS.md を、台本に入れていません：${d.error}`
       : `${d.name} の AGENTS.md を、台本に入れていません（まだ決めていないか、決めたあとで中身が変わりました）。`,
       d.error ? null : h("button", { class: "btn decide-rules", type: "button", onclick: decideRules }, "中身を見て決める")));
@@ -1796,7 +1798,7 @@ async function confirmProject(path, purpose = "start") {
     ".env や秘密鍵のファイルは、AI のファイルの道具では読み書きできません。",
     look.git ? "git で管理しています（コミットしたところまで戻せます）。" : "⚠ git で管理していません。書き換えたら元に戻せません。",
   ]).map((t) => h("li", {}, t)));
-  $("project-agents").replaceChildren(...agentsMdView(look.agents_md, purpose === "rules" && look.agents_md?.decided));
+  $("project-agents").replaceChildren(...agentsMdView(look.agents_md, look.agents_md?.decided === true));
   showProjectStep(true);
 }
 function agentsMdView(a, use) {

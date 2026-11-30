@@ -382,6 +382,43 @@ def test_commands_asked_even_when_all_allowed():
     assert result == [True]
 
 
+# ── レビューで見つかったもの ──
+
+def test_danger_keeps_the_loose_secret_words():
+    for command in ["cat .env-production", "cat prod.env.local", "cat backup.env-old", "cat deploy_id_rsa", "cat .netrc.bak", "cat .env~", "cat .env_old",
+                    "cat .env.example .env", "cat my_id_ed25519.txt", "cat .git/modules/x/config", "node -e process.env"]:
+        assert SECRET_REASON in danger(command), command
+    for command in ["cat .env.example", "cat ~/x/.env.sample", "cat id_ed25519.pub", "cat .env.template > a"]:
+        assert SECRET_REASON not in danger(command), command
+
+
+def test_secret_file_variants():
+    for path in [".env-production", ".env~", ".env_old", "prod.env.local", "backup.env-old", "deploy_id_rsa", ".netrc.bak", ".git/modules/x/config",
+                 "sub/.git/config.worktree"]:
+        assert secret_file(path), path
+    for path in ["prod.env.example", "deploy_id_rsa.pub", "src/environment.ts", "a.environment.ts", ".environment", "config/config"]:
+        assert not secret_file(path), path
+
+
+def test_reveal_more_invisible_characters():
+    for c in "\u00ad\u034f\u061c\u115f\u1160\u180e\u2061\u2063\u206a\u3164\ufe00\uffa0\ufff9\U000e0100\U000e01ef":
+        text, found = reveal(f"a{c}b")
+        assert found and c not in text, hex(ord(c))
+    for text in ["葛\U000e0100城市", "❤\ufe0f", "👨\u200d👩", "ふつうの文"]:  # 漢字の異体字と絵文字は、ふつうの文
+        assert reveal(text) == (text, []), text
+    assert reveal("葛\U000e0100\U000e0101")[1] == ["U+E0101"]  # 続けて隠したものは、印にする
+
+
+def test_paths_with_invisible_characters_are_refused(tmp_path):
+    # HFS+ のディスクは、名前の比べで U+200C などを無視する（.en\u200cv が .env を開く）
+    for path in [".en\u200cv", "AGENTS\u200d.md", "a\u00ad.txt", "a\nb", "a\ufeff"]:
+        try:
+            resolve_in_workspace(tmp_path, path)
+        except SandboxError:
+            continue
+        raise AssertionError(repr(path))
+
+
 if __name__ == "__main__":  # 素の python で実行したとき：test_ で始まる関数を順に動かす
     import tempfile
     from inspect import signature  # 柵の inspect と名前がぶつからないように

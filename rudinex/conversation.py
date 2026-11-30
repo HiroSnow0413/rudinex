@@ -28,9 +28,11 @@ def path_for(root: Path, folder: Path | None = None) -> Path:
     手元のプロジェクト（workspace の外）は、workspace の場所も混ぜる
     （別の場所の Rudinex で同じプロジェクトを開いても、同じファイルを上書きし合わないように）。
     """
-    folder = folder or root
-    place, base = folder.resolve(), root.resolve()
-    key = str(place) if place.is_relative_to(base) else f"{base}\0{place}"
+    folder, base = folder or root, root.resolve()
+    if folder == root or root in folder.parents:
+        key = str(base / folder.relative_to(root))
+    else:  # 手元のプロジェクト。resolve() しない（選んだあとでリンクに変わっても、ほかのフォルダの会話を指さないように）
+        key = f"{base}\0{folder}"
     digest = hashlib.sha256(key.encode()).hexdigest()[:12]
     name = re.sub(r"[^\w\- ]", "_", folder.name)[:50]  # 名前は、人が見て分かるようにするためだけ
     return DIR / f"{name}-{digest}.json"
@@ -50,7 +52,7 @@ def save(root: Path, *, folder: Path, earlier: list[dict], history: list[dict], 
     path = path_for(root, folder)
     data = {
         "version": VERSION,
-        "root": str(folder.resolve()),
+        "root": str(folder),
         "saved_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         "earlier": earlier,
         "history": [{k: v for k, v in h.items() if k != "raw"} for h in history],
@@ -137,13 +139,16 @@ def load(root: Path, folder: Path | None = None) -> dict:
     path = path_for(root, folder)
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except OSError:  # ない（読めない）
+    except FileNotFoundError:
         return empty
-    except (ValueError, RecursionError):  # JSON でない、UTF-8 でない、入れ子が深すぎる
+    except (OSError, ValueError, RecursionError):  # 読めない、JSON でない、UTF-8 でない、入れ子が深すぎる
         data = None
     if not _valid(data):
         broken = path.with_name(path.stem + ".broken.json")
-        os.replace(path, broken)
+        try:
+            os.replace(path, broken)
+        except OSError:  # 名前を変えられない（フォルダに書けない）ときは、次の保存もできないので、上書きの心配はない
+            broken = path
         return {**empty, "broken": str(broken)}
     return {
         "folder": data.get("folder", ""),

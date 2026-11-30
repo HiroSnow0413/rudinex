@@ -190,3 +190,28 @@ def test_migrate_ignores_missing_and_broken(tmp_path):
     conversation.DIR.mkdir(parents=True, exist_ok=True)
     conversation.path_for(root).write_text("{")
     assert conversation.migrate(root, ["weather"]) is None and conversation.path_for(root).exists()
+
+
+# ── レビューで見つかったもの ──
+
+def test_unreadable_file_is_kept(tmp_path):
+    # 読めないファイルを「ない」とみなすと、次の保存で上書きして消してしまう
+    root = make_root(tmp_path)
+    conversation.save(root, folder=root, earlier=[], history=history(), context=None)
+    path = conversation.path_for(root)
+    path.chmod(0)
+    data = conversation.load(root)
+    assert data["history"] == [] and data["broken"]
+    conversation.save(root, folder=root, earlier=[], history=[], context=None)
+    kept = path.with_name(path.stem + ".broken.json")
+    kept.chmod(0o600)
+    assert len(json.loads(kept.read_text(encoding="utf-8"))["history"]) == 4
+
+
+def test_project_file_does_not_follow_a_swapped_link(tmp_path):
+    # 選んだあとでフォルダがリンクに変わっても、ほかのフォルダの会話のファイルを指さない
+    root, outside = make_root(tmp_path), make_root(tmp_path, "my-app")
+    before = conversation.path_for(root, outside)
+    outside.rmdir()
+    outside.symlink_to(root)
+    assert conversation.path_for(root, outside) == before != conversation.path_for(root)

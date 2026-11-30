@@ -21,7 +21,7 @@ import subprocess
 import threading
 import time
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from pathlib import Path
 from typing import Callable
@@ -55,17 +55,17 @@ def _int(description: str) -> dict:
 DECLARATIONS = [
     {
         "name": "list_files",
-        "description": "workspace の中にあるファイルの一覧を返す（多いときは途中で止め、残りの数を書く。. で始まるもの、node_modules、__pycache__ は出さない）。",
-        "parameters": _params({"path": _text("一覧を見るフォルダ（workspace からの相対パス）。省略すると workspace 全体。")}, []),
+        "description": "作業フォルダの中にあるファイルの一覧を返す（多いときは途中で止め、残りの数を書く。. で始まるもの、node_modules、__pycache__ は出さない）。",
+        "parameters": _params({"path": _text("一覧を見るフォルダ（作業フォルダからの相対パス）。省略すると 作業フォルダ全体。")}, []),
     },
     {
         "name": "search_files",
-        "description": "workspace の中のファイルの中身を、正規表現で探す。当たった行を「パス:行番号: その行」で返す（多いときは途中で止める）。"
+        "description": "作業フォルダの中のファイルの中身を、正規表現で探す。当たった行を「パス:行番号: その行」で返す（多いときは途中で止める）。"
         "大文字と小文字を区別しないときは、pattern の頭に (?i) を付ける。",
         "parameters": _params(
             {
                 "pattern": _text("探す文字（正規表現）"),
-                "path": _text("探すフォルダ（workspace からの相対パス）。省略すると workspace 全体。"),
+                "path": _text("探すフォルダ（作業フォルダからの相対パス）。省略すると 作業フォルダ全体。"),
                 "glob": _text("探すファイルの名前の形（例 *.js、src/*.html）。{a,b} の書き方は使えない。省略するとすべてのファイル。"),
             },
             ["pattern"],
@@ -73,10 +73,10 @@ DECLARATIONS = [
     },
     {
         "name": "read_file",
-        "description": "workspace の中のファイルを読んで、中身を返す。長いファイルは途中で止まり、どこまで読んだかと続きの読み方が最後に書いてある。",
+        "description": "作業フォルダの中のファイルを読んで、中身を返す。長いファイルは途中で止まり、どこまで読んだかと続きの読み方が最後に書いてある。",
         "parameters": _params(
             {
-                "path": _text("読むファイルのパス（workspace からの相対パス）"),
+                "path": _text("読むファイルのパス（作業フォルダからの相対パス）"),
                 "start_line": _int("ここから読む行の番号（1 から数える）。省略すると最初から。"),
                 "end_line": _int("ここまで読む行の番号（この行も読む）。省略すると最後まで。"),
             },
@@ -85,11 +85,11 @@ DECLARATIONS = [
     },
     {
         "name": "edit_file",
-        "description": "workspace の中のファイルの一部を書き換える。old_text（今の文字）を new_text に置き換える。"
+        "description": "作業フォルダの中のファイルの一部を書き換える。old_text（今の文字）を new_text に置き換える。"
         "old_text は空白や改行も今の中身と同じに書き、ファイルの中でちょうど1か所に当たるようにする（read_file で確かめてから使う）。",
         "parameters": _params(
             {
-                "path": _text("書き換えるファイルのパス（workspace からの相対パス）"),
+                "path": _text("書き換えるファイルのパス（作業フォルダからの相対パス）"),
                 "old_text": _text("置き換える前の文字（今のファイルの中身と同じに書く）"),
                 "new_text": _text("置き換えたあとの文字。空にすると old_text を消す。"),
             },
@@ -98,15 +98,15 @@ DECLARATIONS = [
     },
     {
         "name": "write_file",
-        "description": "workspace の中にファイルを作る。すでにあれば中身を全部置き換える。一部だけ直すときは edit_file を使う。",
+        "description": "作業フォルダの中にファイルを作る。すでにあれば中身を全部置き換える。一部だけ直すときは edit_file を使う。",
         "parameters": _params(
-            {"path": _text("書くファイルのパス（workspace からの相対パス）"), "content": _text("ファイルの中身の全文")},
+            {"path": _text("書くファイルのパス（作業フォルダからの相対パス）"), "content": _text("ファイルの中身の全文")},
             ["path", "content"],
         ),
     },
     {
         "name": "run_command",
-        "description": "workspace をカレントディレクトリにしてシェルのコマンドを実行し、出力を返す。実行の前に必ず人が承認する。",
+        "description": "作業フォルダをカレントディレクトリにしてシェルのコマンドを実行し、出力を返す。実行の前に必ず人が承認する。",
         "parameters": _params({"command": _text("実行するコマンド")}, ["command"]),
     },
     {
@@ -188,6 +188,7 @@ class ToolEnv:
     agent: str = "main"  # "main"（親）か "sub"（サブエージェント）
     stop: threading.Event | None = None  # 停止ボタンの合図。動いているコマンドを止めるのに使う
     project: dict | None = None  # 手元のプロジェクトのとき {"name", "agents_md"（人が従わせると決めた中身。なければ空）}
+    touched: list[tuple[str, Path]] = field(default_factory=list)  # 結果に中身が入ったファイル（頼まれた名前と、本当の場所）
     rules: Path | None = None  # skills/ を読むフォルダ（workspace の直下）。None なら workspace と同じ
 
 
@@ -269,31 +270,31 @@ def _refused_rules(env: ToolEnv, target: Path) -> bool:
     if env.project is None or _in_prompt(env):
         return False
     root = env.workspace.resolve()
-    return target.relative_to(root).as_posix().casefold() == "agents.md" or target == (root / "AGENTS.md").resolve()
+    return target.relative_to(root).as_posix().casefold() == "agents.md" or target == _agents_md(env)
 
 
-def _foreign_rules(env: ToolEnv, rel: str) -> bool:
-    """台本に入っていない手順書か（下のフォルダの AGENTS.md、CLAUDE.md など）。"""
-    name = rel.casefold().rsplit("/", 1)[-1]
-    return (name in RULES_FILES or name.endswith(".mdc")) and not (rel.casefold() == "agents.md" and _in_prompt(env))
+def _foreign_rules(env: ToolEnv, path: str, target: Path) -> bool:
+    """台本に入っていない手順書か（下のフォルダの AGENTS.md、CLAUDE.md など）。頼まれた名前と、リンクをたどった先の名前の両方で見る。"""
+    names = {target.name.casefold(), path.replace("\\", "/").casefold().rsplit("/", 1)[-1]}
+    if not any(n in RULES_FILES or n.endswith(".mdc") for n in names):
+        return False
+    # 大文字と小文字を区別するディスクでは、AGENTS.md と agents.md は別のファイル。名前ではなく、同じ場所かで見る
+    return not (_in_prompt(env) and target == _agents_md(env))
 
 
-def _wrap_rules(env: ToolEnv, name: str, args: dict, result: str) -> str:
-    """台本に入っていない手順書の中身が結果にあれば、前と後ろを注意書きで挟む。"""
-    if result.startswith("エラー"):
-        return result
-    if name == "read_file":
-        path = str(args.get("path", ""))
-        real = resolve_in_workspace(env.workspace, path).relative_to(env.workspace.resolve()).as_posix()  # リンクをたどった先でも見る
-        found = _foreign_rules(env, real) or _foreign_rules(env, os.path.normpath(path).replace("\\", "/"))
-    else:
-        found = name == "search_files" and any(_foreign_rules(env, m[1]) for m in re.finditer(r"^([^:\n]+):\d+: ", result, re.MULTILINE))
-    return RULES_HEAD + result + RULES_TAIL if found else result
+def _agents_md(env: ToolEnv) -> Path | None:
+    """作業フォルダの直下の AGENTS.md の本当の場所（リンクが輪になっていれば None）。"""
+    try:
+        return (env.workspace.resolve() / "AGENTS.md").resolve()
+    except (OSError, RuntimeError):
+        return None
 
 
 def _open_path(folder: Path, path: str) -> Path:
     """読み書きしてよい場所に直す。folder の外は SandboxError、秘密のファイルは SecretFileError（リンクをたどった先の名前でも見る）。"""
     target = resolve_in_workspace(folder, path)
+    if target.exists() and not target.is_file() and not target.is_dir():  # FIFO やソケットは、開くと止まる
+        raise ValueError("ふつうのファイルではないので、読み書きできません")
     if secret_file(path) or secret_file(target.relative_to(folder.resolve()).as_posix()):
         raise SecretFileError(f"秘密の入ったファイルなので、AI は読み書きできません。人に頼んでください: {path}")
     return target
@@ -343,11 +344,15 @@ def search_files(env: ToolEnv, pattern: str, path: str = ".", glob: str = "") ->
             continue
         if glob and not any(fnmatch(file.name, g) or fnmatch(rel, g) for g in globs):
             continue
-        if file.stat().st_size > max_bytes or not _is_text(file):
+        try:
+            if not file.is_file() or file.stat().st_size > max_bytes or not _is_text(file):  # FIFO やソケットは、開くと止まる
+                continue
+            raw = file.read_text(encoding="utf-8-sig", errors="replace")
+        except OSError:  # 読めないファイルは飛ばす（1つのために、全部をやめない）
             continue
         # ponytail: 終わらない正規表現（(a+)+$ など）は停止ボタンでも止まらない。大きいファイルを読まないことで小さくしてある
         # 行を切る前に、キーを伏せる。utf-8-sig で、先頭の BOM（Excel の CSV など）は外して読む
-        content = redact(file.read_text(encoding="utf-8-sig", errors="replace"))[0]
+        content = redact(raw)[0]
         for number, line in enumerate(content.splitlines(), 1):
             if not regex.search(line):
                 continue
@@ -355,9 +360,11 @@ def search_files(env: ToolEnv, pattern: str, path: str = ".", glob: str = "") ->
             if len(hits) == most or size + len(hit) + 1 > budget:
                 if not hits:  # パスも行も長くて1件目から入らないときは、切り詰めてでも入れる（「見つからない」と思わせない）
                     hits.append(hit[:budget])
+                    env.touched.append((rel, file))
                 stopped = True
                 break
             hits.append(hit)
+            env.touched.append((rel, file))
             size += len(hit) + 1
         if stopped:
             break
@@ -383,6 +390,7 @@ def read_file(env: ToolEnv, path: str, start_line=None, end_line=None) -> str:
     if target.is_file() and not _is_text(target):
         return f"エラー: 画像などの、文字でないファイルです: {path}"
     text = redact(target.read_text(encoding="utf-8", errors="replace"))[0]  # 行の途中で切る前に、キーを伏せる
+    env.touched.append((path, target))
     lines = text.splitlines(keepends=True)
     total = len(lines)
     first = start or 1
@@ -680,6 +688,10 @@ def run_tool(name: str, args: dict, env: ToolEnv) -> str:
     custom = None if func else custom_tools(env.rules or env.workspace).get(name)
     if func is None and custom is None:
         return f"エラー: {name} という道具はありません。"
+    env.touched.clear()
+    # 選んだあとで、フォルダがリンクに変わることがある（借りたリポジトリの git pull など）。確かめていない場所は触らない
+    if env.project is not None and env.workspace.resolve() != env.workspace:
+        return "エラー: 作業フォルダが、選んだときと変わりました（リンクに変わったなど）。人に、作業フォルダを選び直すように伝えてください。"
     try:
         result = func(env, **args) if func else run_custom_tool(env, name, custom, args)
     except SandboxError as e:
@@ -699,7 +711,8 @@ def run_tool(name: str, args: dict, env: ToolEnv) -> str:
     most = limits.get(env.settings, "result_chars")
     if len(result) > most:
         result = result[:most] + f"\n…（長すぎるので残りの {len(result) - most} 文字を切り詰めました）"
-    result = _wrap_rules(env, name, args, result)
+    if any(_foreign_rules(env, path, target) for path, target in env.touched):  # 台本に入っていない手順書の中身がある
+        result = RULES_HEAD + result + RULES_TAIL
     if hidden := result.count(REDACTED):  # AI に渡す結果にキーがあったときだけ、画面に知らせる
         env.emit("secret_hidden", {"agent": env.agent, "tool": name, "count": hidden})
     return result
