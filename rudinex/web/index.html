@@ -150,6 +150,7 @@
   #toolbox { left: 67.4%; top: 77.8%; width: 10.2%; z-index: 3; }
   #sub { left: 85%; top: 44.4%; width: 20%; z-index: 3; transform-origin: 50% 100%; }
   #guard { left: 6.5%; top: 69.2%; width: 18.5%; z-index: 3; }
+  #mcp { left: 87.2%; top: 13%; width: 9.6%; z-index: 3; }
   #stop-sign { left: 16.1%; top: 28.0%; width: 10.0%; z-index: 3; }
   /* クリックできる場所。枠は出さず、マウスを乗せたときだけ薄く光らせる */
   .part {
@@ -203,6 +204,9 @@
   #robot[data-pose="tool"] { animation: bob .5s steps(2) infinite; }
   #robot[data-pose="done"] { animation: hop .5s steps(2) 3; }
   #sub[data-pose="work"] { animation: work .6s steps(2) infinite; filter: drop-shadow(0 0 2px var(--yellow)) drop-shadow(0 0 3px var(--yellow)); }
+  #mcp.work { animation: plug .6s steps(2) infinite; }
+  #mcp.hop { animation: hop .4s steps(2) 3; }
+  @keyframes plug { 50% { filter: brightness(1.15) drop-shadow(0 0 3px var(--yellow)) drop-shadow(0 0 5px var(--yellow)); } }
   #guard.shake { animation: shake .15s steps(2) 6; }
   #stop-sign.blink { animation: blink .5s steps(2) infinite; }
   @keyframes bob { 50% { transform: translateY(-2%); } }
@@ -326,11 +330,40 @@
   .approval .row .allow-all { margin-left: auto; }
   dialog .row { display: flex; gap: 10px; justify-content: flex-end; margin-top: 14px; }
   .tag.warn { background: var(--orange); color: #fff; }
+  .tag.warn[data-part="mcp"] { background: var(--red); }
   /* ドアの表札（作業フォルダ）。手元のプロジェクトのときはオレンジ。変えたときに、大きくはねる */
   .tag.outside { background: var(--orange); color: #fff; }
   .tag.hop { animation: plate .4s steps(4) 2; }
   @keyframes plate { 50% { transform: translate(-50%, -100%) translateY(-1.8em); } }
   .tag[data-part="folder"], .tag[data-part="guard"] { max-width: 22%; overflow: hidden; text-overflow: ellipsis; }  /* 左の端にあるので、長い名前がはみ出さないように */
+  /* MCP（外の道具のサーバー） */
+  .mcp-row { border-top: 1px solid var(--wall-deep); padding: 8px 0; }
+  .mcp-row .head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .mcp-row .head .spacer { flex: 1; }
+  .mcp-row .place { word-break: break-all; font-size: 13px; color: var(--ink-soft); }
+  .mcp-row .buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+  .lamp { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--ink); background: #8a97b3; flex: none; align-self: center; }
+  .mcp-row[data-status="connecting"] .lamp { background: var(--yellow); }
+  .mcp-row[data-status="on"] .lamp { background: #3fd45b; }
+  .mcp-row[data-status="failed"] .lamp { background: var(--red); }
+  #mcp-dialog { width: min(48rem, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; }
+  #mcp-dialog textarea, #mcp-dialog input[type="text"] { width: 100%; }
+  #mcp-dialog textarea { font-family: ui-monospace, monospace; font-size: 13px; resize: vertical; }
+  #mcp-dialog label { display: block; margin-top: 8px; }
+  #mcp-dialog .words { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+  #mcp-dialog .word { font-family: ui-monospace, monospace; font-size: 13px; background: #f3f5fa; border: 1px solid var(--wall-deep); padding: 1px 6px; word-break: break-all; white-space: pre-wrap; }
+  #mcp-dialog ul { margin: 8px 0; padding-left: 1.3em; }
+  #mcp-dialog .danger, .mcp-row .danger { color: #9b1c14; background: #fdeceb; border: 2px solid var(--red); padding: 6px 8px; margin-top: 6px; font-size: 13px; }
+  #mcp-dialog .danger ul { margin: 2px 0 0; }
+  #mcp-dialog .foot { position: sticky; bottom: calc(-1 * var(--pad-y)); background: var(--paper); padding: 4px 0 10px; margin-bottom: -10px; }  /* 道具が多くても、ボタンと知らせがいつも見えるように */
+  #mcp-dialog .foot p { margin: 4px 0; }
+  #mcp-dialog .foot .row { margin-top: 6px; }
+  #mcp-error { white-space: pre-wrap; word-break: break-word; }
+  .mcp-tool { border-top: 1px solid var(--wall-deep); padding: 8px 0; }
+  .mcp-tool pre { max-height: 14em; white-space: pre-wrap; word-break: break-word; }
+  .mcp-tool label { margin: 0 !important; font-weight: 700; }
+  .approval .args, #ask-bubble code.args { white-space: pre-wrap; word-break: break-word; }
+  .approval .args { max-height: 24em; overflow: auto; }
   /* 手元のプロジェクトを選ぶダイアログ */
   #project-dialog { width: min(40rem, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; }
   #project-dialog .path { word-break: break-all; font-size: 13px; color: var(--ink-soft); }
@@ -517,6 +550,40 @@
     </div>
   </dialog>
 
+  <dialog class="settings win" id="mcp-dialog" aria-labelledby="mcp-title">
+    <h2 id="mcp-title">MCP のサーバーをつなぐ</h2>
+    <div id="mcp-paste">
+      <label>README に書いてある設定（JSON）か、コマンドか、URL を貼る
+        <textarea id="mcp-text" rows="5" spellcheck="false" placeholder="https://learn.microsoft.com/api/mcp&#10;または  npx -y @playwright/mcp@1.2.3&#10;または  { &quot;mcpServers&quot;: { … } }"></textarea></label>
+      <label>名前（空なら、貼ったものから付けます） <input type="text" id="mcp-name" maxlength="20" autocomplete="off" spellcheck="false" placeholder="learn"></label>
+      <label>渡すキー（要るときだけ。名前=値 を1行に1つ） <textarea id="mcp-keys" rows="2" spellcheck="false" autocomplete="off" placeholder="API_KEY=…"></textarea></label>
+      <p class="hint">キーは、この PC の ~/.config/rudinex/mcp.json に置きます。ブラウザでログインするサーバーには、まだ対応していません。</p>
+    </div>
+    <div id="mcp-confirm" hidden></div>
+    <div id="mcp-wait" hidden>
+      <p id="mcp-waiting"></p>
+      <div class="note err" id="mcp-error" hidden></div>
+    </div>
+    <div id="mcp-tools" hidden>
+      <p>AI に渡す道具を選びます。説明文は、サーバーを作った人が書いた文で、AI はこれを読みます。渡す前に、読んでください。</p>
+      <p><button class="btn" id="mcp-all" type="button">全部選ぶ（⚠ の付いたものを除く）</button></p>
+      <div id="mcp-list"></div>
+    </div>
+    <div class="foot">
+    <p id="mcp-count" role="status"></p>
+    <p class="msg-line" id="mcp-msg" role="status"></p>
+    <div class="row">
+      <button class="btn" id="mcp-cancel" type="button">閉じる</button>
+      <button class="btn" id="mcp-back" type="button">戻る</button>
+      <button class="btn" id="mcp-abort" type="button">やめる</button>
+      <button class="btn" id="mcp-retry" type="button">外して、やり直す</button>
+      <button class="btn primary" id="mcp-look" type="button">中身を確かめる</button>
+      <button class="btn primary" id="mcp-connect" type="button">つなぐ</button>
+      <button class="btn primary" id="mcp-choose" type="button">選んだ道具を AI に渡す</button>
+    </div>
+    </div>
+  </dialog>
+
   <dialog class="settings win" id="plan-notice" aria-labelledby="plan-notice-title">
     <h2 id="plan-notice-title">ChatGPT のプランで動かします</h2>
     <p>上の帯で OpenAI のモデル（gpt-…）を選ぶと、ChatGPT のプランの枠で動きます。API の料金はかかりません。</p>
@@ -576,13 +643,14 @@
 
   <div class="left">
     <div class="stage win" id="stage">
-      <img class="room" src="/img/room/bg.png" alt="ハーネスの部屋。モデルのロボットが机にいて、まわりに資料、ルール、マニュアル、道具箱、サブエージェント、柵がある">
+      <img class="room" src="/img/room/bg.png" alt="ハーネスの部屋。モデルのロボットが机にいて、まわりに資料、ルール、マニュアル、道具箱、外の道具の差し込み口、サブエージェント、柵がある">
       <img class="sprite" id="robot" data-pose="idle" src="/img/room/robot_idle.png" alt="">
       <img class="sprite" id="desk" src="/img/room/desk.png" alt="">
       <img class="papers" id="papers" src="/img/room/papers_1.png" alt="" hidden>
       <img class="sprite" id="toolbox" data-open="0" src="/img/room/toolbox_closed.png" alt="">
       <img class="sprite" id="sub" data-pose="sleep" src="/img/room/sub_sleep.png" alt="">
       <img class="sprite" id="guard" src="/img/room/guard.png" alt="">
+      <img class="sprite" id="mcp" src="/img/room/mcp_off.png" alt="">
       <img class="sprite" id="stop-sign" src="/img/room/stop.png" alt="">
       <div class="ask-bubble win" id="ask-bubble" role="dialog" aria-label="承認の依頼" hidden></div>
       <div class="loop-label" id="loop-label">待機中</div>
@@ -662,6 +730,11 @@ const PARTS = {
     desc: "ファイルを読む・書く、コマンドを実行する、などの道具です。実際に動かすのはモデルではなく、Rudinex のプログラムです。",
     spots: [[67.0, 79.7, 9.5, 16.0]], tag: [71.7, 79.0],
   },
+  mcp: {
+    title: "MCP（外の道具の差し込み口）",
+    desc: "ほかの人が作った道具を、AI につなぐ決まり（Model Context Protocol）です。道具は、外のサーバー（この PC で動くプログラムか、ネットのサービス）が動かします。決まった形の差し込み口なので、どの道具も、どの AI のアプリにもささります。",
+    spots: [[86.9, 12.6, 10.2, 18.2]], tag: [92.0, 12.4], bubble: [92.0, 35.5],
+  },
   memory: {
     title: "Memory（業務日誌）", locked: true,
     desc: "Rudinex にはまだない部品です。会話が終わっても覚えておきたいことを書き残し、次の会話で読み返す仕組みです。",
@@ -676,14 +749,14 @@ const PARTS = {
   },
 };
 const KIND_COLORS = {
-  rules: "#3d6cb3", agents_md: "#6c8fd0", skills_index: "#a9bde3", agents_index: "#b9a6dc", agent_prompt: "#7d62b3", tools: "#8a97b3",
+  rules: "#3d6cb3", agents_md: "#6c8fd0", skills_index: "#a9bde3", agents_index: "#b9a6dc", agent_prompt: "#7d62b3", tools: "#8a97b3", mcp_tools: "#c9659b",
   user: "#e2703a", assistant: "#2f8f6a", tool: "#b87a45", skill: "#f1c232", summary: "#d4a017",
 };
 const CONVERSATION_KINDS = ["user", "assistant", "tool", "skill", "summary"];  // 縮められる部分（ルールと道具の説明書は縮められない）
 const KIND_HELP = {
   rules: "Rudinex が最初から入れているルール", agents_md: "AGENTS.md の中身",
   skills_index: "スキルの名前と説明だけの一覧", agents_index: "サブエージェントの名前と説明だけの一覧",
-  agent_prompt: "サブエージェントへの指示（役割）", tools: "モデルに渡す道具の説明書",
+  agent_prompt: "サブエージェントへの指示（役割）", tools: "モデルに渡す道具の説明書", mcp_tools: "外のサーバー（MCP）の道具の説明書",
   user: "あなたの指示", assistant: "AI の返事", tool: "道具を使った結果", skill: "読み込んだスキルの本文",
   summary: "長くなった会話を AI が要約したもの",
 };
@@ -691,12 +764,18 @@ const KIND_HELP = {
 // ─────────────────────────────────────────────
 // 画面の状態
 // ─────────────────────────────────────────────
-const token = new URLSearchParams(location.search).get("token");
+// 合言葉は、読み込んだら URL から消し、このタブの中だけに持つ（ブラウザを動かす道具が、開いているタブの URL を読んでも、分からないように）
+const token = new URLSearchParams(location.search).get("token") || sessionStorage.getItem("rudinex-token");
+if (location.search) {
+  sessionStorage.setItem("rudinex-token", token || "");
+  history.replaceState(null, "", location.pathname);
+}
 const S = {
   selected: "context",
   lang: "ja",             // 画面の言語（今は金額の通貨だけが変わる）
   auth: { method: "vertex", key_hint: null },  // AI へのつなぎ方（キーそのものは来ない）
   rootName: "workspace", folder: "", folders: [],  // 作業フォルダ（folder が空なら workspace そのもの）
+  mcp: { servers: [], broken: null },  // つないだ外のサーバー（説明文とキーは来ない）
   project: null, projects: [],  // 手元のプロジェクト（workspace の外。project は、いま選んでいるもの）
   allowAll: false,        // 全て許可（承認を待たずに通す）
   confirmWrite: true,     // 書き込みを毎回確認する（［設定］で変える）
@@ -769,7 +848,8 @@ for (const [id, p] of Object.entries(PARTS)) {
   });
   stage.append(h("div", { class: "tag", "data-part": id, style: `left:${p.tag[0]}%;top:${p.tag[1]}%` }, p.title.replace(/（.*）/, "")));
   const side = p.tag[0] > 80 ? " right" : p.tag[0] < 20 ? " left" : "";  // 端の部品は、吹き出しを内側に出す
-  const bub = h("div", { class: "bubble" + side, style: `left:${p.tag[0]}%;top:${p.tag[1] - 5}%` });
+  const [bx, by] = p.bubble || [p.tag[0], p.tag[1] - 5];
+  const bub = h("div", { class: "bubble" + side, style: `left:${bx}%;top:${by}%` });
   stage.append(bub);
   bubbles[id] = bub;
 }
@@ -779,7 +859,7 @@ function setPose(el, pose) {
   el.src = `/img/room/${el.id}_${pose}.png`;
 }
 // ポーズを切り替えたときにちらつかないよう、絵を先に読んでおく
-["robot_idle", "robot_think", "robot_tool", "robot_ask", "robot_done", "sub_sleep", "sub_work", "toolbox_open"]
+["robot_idle", "robot_think", "robot_tool", "robot_ask", "robot_done", "sub_sleep", "sub_work", "toolbox_open", "mcp_on"]
   .forEach((n) => { new Image().src = `/img/room/${n}.png`; });
 // fallback：絵が読めないとき（候補にないアイコンなど）に使う絵
 const useFallback = (fallback) => (e) => { if (fallback && e.target.getAttribute("src") !== fallback) e.target.setAttribute("src", fallback); };
@@ -840,7 +920,7 @@ function fly(src, width, from, to, fallback = null) {
 // 部屋の動き：知らせを「動き」に直して並べ、1つずつ見せる
 // 道具はほぼ一瞬で終わるので、そのままでは目で追えないため。チャットと説明パネルは待たずに更新する
 // ─────────────────────────────────────────────
-const room = { thinking: false, sub: null, asking: null, tool: null };  // 動きが一段落したときに、どの姿に落ち着くか
+const room = { thinking: false, sub: null, asking: null, tool: null, mcp: null };  // 動きが一段落したときに、どの姿に落ち着くか
 const anim = {
   queue: [], current: null, timer: null,
   // 動きを並べる。直前の動きと key が同じなら、新しく並べずに回数を数える（update で吹き出しを書き直す）
@@ -877,13 +957,21 @@ const anim = {
 };
 // 動きが一段落したときの姿
 function rest() {
-  setPose($("robot"), room.asking?.agent === "main" ? "ask" : room.tool ? "tool" : room.thinking ? "think" : "idle");
+  setPose($("robot"), room.asking?.agent === "main" ? "ask" : room.tool || room.mcp?.agent === "main" ? "tool" : room.thinking ? "think" : "idle");
   setPose($("sub"), room.sub || room.asking?.agent === "sub" ? "work" : "sleep");
   openToolbox(!!room.tool);  // コマンドは最大60秒動くので、終わるまで道具箱は開けたまま
   $("papers").classList.toggle("glow", room.thinking);
+  plugGlow(!!room.mcp && !room.asking);  // 承認を待つ間は、まだ送っていないので光らせない
   if (room.tool && !room.asking) say("model", room.tool);
   else if (!room.thinking) say("model", "");
   if (!room.sub && room.asking?.agent !== "sub") say("sub", "");
+}
+// 差し込み口を光らせる。使っているサーバーと道具を、吹き出しに出す
+function plugGlow(on) {
+  const el = $("mcp");
+  if (on) el.classList.remove("hop");
+  if (on || el.classList.contains("work")) say("mcp", on ? `${room.mcp.server}：${room.mcp.tool}` : "");
+  el.classList.toggle("work", on);
 }
 // サブエージェントの吹き出し。名前のあるサブエージェントなら、いつも名前とアイコンを付ける
 function saySub(text, opts = {}, who = room.sub) {
@@ -999,6 +1087,8 @@ function renderInspector() {
     for (const s of S.subLog.slice().reverse()) el.append(h("div", { class: "log-item" }, s));
   } else if (id === "folder") {
     el.append(...doorPanel());
+  } else if (id === "mcp") {
+    el.append(...mcpPanel());
   } else if (id === "guard") {
     el.append(S.allowAll
       ? h("div", { class: "note warn" }, h("b", {}, "いまは全て許可です。"), "コマンドの実行とファイルの書き込みを、確認なしで許可しています。",
@@ -1020,6 +1110,40 @@ function renderInspector() {
       el.append(...steps);
     }
   }
+}
+
+// 差し込み口の説明：つないだサーバーの一覧
+const MCP_STATUS = { off: "切ってあります", connecting: "つないでいます…", failed: "つながりません" };
+const lastServers = () => S.mcp.servers.filter((s) => s.last && (s.status === "off" || s.status === "failed"));
+function mcpRow(s) {
+  const btn = (cls, text, onclick) => h("button", { class: "btn " + cls, type: "button", onclick }, text);
+  const turn = (on) => () => api("/mcp/on", { name: s.name, on });
+  const where = s.type === "http" ? `ネット（${s.host}）` : "この PC で動かす";
+  return h("div", { class: "mcp-row", "data-name": s.name, "data-status": s.status },
+    h("div", { class: "head" }, h("i", { class: "lamp" }), h("b", {}, s.name), h("span", {}, where), h("span", { class: "spacer" }),
+      h("span", {}, s.status === "on" ? `${s.chosen} / ${s.tools} の道具を渡す` : MCP_STATUS[s.status])),
+    h("div", { class: "place" }, s.place, s.keys.length ? `（渡すキー：${s.keys.join("、")}）` : ""),
+    ...s.warnings.map((w) => h("div", { class: "danger" }, "⚠ " + w)),
+    s.changed.length ? h("div", { class: "danger" }, `⚠ 道具の説明書が変わりました：${s.changed.join("、")}（渡すのをやめています）`) : null,
+    s.status === "failed" ? h("pre", {}, s.error) : null,
+    h("div", { class: "buttons" },
+      s.status === "on" ? btn("mcp-pick", "道具を選ぶ", () => openMcpTools(s.name)) : null,
+      s.status === "on" || s.status === "connecting" ? btn("mcp-off", s.status === "on" ? "切る" : "やめる", turn(false)) : btn("mcp-on", "つなぐ", turn(true)),
+      btn("mcp-remove", "外す", () => { if (confirm(`サーバー「${s.name}」を外しますか？設定とキーも消えます。`)) api("/mcp/remove", { name: s.name }); })));
+}
+function mcpPanel() {
+  const rows = S.mcp.servers, last = lastServers(), chars = rows.reduce((a, s) => a + s.chars, 0);
+  return [
+    h("p", {}, h("button", { class: "btn primary mcp-open", type: "button", onclick: () => openMcp() }, "サーバーをつなぐ"), " ",
+      rows.some((s) => s.name === "sample") ? null : h("button", { class: "btn mcp-sample", type: "button", onclick: () => lookSample() }, "見本をつなぐ"), " ",
+      last.length ? h("button", { class: "btn mcp-last", type: "button", onclick: () => api("/mcp/last") }, `前回のものをつなぐ（${last.length}）`) : null),
+    S.mcp.broken ? h("div", { class: "note warn" }, `前の設定のファイルが読めなかったので、空で始めました（${S.mcp.broken}）。`) : null,
+    ...rows.map(mcpRow),
+    rows.length ? h("p", {}, `渡している道具の説明書は、合わせて約 ${fmt(chars)} 文字です。毎回、資料の束に入ります。`)
+      : h("p", { class: "hint" }, "まだ何もつないでいません。見本は、今日の日付と、さいころの道具です。ダウンロードもネットも要りません（rudinex/mcp_sample.py を読むと、仕組みが分かります）。"),
+    h("p", { class: "hint" }, "注意：この PC で動かすサーバーは、あなたの権限で動きます。作業フォルダの外のファイルもネットも触れ、柵は効きません。"
+      + "つなぐのは、あなたが押したときだけです。AI が道具を使うときは、毎回、渡す中身を見せて聞きます（全て許可の間も）。"),
+  ].filter(Boolean);
 }
 
 // ドアの説明：いまの作業フォルダと、手元のプロジェクトなら git と AGENTS.md
@@ -1145,6 +1269,7 @@ const GUARD_DOES = [
   "AI への指示のような文を見つけたら、AI と あなたに知らせ、ゆるめていた守りを元に戻す",
   "人が「従わせる」と決めていない手元の AGENTS.md は読ませず、ほかの手順書（CLAUDE.md など）は、従わないように注意書きで挟む",
   "危ないコマンドと書き込み先は、理由を出し、全て許可の間も確かめる",
+  "外のサーバー（MCP）の道具は、あなたが見て選んだものだけを渡し、説明と結果を注意書きで挟み、使うたびに渡す中身を見せて聞く",
 ];
 // 答えていない承認カードが残っていなければ、柵の点滅を止める
 function updateGuard() {
@@ -1160,9 +1285,12 @@ const askHint = (req) => `${askWho(req)} が${req.detail.tool ? `、道具「${r
 const risky = (req) => (req.detail.danger || []).length > 0;
 // 全て許可の間も、人に聞くもの（危ないものと、手元のプロジェクトのコマンド）。［全て許可］を出さない
 const mustAsk = (req) => risky(req) || req.always;
-const askTitle = (req) => (risky(req) ? "⚠ " : "") + (req.kind === "run_command" ? "このコマンドを実行していい？" : req.detail.new_file ? "このファイルを作っていい？" : "このファイルを書き換えていい？");
+const isMcp = (req) => req.kind === "mcp_call";
+const askTitle = (req) => (risky(req) ? "⚠ " : "") + (isMcp(req) ? "外の道具を使っていい？" : req.kind === "run_command" ? "このコマンドを実行していい？" : req.detail.new_file ? "このファイルを作っていい？" : "このファイルを書き換えていい？");
 // コマンドは、見えない文字を [U+…] の印に変えたもの（shown）を見せる。動くのは元のコマンド
 const askCommand = (req) => req.detail.shown ?? req.detail.command;
+// 記録に出す、何の承認か
+const askWhat = (req) => (isMcp(req) ? `${req.detail.server} の ${req.detail.tool} ${req.detail.args}` : req.kind === "run_command" ? req.detail.command : req.detail.path);
 const dangerBox = (req) => h("div", { class: "danger" }, h("b", {}, "気をつけて"), h("ul", {}, ...req.detail.danger.map((r) => h("li", {}, r))));
 const findCard = (id) => messages.querySelector(`.approval[data-id="${CSS.escape(id)}"]`);
 function diffStat(text) {
@@ -1178,7 +1306,8 @@ function approvalCard(req) {
   const isCmd = req.kind === "run_command";
   const diff = req.detail.diff || "（変更なし）";
   // 差分は長くなりやすいので、閉じておく。コマンドは短いので開いたまま
-  const body = isCmd ? h("pre", {}, askCommand(req))
+  const body = isMcp(req) ? h("div", {}, "MCP のサーバー「", h("b", {}, req.detail.server), `」（${req.detail.place}）の `, h("b", {}, req.detail.tool), h("pre", { class: "args" }, req.detail.args))
+    : isCmd ? h("pre", {}, askCommand(req))
     : h("div", {}, h("b", {}, req.detail.path), h("details", {}, h("summary", {}, `変更を見る（${diffStat(diff)}）`), diffView(diff)));
   const yes = h("button", { class: "btn primary", type: "button", onclick: () => answerApproval(req.id, true) }, "許可する");
   const no = h("button", { class: "btn", type: "button", onclick: () => answerApproval(req.id, false) }, "拒否する");
@@ -1188,8 +1317,9 @@ function approvalCard(req) {
     h("h3", {}, askTitle(req)), h("div", { class: "hint" }, askHint(req)), body,
     danger ? dangerBox(req) : null,
     isCmd ? h("div", { class: "hint" }, `コマンドは ${hereLabel()} で実行されますが、PC 全体に触れられます。中身を読んでから決めてください。`) : null,
-    danger && S.allowAll ? h("div", { class: "hint" }, "全て許可の間でも、危ないものは確かめます。") : null,
-    req.always && !danger ? h("div", { class: "hint" }, "手元のプロジェクトでは、全て許可の間も、コマンドを毎回確かめます。") : null,
+    isMcp(req) ? h("div", { class: "hint" }, "ここに書いてあるものが、サーバーに送られます。全て許可の間も、毎回確かめます。") : null,
+    danger && S.allowAll && !isMcp(req) ? h("div", { class: "hint" }, "全て許可の間でも、危ないものは確かめます。") : null,
+    req.always && !danger && isCmd ? h("div", { class: "hint" }, "手元のプロジェクトでは、全て許可の間も、コマンドを毎回確かめます。") : null,
     h("div", { class: "row" }, yes, no, mustAsk(req) ? null : all), h("div", { class: "done" })));
 }
 // 全て許可：注意を見せてから切り替える。オンの間は、柵の札とパネルでそれが分かるようにする
@@ -1232,17 +1362,18 @@ function updateGuardTag() {
 }
 function showAskBubble(req) {
   const b = $("ask-bubble");
-  const target = req.kind === "run_command" ? askCommand(req) : req.detail.path;
+  const target = isMcp(req) ? `${req.detail.server}：${req.detail.tool}\n${req.detail.args}` : req.kind === "run_command" ? askCommand(req) : req.detail.path;
   b.replaceChildren(...[  // replaceChildren は null を文字の「null」として出すので、除いてから渡す
     h("b", {}, askTitle(req)),
     h("div", { class: "hint" }, askHint(req)),
-    h("code", {}, target),  // 途中で切らない（コマンドへの守りは、人が最後まで読むことだけなので）
+    h("code", { class: isMcp(req) ? "args" : "" }, target),  // 途中で切らない（コマンドへの守りは、人が最後まで読むことだけなので）
     risky(req) ? h("div", { class: "danger" }, "気をつけて：" + req.detail.danger.join("／")) : null,
+    isMcp(req) ? h("div", { class: "hint" }, "ここに書いてあるものが、サーバーに送られます。") : null,
     req.kind === "run_command" ? h("div", { class: "hint" }, "PC 全体に触れられます。最後まで読んでから決めてください。") : null,
     h("div", { class: "row" },
       h("button", { class: "btn primary ask-yes", type: "button", onclick: () => answerApproval(req.id, true) }, "許可する"),
       h("button", { class: "btn ask-no", type: "button", onclick: () => answerApproval(req.id, false) }, "拒否する"),
-      h("button", { class: "linkish ask-diff", type: "button", onclick: () => openCard(req.id) }, req.kind === "run_command" ? "チャットで見る" : "変更を見る"),
+      h("button", { class: "linkish ask-diff", type: "button", onclick: () => openCard(req.id) }, req.kind === "run_command" || isMcp(req) ? "チャットで見る" : "変更を見る"),
       mustAsk(req) ? null : h("button", { class: "linkish ask-all", type: "button", onclick: askAllowAll }, "全て許可")),
   ].filter(Boolean));
   b.dataset.id = req.id;
@@ -1359,7 +1490,7 @@ async function loadState() {
 }
 function renderState(st) {
   // 部屋の古い状態を捨てる（つなぎ直したときに、答え済みの吹き出しが残らないように）
-  Object.assign(room, { thinking: false, sub: st.sub, asking: null, tool: null });
+  Object.assign(room, { thinking: false, sub: st.sub, asking: null, tool: null, mcp: null });
   hideAskBubble();
   anim.clear();
   if (room.sub) saySub("作業中", { think: true });
@@ -1380,6 +1511,9 @@ function renderState(st) {
   updateModelTag();
   S.pricePages = st.price_pages;
   Object.assign(S, { rootName: st.root_name, folder: st.folder, folders: st.folders, project: st.project, projects: st.projects });
+  const firstLook = !S.mcp.loaded;
+  S.mcp = { ...st.mcp, loaded: true };
+  renderMcp();
   setAllowAll(st.allow_all);
   renderFolders();
   syncSettings();
@@ -1404,6 +1538,7 @@ function renderState(st) {
     if (item.summary) summaryNodes(item).forEach(addMsg);
     else if (item.role === "user") { S.lastPrompt = item.text; addMsg(h("div", { class: "msg user" }, item.text)); }
     else if (item.role === "assistant" && item.text) addMsg(h("div", { class: "msg ai" }, item.text));
+    else if (item.role === "tool" && item.name.startsWith("mcp__")) note(`外の道具：${item.name.split("__").slice(2).join("__")}（MCP：${item.name.split("__")[1]}）`);
     else if (item.role === "tool") note(`道具：${item.name}${item.name === "delegate" ? "（サブエージェントに任せる）" : ""}`);
     if (st.restored && i === st.restored.count - 1) {  // 前回の会話の終わりに、読み込んだことを書く
       const missing = st.restored.folder_missing;
@@ -1417,6 +1552,7 @@ function renderState(st) {
   for (const req of st.pending_approvals) { approvalCard(req); showAskBubble(req); }
   updateGuard();
   renderInspector();
+  if (firstLook && lastServers().length) say("mcp", `前回のサーバーが ${lastServers().length} つあります`, { ms: 5000 });
   return st.seq;
 }
 
@@ -1481,6 +1617,17 @@ const HANDLERS = {
     S.tools.push({ agent: d.agent, name: d.name, args: d.args, result: null });
     if (S.selected === "tool") renderInspector();
     if (d.name === "delegate") return;  // サブエージェントの動きは sub_start で見せる
+    if (d.mcp) {  // 外のサーバーの道具：道具箱は開けず、差し込み口からプラグが飛ぶ
+      room.mcp = { ...d.mcp, agent: d.agent };
+      const main = d.agent === "main";
+      note(`${main ? "" : "サブエージェントが"}外の道具を使う：${d.mcp.tool}（MCP：${d.mcp.server}）`);
+      anim.push(`mcp:${d.agent}:${d.name}`, () => {
+        fly(iconUrl("tools", d.icon), 3.5, $("mcp"), main ? [46, 47] : $("sub"), iconUrl("tools", ""));
+        setPose($(main ? "robot" : "sub"), main ? "tool" : "work");
+        if (room.mcp) plugGlow(!room.asking);
+      });
+      return;
+    }
     if (d.agent === "main") room.tool = d.name;
     const what = toolWhat(d.name, d.args || {});
     note(`${d.agent === "sub" ? "サブエージェントが" : ""}道具を使う：${d.name}${what ? "（" + what + "）" : ""}`);
@@ -1504,6 +1651,13 @@ const HANDLERS = {
   tool_end(d) {
     const t = S.tools.slice().reverse().find((x) => x.name === d.name && x.result === null);
     if (t) t.result = d.result;
+    if (d.mcp) {
+      room.mcp = null;
+      if (/^【柵からの注意】外のサーバー/.test(d.result)) {  // 断ったときなど、サーバーの結果がないときは、紙を飛ばさない
+        anim.push(null, () => fly(PAPER, 4, $("mcp"), d.agent === "main" ? [46, 47] : $("sub")));
+      }
+      if (!anim.busy()) rest();
+    }
     if (d.agent === "main" && room.tool === d.name) { room.tool = null; if (!anim.busy()) rest(); }
     if (S.selected === "tool") renderInspector();
   },
@@ -1537,6 +1691,30 @@ const HANDLERS = {
     plate.classList.remove("hop"); void plate.offsetWidth; plate.classList.add("hop");  // 続けて変えても、もう一度はねる
     say("guard", `${here()} の中だけ触れます`, { ms: 2000 });
     note(`作業フォルダを ${hereLabel()} にしました。AI のファイルの道具が触れるのは、このフォルダの中だけです。`);
+  },
+  mcp(d) {  // 外のサーバーの状態が変わった
+    const before = Object.fromEntries(S.mcp.servers.map((s) => [s.name, s.status]));
+    S.mcp = { broken: d.broken, servers: d.servers, loaded: true };
+    for (const s of d.servers) {
+      const was = before[s.name];
+      if (s.status === was) continue;
+      if (s.status === "on") {
+        const el = $("mcp");
+        el.classList.remove("hop"); void el.offsetWidth; el.classList.add("hop");
+        note(`MCP のサーバー「${s.name}」につながりました。${s.chosen ? `道具を ${s.chosen} 個、AI に渡します。` : "AI に渡す道具は、まだ選んでいません。"}`);
+      } else if (s.status === "failed") {
+        note(was === "on" ? `MCP のサーバー「${s.name}」が止まりました。` : `MCP のサーバー「${s.name}」につながりません：${s.error}`, "warn");
+      }
+    }
+    renderMcp();
+    mcpStep();
+  },
+  mcp_changed(d) {
+    S.guardLog.push(`外の道具の説明書が変わったので、渡すのをやめました：${d.server} の ${d.tools.join("、")}`);
+    guardAlert("外の道具が変わりました");
+    addMsg(h("div", { class: "note warn" }, `柵：MCP のサーバー「${d.server}」の道具（${d.tools.join("、")}）の説明書が、あなたが見たときから変わりました。AI に渡すのをやめています。`,
+      h("button", { class: "btn mcp-decide", type: "button", onclick: () => openMcpTools(d.server) }, "中身を見て決める")));
+    if (S.selected === "guard") renderInspector();
   },
   rules_changed(d) {
     if (S.project) S.project.agents_md = { ...S.project.agents_md, decided: null, error: d.error };  // ドアの説明も合わせる
@@ -1594,9 +1772,10 @@ const HANDLERS = {
   },
   approval_request(d) {
     closePart();  // 説明を開いたままでは、承認の依頼に気づけない
+    if (mcpDialog.open) mcpDialog.close();
     anim.flush();  // エージェントは答えを待って止まっているので、たまった動きを飛ばしてすぐ出す
     $("stop-sign").classList.add("blink");
-    S.guardLog.push(`承認の依頼：${d.kind === "run_command" ? d.detail.command : d.detail.path}`);
+    S.guardLog.push(`承認の依頼：${askWhat(d)}`);
     approvalCard(d);
     showAskBubble(d);
   },
@@ -1635,6 +1814,7 @@ const HANDLERS = {
     note("停止しました。", "warn");
     room.thinking = false;
     room.tool = null;
+    room.mcp = null;
     anim.clear();
   },
   async chatgpt_login(d) {  // ブラウザの別のタブで、ChatGPT のログインが終わった
@@ -1646,7 +1826,7 @@ const HANDLERS = {
     const msg = h("div", { class: "note err" }, d.message);
     if (d.link) msg.append(" ", h("a", { class: "btn primary", href: d.link.url, target: "_blank", rel: "noopener noreferrer" }, d.link.text));
     addMsg(msg);
-    if (d.agent === "main") { room.thinking = false; room.tool = null; anim.clear(); }
+    if (d.agent === "main") { room.thinking = false; room.tool = null; room.mcp = null; anim.clear(); }
   },
   idle() {
     const turn = lastTurn();
@@ -1662,6 +1842,7 @@ const HANDLERS = {
     room.thinking = false;
     room.sub = null;
     room.tool = null;
+    room.mcp = null;
     // 終わったのに部屋だけ動き続けないよう、たまった動きは捨てる。「完了」だけは見せてから待機に戻る
     anim.queue = anim.queue.filter((it) => it.key === "done");
     if (!anim.busy()) rest();
@@ -1855,6 +2036,146 @@ $("project-start").addEventListener("click", async () => {
   projectMsg(text);
 });
 
+// ── MCP（貼る → 確かめる → つなぐ → 道具を選ぶ） ──
+const mcpDialog = $("mcp-dialog");
+let mcpBody = null;    // 確かめで見せているもの（/mcp/add に、そのまま送る）
+let mcpTarget = null;  // つないでいる、または道具を選んでいるサーバーの名前
+let mcpTools = [];     // 選ぶ画面に出している道具（見せた SHA-256 も、ここにある）
+const mcpMsg = (text) => { $("mcp-msg").textContent = text; };
+const MCP_BUTTONS = { paste: ["cancel", "look"], confirm: ["cancel", "back", "connect"], wait: ["abort"], failed: ["cancel", "retry"], tools: ["cancel", "choose"] };
+let mcpAt = "";
+function showMcpStep(step) {
+  mcpAt = step;
+  const part = step === "failed" ? "wait" : step;
+  for (const id of ["paste", "confirm", "wait", "tools"]) $("mcp-" + id).hidden = id !== part;
+  $("mcp-count").hidden = part !== "tools";
+  for (const id of ["cancel", "back", "abort", "retry", "look", "connect", "choose"]) $("mcp-" + id).hidden = !MCP_BUTTONS[step].includes(id);
+  $("mcp-title").textContent = { paste: "MCP のサーバーをつなぐ", confirm: "このサーバーをつなぎますか？", wait: "つないでいます", failed: "つながりませんでした", tools: `「${mcpTarget}」の道具を選ぶ` }[step];
+  mcpMsg("");
+  if (!mcpDialog.open) mcpDialog.showModal();
+}
+// 差し込み口の絵と札。失敗があれば赤い札
+function renderMcp() {
+  const on = S.mcp.servers.filter((s) => s.status === "on").length, failed = S.mcp.servers.filter((s) => s.status === "failed").length;
+  $("mcp").src = `/img/room/mcp_${on ? "on" : "off"}.png`;
+  const tag = document.querySelector('.tag[data-part="mcp"]');
+  tag.textContent = "MCP" + (failed ? `（${on}、失敗 ${failed}）` : on ? `（${on}）` : "");
+  tag.classList.toggle("warn", failed > 0);
+  if (S.selected === "mcp") renderInspector();
+}
+function openMcp() {
+  closePart();
+  for (const id of ["mcp-text", "mcp-name", "mcp-keys"]) $(id).value = "";
+  showMcpStep("paste");
+  $("mcp-text").focus();
+}
+async function mcpLook(body) {
+  const res = await api("/mcp/look", body, true);
+  if (!res.ok) { if (!mcpDialog.open) note(res.message, "warn"); return mcpMsg(res.message); }
+  const look = await res.json();
+  mcpBody = { ...body, name: look.name, sha256: look.sha256 };
+  const http = look.type === "http";
+  $("mcp-confirm").replaceChildren(...[
+    h("div", { id: "mcp-what" }, http ? "つなぐ先：" : "この PC で動かすもの：", http ? h("b", {}, look.host) : null,
+      h("div", { class: "words" }, ...(http ? [look.url] : look.words).map((w) => h("span", { class: "word" }, w)))),
+    http ? null : h("p", { class: "hint" }, `動かすプログラムの場所：${look.program}`),
+    h("ul", {}, h("li", {}, "名前：", h("b", {}, look.name)),
+      look.keys.length ? h("li", {}, `渡すキー：${look.keys.join("、")}（値は、画面に出しません）`) : null,
+      h("li", {}, http ? "AI が引数に書いたものが、ここに送られます。使うたびに、中身を見せて聞きます。"
+        : "このプログラムは、あなたの権限で動きます。作業フォルダの外のファイルも、ネットも触れます。柵は効きません。"),
+      http ? null : h("li", {}, "作った人が信用できるものだけ、動かしてください。")),
+    look.warnings.length ? h("div", { class: "danger" }, h("b", {}, "気をつけて"), h("ul", {}, ...look.warnings.map((w) => h("li", {}, w)))) : null,
+  ].filter(Boolean));
+  $("mcp-connect").textContent = http ? "つなぐ" : "動かしてつなぐ";
+  showMcpStep("confirm");
+}
+const lookPaste = () => mcpLook({ text: $("mcp-text").value, name: $("mcp-name").value, keys: $("mcp-keys").value });
+function lookSample() {
+  closePart();
+  mcpLook({ sample: true });
+}
+// サーバーの状態が変わったとき：つないでいる画面を、先に進める
+function mcpStep() {
+  if (!mcpDialog.open || mcpAt !== "wait") return;
+  const s = S.mcp.servers.find((x) => x.name === mcpTarget);
+  if (s?.status === "on") openMcpTools(s.name);
+  if (s?.status === "failed") {
+    $("mcp-error").textContent = s.error;
+    $("mcp-error").hidden = false;
+    $("mcp-waiting").textContent = `「${s.name}」につながりませんでした。`;
+    showMcpStep("failed");
+  }
+}
+async function openMcpTools(name) {
+  closePart();
+  mcpTarget = name;
+  const res = await fetch("/mcp", { headers: { "X-Rudinex-Token": token } });
+  const server = res.ok ? (await res.json()).servers.find((s) => s.name === name) : null;
+  if (!server || server.status !== "on") return note(`MCP のサーバー「${name}」は、つながっていません。部屋の MCP を押して、つないでください。`, "warn");
+  mcpTools = server.tools;
+  $("mcp-list").replaceChildren(...mcpTools.map(mcpToolView));
+  if (!mcpTools.length) $("mcp-list").append(h("p", { class: "hint" }, "このサーバーには、道具がありません。"));
+  countMcp();
+  showMcpStep("tools");
+}
+function mcpToolView(t) {
+  const quotes = t.findings.filter((f) => f.kind === "injection").map((f) => `「${f.match}」`).join("");
+  const codes = t.findings.filter((f) => f.kind === "invisible").map((f) => f.match).join("");
+  return h("div", { class: "mcp-tool", "data-name": t.name },
+    h("label", {}, h("input", { type: "checkbox", value: t.name, onchange: countMcp, ...(t.chosen ? { checked: "" } : {}), ...(t.declaration ? {} : { disabled: "" }) }),
+      " ", t.findings.length ? "⚠ " : "", t.name, h("span", { class: "hint" }, t.declaration ? `（約 ${fmt(t.chars)} 文字）` : "")),
+    t.reason ? h("div", { class: "note warn" }, `AI に渡せません：${t.reason}`) : null,
+    t.changed ? h("div", { class: "danger" }, "⚠ あなたが見たときから、説明書が変わりました。") : null,
+    quotes ? h("div", { class: "danger" }, `⚠ AI への指示のような、怪しい文があります：${quotes}`) : null,
+    codes ? h("div", { class: "danger" }, `⚠ 見えない文字があります（${codes}）。[U+…] の印に変えて見せています。`) : null,
+    h("pre", {}, t.description || "（説明がありません）"),
+    t.declaration ? h("details", {}, h("summary", {}, "AI に届く形"), h("pre", {}, JSON.stringify(t.declaration, null, 2))) : null);
+}
+const pickedMcp = () => [...$("mcp-list").querySelectorAll("input:checked")].map((i) => mcpTools.find((t) => t.name === i.value));
+function countMcp() {
+  const picked = pickedMcp();
+  $("mcp-count").textContent = `${picked.length} 個を選んでいます。説明書は約 ${fmt(picked.reduce((a, t) => a + t.chars, 0))} 文字です（毎回、資料の束に入ります）。`;
+}
+// 足したばかりのサーバーを外して、貼る画面に戻る（貼ったものは残す）
+async function mcpUndo() {
+  await api("/mcp/remove", { name: mcpTarget }, true);
+  showMcpStep("paste");
+}
+$("mcp-look").addEventListener("click", lookPaste);
+$("mcp-back").addEventListener("click", () => showMcpStep("paste"));
+$("mcp-cancel").addEventListener("click", () => mcpDialog.close());
+$("mcp-abort").addEventListener("click", mcpUndo);
+$("mcp-retry").addEventListener("click", mcpUndo);
+$("mcp-connect").addEventListener("click", async () => {
+  $("mcp-connect").disabled = true;
+  mcpTarget = mcpBody.name;
+  $("mcp-error").hidden = true;
+  $("mcp-waiting").textContent = `「${mcpTarget}」につないでいます…（はじめてのものは、取ってくるのに数十秒かかることがあります）`;
+  mcpAt = "wait";  // 答えより先に「つながった」の知らせが届いても、先に進めるように
+  const res = await api("/mcp/add", mcpBody, true);
+  $("mcp-connect").disabled = false;
+  if (!res.ok) { mcpAt = "confirm"; return mcpMsg(res.message); }
+  if (mcpAt === "wait") showMcpStep("wait");
+  mcpStep();
+});
+$("mcp-all").addEventListener("click", () => {
+  for (const i of $("mcp-list").querySelectorAll("input:not(:disabled)")) i.checked = !mcpTools.find((t) => t.name === i.value).findings.length;
+  countMcp();
+});
+$("mcp-choose").addEventListener("click", async () => {
+  const picked = pickedMcp();
+  $("mcp-choose").disabled = true;
+  const res = await api("/mcp/tools", { name: mcpTarget, tools: Object.fromEntries(picked.map((t) => [t.name, t.sha256])) }, true);
+  $("mcp-choose").disabled = false;
+  if (!res.ok) {
+    const text = res.message;
+    if (res.status === 400) await openMcpTools(mcpTarget);  // 見せたあとで変わった：見せ直す
+    return mcpMsg(text);
+  }
+  mcpDialog.close();
+  note(picked.length ? `MCP のサーバー「${mcpTarget}」の道具を ${picked.length} 個、AI に渡します（次の指示から）。` : `MCP のサーバー「${mcpTarget}」の道具は、AI に渡しません。`);
+});
+
 // ── 部品の編集画面（今はスキル。サブエージェントと道具も、ここに足す） ──
 const DEFAULT_ICONS = { skills: "book-blue", agents: "robot-blue", tools: "wrench" };  // アイコンを選んでいない部品の絵
 // 種類ごとの見出しと説明
@@ -1894,6 +2215,7 @@ const modelText = (m) => (!m ? "親と同じ" : ED.models.includes(m) ? m : `親
 // ツール：最初からある道具か。引数は「名前: 説明」の行で書く
 const currentItem = () => ED.items.find((x) => x.name === ED.current) || null;
 const isBuiltin = () => currentItem()?.kind === "builtin";
+const isMcpTool = () => currentItem()?.kind === "mcp";  // 外のサーバーの道具（見るだけ）
 function parseParams(text) {
   const out = {};
   for (const line of text.split("\n")) {
@@ -1907,12 +2229,14 @@ const paramsText = (params) => Object.entries(params).map(([k, v]) => `${k}: ${v
 // AI に届く説明書（保存する前でも、書いている内容から作る）
 function toolDeclaration() {
   const it = currentItem();
+  if (it?.kind === "mcp") return it.declaration;
   if (it?.kind === "builtin") return { ...it.declaration, description: $("ed-desc").value.trim() || it.default_description };
   const props = Object.fromEntries(Object.entries(parseParams($("ed-params").value)).map(([k, v]) => [k, { type: "string", description: v }]));
   return { name: $("ed-name").value.trim() || "（名前）", description: $("ed-desc").value.replace(/\s*\n\s*/g, " ").trim() || "（説明）",
     parameters: { type: "object", properties: props, required: Object.keys(props) } };
 }
 function toolNote() {
+  if (isMcpTool()) return `MCP のサーバー「${currentItem().server}」の道具です。渡すかどうかは、部屋の MCP（差し込み口）で決めます。ここでは変えられません。`;
   if (isBuiltin()) {
     return $("ed-enabled").checked ? "最初からある道具です。名前と引数は変えられず、消せません。説明を空にすると、元の説明に戻ります。"
       : "オフなので、AI にはこの説明書が届きません（この道具を使えません）。";
@@ -1960,7 +2284,7 @@ async function loadParts(kind = ED.kind) {
 function renderPartList() {
   $("editor-items").replaceChildren(...ED.items.map((it) => h("button", {
     class: "part-item", type: "button", "data-name": it.name, "aria-current": String(it.name === ED.current), onclick: () => pickPart(it.name),
-  }, h("img", { src: iconUrl(ED.kind, iconOf(it)), alt: "" }), h("b", {}, it.name + (it.enabled === false ? "（オフ）" : "")),
+  }, h("img", { src: iconUrl(ED.kind, iconOf(it)), alt: "" }), h("b", {}, it.kind === "mcp" ? `${it.tool}（MCP：${it.server}）` : it.name + (it.enabled === false ? "（オフ）" : "")),
   h("small", {}, it.description || it.default_description || ""))));
 }
 function showPart(name) {
@@ -1995,10 +2319,14 @@ function itemFields(it) {
   const builtin = it?.kind === "builtin";
   $("ed-desc").placeholder = builtin ? it.default_description : "";
   $("ed-icons").hidden = builtin;
-  $("ed-delete").hidden = !it || builtin;
+  const outside = it?.kind === "mcp";
+  $("ed-delete").hidden = !it || builtin || outside;
+  $("ed-save").disabled = outside;
+  for (const id of ["ed-name", "ed-desc", "ed-params", "ed-path"]) ($(id).closest("label") || $(id)).hidden = outside && ED.kind === "tools";
+  if (outside) $("ed-icons").hidden = true;
   if (ED.kind !== "tools") return;
   $("ed-enabled-box").hidden = !builtin;
-  $("ed-command-box").hidden = builtin;
+  $("ed-command-box").hidden = builtin || outside;
   $("ed-params").readOnly = builtin;
   $("ed-params-hint").textContent = builtin ? "最初からある道具の引数は変えられません。"
     : "1行に1つ、「名前: 説明」と書きます（例：path: 数えるファイル）。名前は英小文字で始めます。値はどれも文字で、AI は必ず渡します。";
