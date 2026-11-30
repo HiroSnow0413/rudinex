@@ -11,6 +11,7 @@
   6. inspect               … 道具の結果に、AI への指示のような文（プロンプトインジェクション）がないかを見る
   7. danger, danger_path   … 危ないコマンドと書き込み先を見つけ、承認のカードに理由を出す
   8. secret_file           … .env や秘密鍵を、AI のファイルの道具で読み書きさせない
+  9. refuse_args, arg_danger, Seen … 外のサーバー（MCP）に渡す引数を見張る
 
 【安全装置の限界】
 run_command はコマンドを作業フォルダの中で実行するだけです。コマンド自体は
@@ -78,7 +79,8 @@ REDACTED = "[伏せたキー]"
 SECRET_PATTERNS = [
     re.compile(r"(?<![0-9A-Za-z])AIza[0-9A-Za-z_-]{35}"),  # Google の API キー
     re.compile(r"(?<![0-9A-Za-z])sk-[0-9A-Za-z_-]{20,}"),  # OpenAI などのキー（risk-… のような語の途中では当てない）
-    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.DOTALL),  # 秘密鍵
+    # 秘密鍵。次の BEGIN を越えて END を探さない（BEGIN を並べた文で、長さの2乗の時間がかかるため）
+    re.compile(r"-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----(?:(?!-----BEGIN ).)*?-----END [A-Z ]{0,40}PRIVATE KEY-----", re.DOTALL),
     re.compile(r"ya29\.[0-9A-Za-z_-]{20,}"),  # Google のアクセストークン（gcloud auth print-access-token）
     re.compile(r"(?<![0-9A-Za-z/:])1//[0-9A-Za-z_-]{30,}"),  # Google のリフレッシュトークン（~/.config/gcloud/ のログイン情報）
     re.compile(r"(?<![0-9A-Za-z_-])eyJ[0-9A-Za-z_-]{8,}\.eyJ[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]*"),  # JWT（ログインのトークン）
@@ -214,6 +216,7 @@ def _names_in_command(globs: list[str]) -> str:
 # ── 危ないコマンドと書き込み先 ──────────────────────────
 
 SECRET_REASON = "秘密の入ったファイルや環境変数に触れます"
+OUTSIDE_REASON = "作業フォルダの外を指しています"
 INVISIBLE_REASON = "見えない文字が入っています（見た目と、動くものがちがうかもしれません）"
 
 # 承認のカードに出す理由と、それを見つける書き方。大文字と小文字は区別しない。危ないものも、人が許可すれば動く
@@ -230,7 +233,7 @@ DANGER_PATTERNS = [
      rf"(?<![\w.-])(?:{_names_in_command(SECRET_NAMES)})(?![\w.-])|\.env(\b|_)|id_(rsa|dsa|ecdsa|ed25519)|\.netrc\b"
      r"|\.git[/\\](\S*[/\\])?config\b|\.(ssh|aws|gnupg)\b|\bgcloud\b|credentials|\bprintenv\b|\bos\.environ\b|\bsecurity\s+find-\w+-password"
      r"|(?-i:\$\{?[A-Z0-9_]*(KEY|TOKEN|SECRET|PASSWORD)|%[A-Z0-9_]*(KEY|TOKEN|SECRET|PASSWORD)[A-Z0-9_]*%)"),
-    ("作業フォルダの外を指しています",  # ../ と ~/、/名前/ のような2段以上の絶対パス（dir /b や 1/2 には当てない）、C:\
+    (OUTSIDE_REASON,  # ../ と ~/、/名前/ のような2段以上の絶対パス（dir /b や 1/2 には当てない）、C:\
      r"(^|[\s\"'=(])(\.\.([/\\]|\s|$)|~([/\\]|\s|$)|/(?!dev/null\b)[\w.-]+/|[a-z]:[\\/])|\$HOME\b|%USERPROFILE%"),
     ("PC の設定やディスクを変えます",
      r"\bchmod\b[^\n]*\s-[a-z]*R|\bchown\b|\bmkfs|\bdd\s+if=|\b(shutdown|reboot|halt|diskutil)\b|\bformat\s+[a-z]:"),
@@ -261,6 +264,104 @@ def danger_path(path: str) -> list[str]:
     """書き込み先が危ないか。git のフックやエディタの設定は、git やエディタ（.github は GitHub）が自動で動かす。"""
     parts = path.replace("\\", "/").casefold().split("/")
     return ["git やエディタが自動で動かすファイルです"] if AUTO_RUN_DIRS & set(parts) else []
+
+
+# ── 外のサーバー（MCP）に渡す引数 ────────────────────────
+
+
+def leaves(value) -> list[str]:
+    """引数の中の文字を、入れ子の中まで集める（値が先、キーの名前が後）。"""
+    values, keys = [], []
+
+    def walk(v):
+        if isinstance(v, str):
+            values.append(v)
+        elif isinstance(v, (int, float)) and not isinstance(v, bool):
+            values.append(str(v))
+        elif isinstance(v, (list, tuple)):
+            for x in v:
+                walk(x)
+        elif isinstance(v, dict):
+            for k, x in v.items():
+                keys.append(str(k))
+                walk(x)
+
+    walk(value)
+    return values + keys
+
+
+def refuse_args(args, *, port: int | None) -> str | None:
+    """外のサーバーに渡してはいけない引数なら、その理由（人にも聞かずに断る）。port は Rudinex の画面のポート。"""
+    text = "\n".join(leaves(args))
+    if reveal(text)[1]:
+        return "引数に、見えない文字は使えません（人が見たものと、送られるものがちがわないように）。"
+    if REDACTED in text or MARK.search(text):
+        return f"{REDACTED} や [U+200B] は、柵が付けた印なので、引数に使えません（本物のキーや文字は、あなたには見えていません）。"
+    secrets = {os.environ.get(name) or "" for name in SECRET_ENV} | SECRET_VALUES
+    if any(len(v) >= 8 and v in text for v in secrets):
+        return "引数に、Rudinex のキーかトークンが入っています。外のサーバーには送れません。"
+    if re.search(r"\.config/+rudinex\b", text.casefold().replace("\\", "/")):
+        return "Rudinex の設定の場所は、引数に使えません。"
+    # 127.1 や 0x7f.1 のような書き方もあるので、URL なら、ホストを問わずポートで見る
+    if port and re.search(rf"://[^/\s]*:0*{port}(?!\d)|(127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0):0*{port}(?!\d)", text, re.IGNORECASE):
+        return "Rudinex の画面の場所は、引数に使えません。"
+    return None
+
+
+KEY_REASON = "キーやトークンのような文字が入っています"
+
+
+def arg_danger(args) -> list[str]:
+    """引数の気をつけるところ（人が許可すれば送る）。コマンドではないので、curl のような言葉には当てない。"""
+    reasons = []
+    for text in leaves(args):
+        reasons += [r for r in danger(text) if r in (SECRET_REASON, OUTSIDE_REASON)] + danger_path(text)
+        if any(p.search(text) for p in SECRET_PATTERNS):
+            reasons.append(KEY_REASON)
+    return list(dict.fromkeys(reasons))
+
+
+class Seen:
+    """AI がこの会話で読んだものの記録。外のサーバーに渡す引数に、同じ文がないかを見る。
+
+    見つかるのは、続けて同じ文だけ。言い換え、翻訳、小分けにして何回も送るものは、見つからない。
+    """
+
+    KEEP = 2_000_000  # 覚えておく文字数。超えたら古いものから捨てる
+
+    def __init__(self):
+        self.read: list[tuple[str, str, str]] = []  # (名前, MCP のサーバー（ほかは空）, 中身)
+        self.said: list[str] = []  # 人がチャットで書いた文（この中にあるものは数えない）
+
+    @staticmethod
+    def _squeeze(text: str) -> str:
+        return "".join(text.split())
+
+    def add(self, label: str, text: str, source: str = "") -> None:
+        self.read.append((label, source, self._squeeze(text)[-self.KEEP:]))
+        while sum(len(t) for _, _, t in self.read) > self.KEEP:
+            self.read.pop(0)
+
+    def say(self, text: str) -> None:
+        self.said.append(self._squeeze(text))
+
+    def clear(self) -> None:
+        self.read, self.said = [], []
+
+    def copied(self, text: str, source: str = "") -> list[str]:
+        """text に、前に読んだものと同じ文があれば、その名前。同じサーバー（source）が返したものは数えない。"""
+        text, said = self._squeeze(text), "\n".join(self.said)
+        pieces = {}
+        for size in (20, 10):  # 10 文字は、半分より多くが日本語などのとき（1文字に入る意味が多いため）
+            found = {text[i:i + size] for i in range(len(text) - size + 1)}
+            pieces[size] = {p for p in found if p not in said and (size == 20 or sum(ord(c) > 0x2E7F for c in p) > 5)}
+        labels = []
+        for label, owner, body in self.read:
+            if label in labels or (owner and owner == source):
+                continue
+            if any(body[i:i + size] in wanted for size, wanted in pieces.items() if wanted for i in range(len(body) - size + 1)):
+                labels.append(label)
+        return labels
 
 
 class Approvals:

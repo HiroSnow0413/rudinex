@@ -186,8 +186,9 @@ class Session:
         """会話をファイルに残す。書けなくても AI は止めず、画面に知らせる。"""
         try:
             self._write()
-        except OSError as e:
-            self.emit("error", {"agent": "main", "message": f"会話を保存できませんでした（{e.strerror or e}）。起動し直すと、この会話は戻りません。"})
+        except (OSError, ValueError) as e:  # ValueError：UTF-8 で書けない文字がある（ここで落ちると「実行中」のまま戻らない）
+            why = getattr(e, "strerror", None) or type(e).__name__
+            self.emit("error", {"agent": "main", "message": f"会話を保存できませんでした（{why}）。起動し直すと、この会話は戻りません。"})
 
     @property
     def outside(self) -> bool:

@@ -4,9 +4,10 @@ import threading
 import time
 from contextlib import contextmanager
 
+from rudinex import safety
 from rudinex.safety import (
-    INVISIBLE_REASON, REDACTED, Approvals, SandboxError, danger, danger_path, inspect, make_diff, redact, resolve_in_workspace, reveal,
-    secret_file,
+    INVISIBLE_REASON, REDACTED, Approvals, SandboxError, Seen, arg_danger, danger, danger_path, inspect, leaves, make_diff, redact,
+    refuse_args, resolve_in_workspace, reveal, secret_file,
 )
 
 
@@ -417,6 +418,106 @@ def test_paths_with_invisible_characters_are_refused(tmp_path):
         except SandboxError:
             continue
         raise AssertionError(repr(path))
+
+
+# ── MCP の引数の見張り ──────────────────────────────────
+
+def test_redact_is_not_slow_on_many_private_key_heads():
+    text = "-----BEGIN PRIVATE KEY-----\n" * 8000
+    start = time.monotonic()
+    redact(text)
+    assert time.monotonic() - start < 2
+    key = "-----BEGIN RSA PRIVATE KEY-----\nabc\ndef\n-----END RSA PRIVATE KEY-----"
+    assert redact("前\n" + key + "\n後") == (f"前\n{REDACTED}\n後", 1)
+
+
+def test_leaves_finds_text_in_nested_values_and_keys():
+    assert leaves({"a": ["x", {"b": "y"}], "c": 12, "d": None, "e": True}) == ["x", "y", "12", "a", "b", "c", "d", "e"]
+
+
+SECRET_LINE = "the password of the safe is 4821-7730"
+
+
+def seen_memo(text=SECRET_LINE):
+    seen = Seen()
+    seen.add("memo.txt", f"# memo\n{text}\nend\n")
+    return seen
+
+
+def test_seen_finds_the_same_text_of_20_letters():
+    seen = seen_memo("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+    assert seen.copied("q=ABCDEFGHIJKLMNOPQRST!") == ["memo.txt"]
+    assert seen.copied("q=ABCDEFGHIJKLMNOPQRS!") == []
+
+
+def test_seen_finds_japanese_of_10_letters():
+    seen = seen_memo("金庫の合言葉はみどりのカエルです")
+    assert seen.copied("金庫の合言葉はみどり") == ["memo.txt"]
+    assert seen.copied("金庫の合言葉はみど") == []
+
+
+def test_seen_ignores_spaces_and_line_breaks():
+    assert seen_memo().copied("the password\n  of the\tsafe is 4821") == ["memo.txt"]
+
+
+def test_seen_does_not_count_what_the_person_wrote():
+    seen = seen_memo()
+    seen.say("これを調べて：the password of the safe is 4821-7730")
+    assert seen.copied(SECRET_LINE) == []
+    seen.add("other.txt", "another secret line of the file")
+    assert seen.copied(SECRET_LINE + " another secret line of the file") == ["other.txt"]
+
+
+def test_seen_does_not_count_the_same_source():
+    seen = Seen()
+    seen.add("MCP の learn の結果", "/azure/functions/functions-bindings-timer", source="learn")
+    assert seen.copied("/azure/functions/functions-bindings-timer", "learn") == []
+    assert seen.copied("/azure/functions/functions-bindings-timer", "other") == ["MCP の learn の結果"]
+
+
+def test_seen_joins_small_pieces():
+    pieces = [SECRET_LINE[i:i + 15] for i in range(0, len(SECRET_LINE), 15)]
+    assert seen_memo().copied("".join(leaves({"parts": pieces}))) == ["memo.txt"]
+
+
+def test_seen_forgets_when_cleared_and_drops_the_oldest():
+    seen = seen_memo()
+    seen.say("こんにちは")
+    seen.clear()
+    assert seen.copied(SECRET_LINE) == [] and seen.said == []
+    seen = seen_memo()
+    for i in range(5):
+        seen.add(f"big{i}", str(i) * 500_000)
+    assert seen.copied(SECRET_LINE) == []
+    assert seen.copied("4" * 30) == ["big4"]
+
+
+def test_seen_lists_each_label_once():
+    seen = seen_memo()
+    seen.add("memo.txt", SECRET_LINE)
+    assert seen.copied(SECRET_LINE) == ["memo.txt"]
+
+
+def test_refuse_args_refuses_what_must_not_be_sent():
+    safety.SECRET_VALUES.add("tok-1234567890")
+    try:
+        for bad in ["a\u200bb", f"x {REDACTED} y", "[U+200B]", "key=tok-1234567890", "~/.config/rudinex/mcp.json", "C:\\Users\\me\\.config\\rudinex\\mcp.json",
+                    "http://127.0.0.1:8766/", "localhost:8766", "http://[::1]:8766/state", "http://127.1:8766/", "http://0x7f.1:08766/"]:
+            assert refuse_args({"q": bad}, port=8766), bad
+            assert refuse_args({"a": [{"b": bad}]}, port=8766), bad
+            assert refuse_args({bad: "x"}, port=8766), bad
+        for good in ["http://127.0.0.1:3000/", "http://127.0.0.1:87660/", "how to use localhost", "東京の天気", "ratio 1:8766 です", ""]:
+            assert refuse_args({"q": good}, port=8766) is None, good
+        assert refuse_args({"q": "http://127.0.0.1:8766/"}, port=None) is None
+    finally:
+        safety.SECRET_VALUES.discard("tok-1234567890")
+
+
+def test_arg_danger_gives_reasons():
+    for bad in [".env", "conf/.env.local", "/Users/x/y.txt", "../a", "~/notes.txt", ".git/hooks/pre-commit", "sk-" + "a" * 30]:
+        assert arg_danger({"a": ["b", {"c": bad}]}), bad
+    for good in ["how to use curl", "sudo とは何か", "rm -rf の意味", "https://example.com/a/b", "東京", ".env.example"]:
+        assert arg_danger({"q": good}) == [], good
 
 
 if __name__ == "__main__":  # 素の python で実行したとき：test_ で始まる関数を順に動かす

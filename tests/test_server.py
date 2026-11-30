@@ -1427,3 +1427,11 @@ def test_many_connections_at_once(srv):
         for t in threads:
             t.join()
     assert not failed, f"{len(failed)} / 180 本が切れた"
+
+
+def test_save_survives_text_that_cannot_be_written(srv):
+    session, q = srv.session, queue.Queue()
+    session.subscribe(q)
+    session.history.append({"role": "user", "text": "\ud800"})
+    session.save()  # 例外を出さない（出すと「実行中」のまま戻らない）
+    assert "会話を保存できませんでした" in q.get(timeout=1)
