@@ -355,6 +355,20 @@ class Session:
             if p.is_dir() and not p.is_symlink() and FOLDER_NAME.fullmatch(p.name) and p.name.casefold() not in PART_FOLDERS
         )
 
+    def projects_view(self) -> list[dict]:
+        paths = [p["path"] for p in folders.projects()]
+        names = folders.labels(paths)
+        return [{"path": p, "label": names[p], "missing": not Path(p).is_dir()} for p in paths]
+
+    def project_view(self) -> dict | None:
+        """いまの手元のプロジェクト（workspace のときは None）。AGENTS.md の中身は入れない。"""
+        if not self.outside:
+            return None
+        path = str(self.workspace)
+        rules = folders.rules(self.workspace)
+        return {"path": path, "name": self.workspace.name, "label": folders.labels([p["path"] for p in folders.projects()]).get(path, self.workspace.name),
+                "git": folders.has_git(self.workspace), "agents_md": {k: v for k, v in rules.items() if k != "text"} if rules else None}
+
     def state(self) -> dict:
         """画面を描き直すための、今の状態のすべて。"""
         with self._lock:
@@ -384,6 +398,8 @@ class Session:
             "root_name": self.root.name,
             "folder": self.folder_name(),
             "folders": self.folders(),
+            "project": self.project_view(),
+            "projects": self.projects_view(),
             "version": __version__,
         }
 
@@ -584,7 +600,13 @@ class Handler(BaseHTTPRequestHandler):
             session.emit("allow_all", {"agent": "main", "on": on})
             return self._json({"ok": True})
         if path == "/folder":
-            return self._folder(body)
+            return self._project_folder(body) if "project" in body else self._folder(body)
+        if path == "/folder/look":
+            return self._look(body)
+        if path in ("/folder/pick", "/folder/rules", "/folder/forget"):
+            if session.running:
+                return self._send(HTTPStatus.CONFLICT, "AI が動いている間は、作業フォルダを変えられません".encode())
+            return {"/folder/pick": self._pick, "/folder/rules": self._rules, "/folder/forget": self._forget}[path](body)
         if path in ("/chatgpt/login", "/chatgpt/logout"):
             if session.running:
                 return self._send(HTTPStatus.CONFLICT, "AI が動いている間は、つなぎ方を変えられません".encode())
@@ -689,13 +711,102 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(HTTPStatus.INTERNAL_SERVER_ERROR, text.encode())
         return self._json({"ok": True, "folder": session.folder_name()})
 
+    # ── 手元のプロジェクト（workspace の外のフォルダ） ──
+
+    def _checked(self, path) -> Path | None:
+        """選んでよいフォルダなら、その場所。だめなら、理由を返して None。"""
+        try:
+            return folders.check(path if isinstance(path, str) else "", root=self.server.session.root)
+        except folders.FolderError as e:
+            self._send(HTTPStatus.BAD_REQUEST, str(e).encode())
+            return None
+
+    def _look(self, body: dict) -> None:
+        """選ぶ前に、中身を見せる（何も変えない）。"""
+        path = self._checked(body.get("path"))
+        if path is None:
+            return None
+        known = any(p["path"] == str(path) for p in folders.projects())
+        return self._json({"path": str(path), "name": path.name, "git": folders.has_git(path), "known": known, "agents_md": folders.rules(path)})
+
+    def _project_folder(self, body: dict) -> None:
+        """手元のプロジェクトを作業フォルダにする。初めてなら、人が確かめた印（confirm）と、AGENTS.md に従わせるかが要る。"""
+        session = self.server.session
+        if session.running:
+            return self._send(HTTPStatus.CONFLICT, "AI が動いている間は、作業フォルダを変えられません".encode())
+        path = self._checked(body.get("project"))
+        if path is None:
+            return None
+        if body.get("confirm") is not True and not any(p["path"] == str(path) for p in folders.projects()):
+            return self._send(HTTPStatus.BAD_REQUEST, "初めてのフォルダは、確かめてから選んでください".encode())
+        rules = folders.rules(path)
+        if rules and not rules["error"] and (rules["decided"] is None or "agents_md" in body):
+            if not self._decide(path, rules, body.get("agents_md")):
+                return None
+        return self._switch(path)
+
+    def _decide(self, path: Path, rules: dict | None, decision) -> bool:
+        """AGENTS.md に従わせるかを覚える。人が見た中身（SHA-256）と、いまの中身がちがえば断る。"""
+        decision = decision if isinstance(decision, dict) else {}
+        if not rules or not rules["sha256"] or decision.get("sha256") != rules["sha256"]:
+            self._send(HTTPStatus.CONFLICT, "AGENTS.md が変わったか、まだ決めていません。中身を見て、決めてください".encode())
+            return False
+        if not isinstance(decision.get("use"), bool):
+            self._send(HTTPStatus.BAD_REQUEST, "AGENTS.md に従わせるかを、選んでください".encode())
+            return False
+        try:
+            folders.remember(path)
+            folders.decide(path, rules["sha256"], decision["use"])
+        except OSError as e:
+            self._send(HTTPStatus.INTERNAL_SERVER_ERROR, f"保存できませんでした（{e.strerror or type(e).__name__}）".encode())
+            return False
+        return True
+
+    def _rules(self, body: dict) -> None:
+        """いまの手元のプロジェクトの AGENTS.md に、従わせるかを決め直す。"""
+        session = self.server.session
+        if not session.outside:
+            return self._send(HTTPStatus.BAD_REQUEST, "手元のプロジェクトを選んでいるときだけ、決められます".encode())
+        if not self._decide(session.workspace, folders.rules(session.workspace), body):
+            return None
+        session.emit("folder", {"agent": "main"})  # ほかのタブのドアの説明も、描き直す
+        return self._json({"ok": True})
+
+    def _forget(self, body: dict) -> None:
+        """一覧から外す。いまのフォルダなら workspace に戻る。会話のファイルは残す（もう一度選べば、続きから話せる）。"""
+        session, path = self.server.session, body.get("project")
+        if not isinstance(path, str):
+            return self._send(HTTPStatus.BAD_REQUEST, "どのフォルダかが分かりません".encode())
+        try:
+            if session.outside and str(session.workspace) == path:
+                session.switch(session.root)
+            folders.forget(path)
+        except BusyError:
+            return self._send(HTTPStatus.CONFLICT, "AI が動いている間は、作業フォルダを変えられません".encode())
+        except OSError as e:
+            return self._send(HTTPStatus.INTERNAL_SERVER_ERROR, f"保存できませんでした（{e.strerror or type(e).__name__}）".encode())
+        session.emit("folder", {"agent": "main"})
+        return self._json({"ok": True})
+
+    def _pick(self, body: dict) -> None:
+        """OS の、フォルダを選ぶ窓を開き、選ぶまで待つ。窓は1つだけ。"""
+        if not self.server.pick_lock.acquire(blocking=False):
+            return self._send(HTTPStatus.CONFLICT, "フォルダを選ぶ窓が、もう開いています（ほかの窓の後ろかもしれません）".encode())
+        try:
+            path = folders.pick()
+        except folders.PickUnavailable:
+            return self._send(HTTPStatus.NOT_IMPLEMENTED, "この PC では、フォルダを選ぶ窓を出せません。場所（パス）を貼ってください".encode())
+        finally:
+            self.server.pick_lock.release()
+        return self._json({"path": str(path)} if path else {"cancelled": True})
+
     def _open(self, body: dict) -> None:
         """作業フォルダか、その中のファイルを OS で開く。"""
         session = self.server.session
         path = body.get("path")
         try:
             if not path:
-                target, reveal = session.workspace, False
+                target, reveal = session.workspace, session.outside  # 手元のプロジェクトは、開かずに場所だけを見せる
             else:
                 target = resolve_in_workspace(session.workspace, str(path))
                 if not target.exists():
@@ -793,6 +904,7 @@ class RudinexServer(ThreadingHTTPServer):
     def __init__(self, port: int, workspace: Path, token: str, env_path: Path | None = None):
         super().__init__(("127.0.0.1", port), Handler)
         self.token = token
+        self.pick_lock = threading.Lock()  # フォルダを選ぶ窓を、2つ開かない
         self.env_path = env_path  # 設定を書き込む .env（None なら、起動している間だけ変える）
         self.session = Session(workspace)
         real_port = self.server_address[1]
