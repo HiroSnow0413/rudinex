@@ -326,6 +326,24 @@
   .approval .row .allow-all { margin-left: auto; }
   dialog .row { display: flex; gap: 10px; justify-content: flex-end; margin-top: 14px; }
   .tag.warn { background: var(--orange); color: #fff; }
+  /* ドアの表札（作業フォルダ）。手元のプロジェクトのときはオレンジ。変えたときに、大きくはねる */
+  .tag.outside { background: var(--orange); color: #fff; }
+  .tag.hop { animation: plate .4s steps(4) 2; }
+  @keyframes plate { 50% { transform: translate(-50%, -100%) translateY(-1.8em); } }
+  .tag[data-part="folder"], .tag[data-part="guard"] { max-width: 22%; overflow: hidden; text-overflow: ellipsis; }  /* 左の端にあるので、長い名前がはみ出さないように */
+  /* 手元のプロジェクトを選ぶダイアログ */
+  #project-dialog { width: min(40rem, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; }
+  #project-dialog .path { word-break: break-all; font-size: 13px; color: var(--ink-soft); }
+  #project-dialog ul { margin: 8px 0; padding-left: 1.3em; }
+  #project-dialog #project-list { list-style: none; padding: 0; }
+  #project-list li { display: flex; gap: 8px; align-items: center; border-top: 1px solid var(--wall-deep); padding: 4px 0; font-size: 14px; }
+  #project-list li span { flex: 1; min-width: 0; word-break: break-all; }
+  #project-agents pre { max-height: 16em; }
+  #project-agents label { display: block; margin-top: 6px; }
+  #project-dialog .paste { display: flex; gap: 8px; align-items: end; }
+  #project-dialog .paste label { flex: 1; min-width: 0; }
+  #project-dialog .paste input { width: 100%; }
+  #project-dialog .danger { color: #9b1c14; background: #fdeceb; border: 2px solid var(--red); padding: 6px 8px; margin-top: 6px; font-size: 13px; }
   .approval .done { font-size: 13px; color: var(--ink-soft); margin-top: 6px; }
   /* 危ないところの理由（柵が見つけたもの） */
   .approval .danger, #ask-bubble .danger { color: #9b1c14; background: #fdeceb; border: 2px solid var(--red); padding: 6px 8px; margin-top: 6px; font-size: 13px; }
@@ -478,6 +496,27 @@
     </div>
   </dialog>
 
+  <dialog class="settings win" id="project-dialog" aria-labelledby="project-title">
+    <h2 id="project-title">手元のプロジェクトを選ぶ</h2>
+    <div id="project-choose">
+      <p>workspace の外にある、この PC のフォルダを作業フォルダにします。</p>
+      <p><button class="btn primary" id="project-pick" type="button">フォルダを選ぶ窓を開く</button></p>
+      <div class="paste"><label>または、場所（パス）を貼る <input id="project-path" autocomplete="off" spellcheck="false" placeholder="/Users/you/projects/my-app"></label>
+        <button class="btn" id="project-look" type="button">見る</button></div>
+      <ul id="project-list"></ul>
+    </div>
+    <div id="project-confirm" hidden>
+      <b id="project-name"></b> <span class="path" id="project-place"></span>
+      <ul id="project-facts"></ul>
+      <div id="project-agents"></div>
+    </div>
+    <p class="msg-line" id="project-msg" role="status"></p>
+    <div class="row">
+      <button class="btn" id="project-cancel" type="button">やめる</button>
+      <button class="btn primary" id="project-start" type="button" hidden>このフォルダで始める</button>
+    </div>
+  </dialog>
+
   <dialog class="settings win" id="plan-notice" aria-labelledby="plan-notice-title">
     <h2 id="plan-notice-title">ChatGPT のプランで動かします</h2>
     <p>上の帯で OpenAI のモデル（gpt-…）を選ぶと、ChatGPT のプランの枠で動きます。API の料金はかかりません。</p>
@@ -553,7 +592,7 @@
 
   <section class="chat win">
     <div class="folder-bar">
-      <label class="switch" title="AI がファイルを作るフォルダです。変えると、会話をリセットします">
+      <label class="switch" title="AI がファイルを触れるフォルダです。変えると、そのフォルダの会話に切り替わります">
         作業フォルダ <select id="folder"></select>
       </label>
       <button class="btn" id="open-folder" type="button" title="作業フォルダを、Finder やエクスプローラーで開きます">開く</button>
@@ -575,8 +614,13 @@ const PARTS = {
   guard: {
     title: "Guardrails（柵）",
     desc: "やってはいけないことを止める仕組みです。ファイルを触れるのは作業フォルダの中だけ。コマンドの実行とファイルの書き込みには、あなたの承認が要ります。AI が読んだものからキーを伏せ、仕込まれた指示（プロンプトインジェクション）を見張ります。",
-    spots: [[4.2, 22.8, 10.3, 68.4], [16.6, 27.7, 9.0, 17.2], [6.4, 70.3, 18.7, 25.4]],
+    spots: [[16.6, 27.7, 9.0, 17.2], [6.4, 70.3, 18.7, 25.4]],
     tag: [11.5, 69.5],
+  },
+  folder: {
+    title: "Workspace（作業フォルダ）",
+    desc: "AI が働く部屋です。AI のファイルの道具が触れるのは、ドアの表札に書いたフォルダの中だけです。workspace の中のフォルダのほか、この PC にある手元のプロジェクトも選べます。フォルダを変えると、会話もそのフォルダのものに切り替わります。",
+    spots: [[4.2, 22.8, 10.3, 47.0]], tag: [10.5, 22.3],
   },
   rules: {
     title: "ルール（貼り紙）",
@@ -653,6 +697,7 @@ const S = {
   lang: "ja",             // 画面の言語（今は金額の通貨だけが変わる）
   auth: { method: "vertex", key_hint: null },  // AI へのつなぎ方（キーそのものは来ない）
   rootName: "workspace", folder: "", folders: [],  // 作業フォルダ（folder が空なら workspace そのもの）
+  project: null, projects: [],  // 手元のプロジェクト（workspace の外。project は、いま選んでいるもの）
   allowAll: false,        // 全て許可（承認を待たずに通す）
   confirmWrite: true,     // 書き込みを毎回確認する（［設定］で変える）
   limits: {}, limitsTable: [],  // エージェントの上限と、その表（名前・単位・範囲。サーバーの rudinex/limits.py から）
@@ -952,6 +997,8 @@ function renderInspector() {
     el.append(h("p", {}, h("button", { class: "btn edit-part", type: "button", onclick: () => openEditor("agents") }, "サブエージェントを編集する")));
     el.append(contextView(S.subContext, "サブエージェント"));
     for (const s of S.subLog.slice().reverse()) el.append(h("div", { class: "log-item" }, s));
+  } else if (id === "folder") {
+    el.append(...doorPanel());
   } else if (id === "guard") {
     el.append(S.allowAll
       ? h("div", { class: "note warn" }, h("b", {}, "いまは全て許可です。"), "コマンドの実行とファイルの書き込みを、確認なしで許可しています。",
@@ -973,6 +1020,23 @@ function renderInspector() {
       el.append(...steps);
     }
   }
+}
+
+// ドアの説明：いまの作業フォルダと、手元のプロジェクトなら git と AGENTS.md
+const RULES_STATE = (a) => (!a ? "ありません。" : a.error ? a.error : a.decided ? "台本に入れています（あなたが、従わせると決めました）。"
+  : a.decided === false ? "台本に入れていません（あなたが断りました）。" : "台本に入れていません（まだ決めていないか、決めたあとで中身が変わりました）。");
+function doorPanel() {
+  const p = S.project;
+  const open = h("button", { class: "btn", type: "button", onclick: () => api("/open", {}) }, p ? "フォルダの場所を開く" : "フォルダを開く");
+  if (!p) return [h("p", {}, "いまの作業フォルダ：", h("b", {}, hereLabel())), h("p", {}, open)];
+  const decide = p.agents_md && !p.agents_md.error ? h("button", { class: "btn decide-rules", type: "button", onclick: decideRules }, "中身を見て決める") : null;
+  return [
+    h("p", {}, "いまの作業フォルダ：", h("b", {}, hereLabel()), h("br"), h("span", { class: "hint" }, p.path)),
+    h("p", {}, p.git ? "git で管理しています（コミットしたところまで戻せます）。" : "⚠ git で管理していません。書き換えたら元に戻せません。"),
+    h("p", {}, h("b", {}, "AGENTS.md（AI への手順書）："), RULES_STATE(p.agents_md), " ", decide),
+    h("p", { class: "hint" }, "使うスキル、サブエージェント、道具は、workspace のものだけです。手元のプロジェクトにあるものは読みません。"),
+    h("p", {}, open, " ", h("button", { class: "btn forget-project", type: "button", title: "会話は残ります。もう一度選べば、続きから話せます", onclick: () => api("/folder/forget", { project: p.path }) }, "一覧から外す")),
+  ];
 }
 
 // ─────────────────────────────────────────────
@@ -1006,14 +1070,24 @@ function addMsg(node) {
 const note = (text, cls = "") => addMsg(h("div", { class: "note " + cls }, text));
 // 作業フォルダの見せ方。workspace そのものなら「workspace」、中のフォルダなら「workspace/weather」
 const folderLabel = (name) => (name ? `${S.rootName}/${name}` : S.rootName);
+// いまの作業フォルダの名前。ファイルの場所の前に付けるときは here()、表札などに出すときは hereLabel()
+const here = () => (S.project ? S.project.label : folderLabel(S.folder));
+const hereLabel = () => (S.project ? `${S.project.label}（手元）` : folderLabel(S.folder));
+const folderValue = () => (S.project ? "p:" + S.project.path : S.folder);
 function renderFolders() {
   const sel = $("folder");
   sel.replaceChildren(
     h("option", { value: "" }, folderLabel("")),
     ...S.folders.map((f) => h("option", { value: f }, folderLabel(f))),
     h("option", { value: "/new" }, "＋ 新しいフォルダ…"),  // フォルダの名前に「/」は使えないので、本物のフォルダと重ならない
+    h("optgroup", { label: "手元のプロジェクト" },
+      ...S.projects.map((p) => h("option", { value: "p:" + p.path, title: p.path, ...(p.missing ? { disabled: "" } : {}) }, p.label + (p.missing ? "（見つかりません）" : ""))),
+      h("option", { value: "/pick" }, "ほかのフォルダを選ぶ…")),
   );
-  sel.value = S.folder;
+  sel.value = folderValue();
+  const plate = document.querySelector('.tag[data-part="folder"]');
+  plate.textContent = hereLabel();
+  plate.classList.toggle("outside", !!S.project);
 }
 function emptyHint() {
   messages.replaceChildren(h("p", { class: "empty-hint" }, "作りたいものを、下の欄に書いて送ってください。部屋の絵で、エージェントの中で何が起きているかが見えます。部屋の物をクリックすると、説明と中身が出ます。"));
@@ -1042,6 +1116,7 @@ async function compactNow() {
   const res = await api("/compact");
   if (!res.ok) setRunning(false);
 }
+const missingText = (name, root) => `作業フォルダ ${name} が見つからないか、選べなくなったので、${root} で始めます。`;
 const savedAt = (iso) => new Date(iso).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 function diffView(text) {
   const pre = h("pre", { class: "diff" });
@@ -1082,6 +1157,8 @@ const askWho = (req) => (req.agent === "sub" ? "サブエージェント" : "Rud
 const askHint = (req) => `${askWho(req)} が${req.detail.tool ? `、道具「${req.detail.tool}」で` : ""}求めています`;
 // 危ないところ（柵が見つけた理由）があるか。あれば題に ⚠ を付け、［全て許可］を出さない
 const risky = (req) => (req.detail.danger || []).length > 0;
+// 全て許可の間も、人に聞くもの（危ないものと、手元のプロジェクトのコマンド）。［全て許可］を出さない
+const mustAsk = (req) => risky(req) || req.always;
 const askTitle = (req) => (risky(req) ? "⚠ " : "") + (req.kind === "run_command" ? "このコマンドを実行していい？" : req.detail.new_file ? "このファイルを作っていい？" : "このファイルを書き換えていい？");
 // コマンドは、見えない文字を [U+…] の印に変えたもの（shown）を見せる。動くのは元のコマンド
 const askCommand = (req) => req.detail.shown ?? req.detail.command;
@@ -1106,12 +1183,13 @@ function approvalCard(req) {
   const no = h("button", { class: "btn", type: "button", onclick: () => answerApproval(req.id, false) }, "拒否する");
   const all = h("button", { class: "btn allow-all", type: "button", title: "このあとの承認を、確認なしで許可します", onclick: askAllowAll }, "全て許可");
   const danger = risky(req);
-  addMsg(h("div", { class: "approval win", "data-id": req.id, ...(danger ? { "data-danger": "" } : {}) },
+  addMsg(h("div", { class: "approval win", "data-id": req.id, ...(mustAsk(req) ? { "data-danger": "" } : {}) },
     h("h3", {}, askTitle(req)), h("div", { class: "hint" }, askHint(req)), body,
     danger ? dangerBox(req) : null,
     isCmd ? h("div", { class: "hint" }, "コマンドは workspace で実行されますが、PC 全体に触れられます。中身を読んでから決めてください。") : null,
     danger && S.allowAll ? h("div", { class: "hint" }, "全て許可の間でも、危ないものは確かめます。") : null,
-    h("div", { class: "row" }, yes, no, danger ? null : all), h("div", { class: "done" })));
+    req.always && !danger ? h("div", { class: "hint" }, "手元のプロジェクトでは、全て許可の間も、コマンドを毎回確かめます。") : null,
+    h("div", { class: "row" }, yes, no, mustAsk(req) ? null : all), h("div", { class: "done" })));
 }
 // 全て許可：注意を見せてから切り替える。オンの間は、柵の札とパネルでそれが分かるようにする
 const askAllowAll = () => $("allow-all-dialog").showModal();
@@ -1126,7 +1204,7 @@ function setAllowAll(on) {
         card.querySelector(".done").textContent = "全て許可で許可しました";
       }
     }
-    if (!(room.asking && risky(room.asking))) hideAskBubble();
+    if (!(room.asking && mustAsk(room.asking))) hideAskBubble();
   }
   updateGuard();
   if (S.selected === "guard") renderInspector();
@@ -1147,7 +1225,8 @@ function connectionText() {
 }
 function updateGuardTag() {
   const tag = document.querySelector('.tag[data-part="guard"]');
-  tag.textContent = S.allowAll ? "Guardrails（全て許可中）" : S.confirmWrite ? "Guardrails" : "Guardrails（書き込みは確認なし）";
+  tag.textContent = S.allowAll ? "Guardrails（全て許可中）" : !S.confirmWrite ? "Guardrails（書き込みは確認なし）"
+    : S.project ? `Guardrails（${S.project.label} の中だけ）` : "Guardrails";
   tag.classList.toggle("warn", S.allowAll || !S.confirmWrite);
 }
 function showAskBubble(req) {
@@ -1163,7 +1242,7 @@ function showAskBubble(req) {
       h("button", { class: "btn primary ask-yes", type: "button", onclick: () => answerApproval(req.id, true) }, "許可する"),
       h("button", { class: "btn ask-no", type: "button", onclick: () => answerApproval(req.id, false) }, "拒否する"),
       h("button", { class: "linkish ask-diff", type: "button", onclick: () => openCard(req.id) }, req.kind === "run_command" ? "チャットで見る" : "変更を見る"),
-      risky(req) ? null : h("button", { class: "linkish ask-all", type: "button", onclick: askAllowAll }, "全て許可")),
+      mustAsk(req) ? null : h("button", { class: "linkish ask-all", type: "button", onclick: askAllowAll }, "全て許可")),
   ].filter(Boolean));
   b.dataset.id = req.id;
   b.classList.toggle("at-sub", req.agent === "sub");
@@ -1299,7 +1378,7 @@ function renderState(st) {
   S.auth = st.auth;
   updateModelTag();
   S.pricePages = st.price_pages;
-  Object.assign(S, { rootName: st.root_name, folder: st.folder, folders: st.folders });
+  Object.assign(S, { rootName: st.root_name, folder: st.folder, folders: st.folders, project: st.project, projects: st.projects });
   setAllowAll(st.allow_all);
   renderFolders();
   syncSettings();
@@ -1328,9 +1407,10 @@ function renderState(st) {
     if (st.restored && i === st.restored.count - 1) {  // 前回の会話の終わりに、読み込んだことを書く
       const missing = st.restored.folder_missing;
       note(`前回の会話を読み込みました（${savedAt(st.restored.saved_at)} に保存）。続きから話せます。`
-        + (missing ? `作業フォルダ ${missing} が見つからないので、${st.root_name} で始めます。` : ""), "restored");
+        + (missing ? missingText(missing, st.root_name) : ""), "restored");
     }
   });
+  if (st.restored && !items.length) note(missingText(st.restored.folder_missing, st.root_name), "restored");
   setRunning(st.running);
   if (st.pending_approvals.length) closePart();  // 接続し直したときも、承認の依頼を説明の裏に隠さない
   for (const req of st.pending_approvals) { approvalCard(req); showAskBubble(req); }
@@ -1430,7 +1510,7 @@ const HANDLERS = {
     const html = /\.html?$/i.test(d.path);
     // 差分は閉じておく（「書き込みを毎回確認」がオフでも、何が変わったかを後から見られるように）
     const diff = d.diff ? h("details", {}, h("summary", {}, `変更を見る（${diffStat(d.diff)}）`), diffView(d.diff)) : null;
-    addMsg(h("div", { class: "note" }, `${d.agent === "sub" ? "サブエージェントが" : ""}ファイルを書きました：${folderLabel(S.folder)}/${d.path}`,
+    addMsg(h("div", { class: "note" }, `${d.agent === "sub" ? "サブエージェントが" : ""}ファイルを書きました：${here()}/${d.path}`,
       h("button", { class: "btn", type: "button", title: html ? "ブラウザで開きます" : "Finder やエクスプローラーで、ファイルの場所を開きます", onclick: () => api("/open", { path: d.path }) }, "開く"), diff));
   },
   skill_loaded(d) {
@@ -1445,6 +1525,28 @@ const HANDLERS = {
     S.guardLog.push(`作業フォルダの外に出ようとしたので止めました：${d.path}`);
     guardAlert("外には出られません");
     note(`柵が止めました：作業フォルダの外（${d.path}）は触れません`, "warn");
+  },
+  async folder() {  // 作業フォルダか、手元のプロジェクトの一覧が変わった（別のタブで変えたときも届く）
+    const before = folderValue();
+    await loadState();
+    if ($("project-dialog").open) renderProjectList();
+    if (folderValue() === before) return;
+    $("project-dialog").close();
+    const plate = document.querySelector('.tag[data-part="folder"]');
+    plate.classList.remove("hop"); void plate.offsetWidth; plate.classList.add("hop");  // 続けて変えても、もう一度はねる
+    say("guard", `${here()} の中だけ触れます`, { ms: 2000 });
+    note(`作業フォルダを ${hereLabel()} にしました。AI のファイルの道具が触れるのは、このフォルダの中だけです。`);
+  },
+  rules_changed(d) {
+    addMsg(h("div", { class: "note warn" }, d.error ? `${d.name} の AGENTS.md を、台本に入れていません：${d.error}`
+      : `${d.name} の AGENTS.md を、台本に入れていません（まだ決めていないか、決めたあとで中身が変わりました）。`,
+      d.error ? null : h("button", { class: "btn decide-rules", type: "button", onclick: decideRules }, "中身を見て決める")));
+  },
+  secret_file(d) {
+    S.guardLog.push(`秘密の入ったファイルなので止めました：${d.path}（${d.tool}）`);
+    guardAlert("秘密のファイルです");
+    note(`柵が止めました：${d.path} は秘密の入ったファイルなので、AI のファイルの道具では読み書きできません。`, "warn");
+    if (S.selected === "guard") renderInspector();
   },
   secret_hidden(d) {
     S.guardLog.push(`${d.tool} の結果にあった API キーを伏せました（${d.count} か所）`);
@@ -1634,11 +1736,114 @@ $("allow-all-yes").addEventListener("click", () => { $("allow-all-dialog").close
 $("folder").addEventListener("change", async (e) => {
   const create = e.target.value === "/new";
   const name = create ? (prompt("新しいフォルダの名前（文字と数字と - _ と空白。50文字まで）") || "").trim() : e.target.value;
-  const ok = !(create && !name) && (!messages.querySelector(".msg") || confirm("作業フォルダを変えると、会話をリセットします（保存した会話も消えます）。よいですか？"));
-  const res = ok ? await api("/folder", { name, create }) : null;
-  if (!res?.ok) { e.target.value = S.folder; return; }
-  await loadState();
-  note(`作業フォルダを ${folderLabel(name)} にしました。AI は、このフォルダの中にファイルを作ります。`);
+  const value = e.target.value;
+  e.target.value = folderValue();  // 変わるのは、サーバーが変えてから（folder の知らせで描き直す）
+  if (value === "/pick") openProject();
+  else if (value.startsWith("p:")) useProject(value.slice(2));
+  else if (!create || name) await api("/folder", { name, create });
+});
+
+// ── 手元のプロジェクトを選ぶ（選ぶ → 中身を見せて確かめる → 始める） ──
+const projectDialog = $("project-dialog");
+let looked = null;  // 確かめで見せているもの（/folder/look の答え）。見せた AGENTS.md の SHA-256 も、ここにある
+let lookedFor = "start";  // start：このフォルダで始める。rules：いまのフォルダの AGENTS.md を決め直す
+const projectMsg = (text) => { $("project-msg").textContent = text; };
+function showProjectStep(confirming) {
+  $("project-choose").hidden = confirming;
+  $("project-confirm").hidden = !confirming;
+  $("project-start").hidden = !confirming;
+  projectMsg("");
+  if (!projectDialog.open) projectDialog.showModal();
+}
+function openProject() {
+  closePart();
+  looked = null;
+  $("project-title").textContent = "手元のプロジェクトを選ぶ";
+  $("project-path").value = "";
+  renderProjectList();
+  showProjectStep(false);
+}
+function renderProjectList() {
+  $("project-list").replaceChildren(...S.projects.map((p) => h("li", {}, h("span", { title: p.path }, p.label + (p.missing ? "（見つかりません）" : "")),
+    h("button", { class: "btn", type: "button", "aria-label": `${p.label} を一覧から外す`, onclick: () => api("/folder/forget", { project: p.path }) }, "外す"))));
+}
+// 中身を見せてもらう。断られたら、理由をダイアログに出して null
+async function lookAt(path) {
+  const res = await api("/folder/look", { path }, true);
+  if (res.ok) return await res.json();
+  projectMsg(res.message);
+  return null;
+}
+async function confirmProject(path, purpose = "start") {
+  const look = await lookAt(path);
+  if (!look) return;
+  looked = look;
+  lookedFor = purpose;
+  $("project-title").textContent = purpose === "rules" ? "AGENTS.md に従わせますか？" : "このフォルダで作業しますか？";
+  $("project-start").textContent = purpose === "rules" ? "決める" : "このフォルダで始める";
+  $("project-name").textContent = look.name;
+  $("project-place").textContent = look.path;
+  $("project-facts").replaceChildren(...(purpose === "rules" ? [] : [
+    "AI は、このフォルダの中のファイルを読めます。読んだ中身は、AI の会社に送られます。",
+    "書き込みは、あなたに確認します。コマンドは、［全て許可］の間も、毎回あなたに確認します。",
+    ".env や秘密鍵のファイルは、AI のファイルの道具では読み書きできません。",
+    look.git ? "git で管理しています（コミットしたところまで戻せます）。" : "⚠ git で管理していません。書き換えたら元に戻せません。",
+  ]).map((t) => h("li", {}, t)));
+  $("project-agents").replaceChildren(...agentsMdView(look.agents_md, purpose === "rules" && look.agents_md?.decided));
+  showProjectStep(true);
+}
+function agentsMdView(a, use) {
+  if (!a) return [];
+  if (a.error) return [h("div", { class: "note warn" }, a.error)];
+  const quotes = a.findings.filter((f) => f.kind === "injection").map((f) => `「${f.match}」`).join("");
+  const codes = a.findings.filter((f) => f.kind === "invisible").map((f) => f.match).join("");
+  const choice = (id, text, on) => h("label", {}, h("input", { type: "radio", name: "project-use", id, ...(on ? { checked: "" } : {}) }), " ", text);
+  return [
+    h("p", {}, "このフォルダには AGENTS.md（AI への手順書）があります。AI は、これを人の指示として読みます。"),
+    h("pre", {}, a.text),
+    quotes ? h("div", { class: "danger" }, `⚠ AI への指示のような、怪しい文があります：${quotes}`) : null,
+    codes ? h("div", { class: "danger" }, `⚠ 見えない文字があります（${codes}）。[U+…] の印に変えて見せています。`) : null,
+    choice("project-use-yes", "AI に従わせる", use), choice("project-use-no", "従わせない", !use),
+    h("p", { class: "hint" }, "自分で書いたものか、信用できる人のものだけ、従わせてください。"),
+  ].filter(Boolean);
+}
+// 一覧から選んだとき：AGENTS.md が決めたときのままなら、すぐ切り替える。変わっていれば、見せて決めてもらう
+async function useProject(path) {
+  const res = await api("/folder/look", { path });
+  if (!res.ok) return;
+  const look = await res.json();
+  if (look.known && (!look.agents_md || look.agents_md.error || look.agents_md.decided !== null)) await api("/folder", { project: look.path });
+  else await confirmProject(look.path);
+}
+function decideRules() {
+  if (!S.project) return;
+  closePart();
+  confirmProject(S.project.path, "rules");
+}
+$("project-pick").addEventListener("click", async () => {
+  $("project-pick").disabled = true;
+  projectMsg("フォルダを選ぶ窓を開きました。見えないときは、ほかの窓の後ろを見てください。");
+  const res = await api("/folder/pick", {}, true);
+  $("project-pick").disabled = false;
+  projectMsg(res.ok ? "" : res.message);
+  const picked = res.ok ? await res.json() : {};
+  if (picked.path && projectDialog.open) await confirmProject(picked.path);
+});
+const lookPasted = () => confirmProject($("project-path").value);
+$("project-look").addEventListener("click", lookPasted);
+$("project-path").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); lookPasted(); } });
+$("project-cancel").addEventListener("click", () => projectDialog.close());
+$("project-start").addEventListener("click", async () => {
+  const a = looked.agents_md;
+  const decision = a && !a.error ? { sha256: a.sha256, use: $("project-use-yes").checked } : null;
+  $("project-start").disabled = true;
+  const res = lookedFor === "rules" ? await api("/folder/rules", decision || {}, true)
+    : await api("/folder", { project: looked.path, confirm: true, ...(decision ? { agents_md: decision } : {}) }, true);
+  $("project-start").disabled = false;
+  if (res.ok) return projectDialog.close();
+  const text = res.message;
+  if (res.status === 409 && !S.running) await confirmProject(looked.path, lookedFor);  // 見せたあとで中身が変わった：見せ直す
+  projectMsg(text);
 });
 
 // ── 部品の編集画面（今はスキル。サブエージェントと道具も、ここに足す） ──
