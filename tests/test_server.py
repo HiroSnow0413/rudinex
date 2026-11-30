@@ -3,6 +3,11 @@ import http.client
 import json
 import os
 import queue
+import shlex
+import signal
+import socket
+import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -10,7 +15,7 @@ from urllib.parse import parse_qsl, urlparse
 
 import pytest
 
-from rudinex import brain, chatgpt, conversation, folders, server
+from rudinex import brain, chatgpt, conversation, folders, mcp, mcp_servers, server
 from rudinex.limits import LIMITS
 from rudinex.server import make_server
 
@@ -1435,3 +1440,256 @@ def test_save_survives_text_that_cannot_be_written(srv):
     session.history.append({"role": "user", "text": "\ud800"})
     session.save()  # 例外を出さない（出すと「実行中」のまま戻らない）
     assert "会話を保存できませんでした" in q.get(timeout=1)
+
+
+# ── MCP（外の道具のサーバー） ──
+
+FAKE = str(Path(__file__).parent / "mcp_fake.py")
+
+
+@pytest.fixture
+def quick_mcp(monkeypatch):
+    monkeypatch.setattr(mcp, "DISCOVER_SECONDS", 2)
+    monkeypatch.setattr(mcp, "INITIALIZE_SECONDS", 5)
+
+
+def wait_until(cond, timeout=8.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def fake_text(**options):
+    return shlex.join([sys.executable, FAKE, json.dumps(options)])
+
+
+def add_fake(srv, name="fake", **options):
+    body = {"text": fake_text(**options), "name": name, "keys": "MY_TOKEN=tok-abcdefgh"}
+    look = request(srv, "POST", "/mcp/look", body)
+    assert look.status == 200
+    sha = json.loads(look.read())["sha256"]
+    res = request(srv, "POST", "/mcp/add", {**body, "sha256": sha})
+    assert res.status == 200, res.read().decode()
+    assert wait_until(lambda: mcp_state(srv, name)["status"] in ("on", "failed"))
+
+
+def mcp_state(srv, name="fake"):
+    return next(s for s in get_json(srv, "/state")["mcp"]["servers"] if s["name"] == name)
+
+
+def choose_all(srv, name="fake"):
+    tools = next(s for s in get_json(srv, "/mcp")["servers"] if s["name"] == name)["tools"]
+    return request(srv, "POST", "/mcp/tools", {"name": name, "tools": {t["name"]: t["sha256"] for t in tools}})
+
+
+MCP_POSTS = ["/mcp/look", "/mcp/add", "/mcp/on", "/mcp/last", "/mcp/remove", "/mcp/tools"]
+
+
+@pytest.mark.parametrize("path", MCP_POSTS)
+def test_mcp_posts_need_the_token(srv, path):
+    assert request(srv, "POST", path, {}, token=None).status == 403
+    assert request(srv, "POST", path, {}, host="evil.example").status == 403
+
+
+def test_mcp_get_needs_the_token(srv):
+    assert request(srv, "GET", "/mcp", token=None).status == 403
+    assert request(srv, "GET", "/mcp", token="x").status == 403
+
+
+@pytest.mark.parametrize("path", [p for p in MCP_POSTS if p != "/mcp/look"])
+def test_mcp_changes_are_refused_while_running(srv, path):
+    srv.session.running = True
+    assert request(srv, "POST", path, {"name": "x"}).status == 409
+    srv.session.running = False
+
+
+def test_mcp_look_changes_nothing(srv):
+    res = request(srv, "POST", "/mcp/look", {"text": fake_text(), "name": "fake"})
+    got = json.loads(res.read())
+    assert res.status == 200 and got["words"][0] == sys.executable and get_json(srv, "/state")["mcp"]["servers"] == []
+    assert request(srv, "POST", "/mcp/look", {"text": f"http://127.0.0.1:{srv.server_address[1]}/mcp"}).status == 400
+
+
+def test_mcp_look_of_the_sample(srv):
+    got = json.loads(request(srv, "POST", "/mcp/look", {"sample": True}).read())
+    assert got["name"] == "sample" and got["words"][-1].endswith("mcp_sample.py") and got["warnings"] == []
+
+
+@pytest.mark.parametrize("body", [{}, {"text": ""}, {"text": 3}, {"text": "npx x", "name": 3}, {"text": "npx x", "keys": []}, {"text": "{"}])
+def test_mcp_look_bad_request(srv, body):
+    res = request(srv, "POST", "/mcp/look", body)
+    assert res.status == 400 and res.read().decode()
+
+
+def test_mcp_add_needs_the_sha(srv):
+    for sha in ("", "0" * 64, None, 3):
+        assert request(srv, "POST", "/mcp/add", {"text": fake_text(), "name": "fake", "sha256": sha}).status == 400
+    assert get_json(srv, "/state")["mcp"]["servers"] == [] and not srv.session.running
+
+
+def test_mcp_from_paste_to_tools(srv, quick_mcp):
+    add_fake(srv)
+    assert mcp_state(srv)["status"] == "on" and srv.session.mcp.declarations() == []
+    assert choose_all(srv).status == 200
+    assert mcp_state(srv)["chosen"] == 1
+    detail = get_json(srv, "/mcp")
+    assert detail["servers"][0]["tools"][0]["declaration"]["name"] == "mcp__fake__echo"
+    state = request(srv, "GET", "/state").read().decode()
+    assert "tok-abcdefgh" not in state and "tok-abcdefgh" not in json.dumps(detail) and "そのまま返す" not in state
+    assert request(srv, "POST", "/mcp/on", {"name": "fake", "on": False}).status == 200
+    assert mcp_state(srv)["status"] == "off"
+    assert request(srv, "POST", "/mcp/on", {"name": "fake", "on": True}).status == 200
+    assert wait_until(lambda: mcp_state(srv)["status"] == "on")
+    assert request(srv, "POST", "/mcp/remove", {"name": "fake"}).status == 200
+    assert get_json(srv, "/state")["mcp"]["servers"] == [] and not srv.session.running
+
+
+@pytest.mark.parametrize("path, body", [
+    ("/mcp/on", {"name": "x", "on": True}), ("/mcp/on", {"name": 3, "on": True}), ("/mcp/on", {"name": "x"}), ("/mcp/remove", {"name": "x"}), ("/mcp/remove", {}),
+    ("/mcp/tools", {"name": "x", "tools": {}}), ("/mcp/tools", {"name": "x", "tools": []}), ("/mcp/tools", {"name": "x", "tools": {"a": 3}}), ("/mcp/tools", {"name": "x"}),
+])
+def test_mcp_bad_request(srv, path, body):
+    assert request(srv, "POST", path, body).status == 400 and not srv.session.running
+
+
+def test_mcp_unknown_path(srv):
+    assert request(srv, "POST", "/mcp/other", {}).status == 404 and not srv.session.running
+
+
+def test_mcp_last(srv, quick_mcp):
+    add_fake(srv)
+    srv.session.mcp.close()
+    srv.session.mcp = mcp_servers.Servers(srv.session.emit, writable=srv.session.writable, port=lambda: srv.session.port)
+    assert mcp_state(srv)["status"] == "off" and mcp_state(srv)["last"]
+    assert request(srv, "POST", "/mcp/last", {}).status == 200
+    assert wait_until(lambda: mcp_state(srv)["status"] == "on")
+
+
+def test_mcp_warns_about_workspace_and_projects(srv, tmp_path):
+    project = folders.real(tmp_path.parent) / "proj-for-mcp"
+    project.mkdir(exist_ok=True)
+    folders.remember(project)
+    for place in (srv.session.root, project):
+        res = request(srv, "POST", "/mcp/look", {"text": f"{sys.executable} '{place}/server.py'", "name": "mine"})
+        assert any("AI が書き換えられる" in w for w in json.loads(res.read())["warnings"]), place
+
+
+def test_mcp_session_uses_the_tools(srv, quick_mcp, monkeypatch):
+    add_fake(srv)
+    choose_all(srv)
+    got = {}
+    monkeypatch.setattr(server, "run_agent", lambda text, history, **k: got.update(k))
+    monkeypatch.setattr(srv.session.mcp, "refresh", lambda stop: got.update(refreshed=True))
+    request(srv, "POST", "/chat", {"text": "やって"}).read()
+    assert wait_until(lambda: not srv.session.running and "mcp" in got)
+    assert got["mcp"] is srv.session.mcp and got["seen"] is srv.session.seen and got["refreshed"]
+
+
+def test_mcp_tools_are_listed_in_the_editors(srv, quick_mcp):
+    add_fake(srv)
+    choose_all(srv)
+    item = next(i for i in get_json(srv, "/parts/tools")["items"] if i["kind"] == "mcp")
+    assert item["name"] == "mcp__fake__echo" and item["server"] == "fake" and item["tool"] == "echo" and item["icon"] == "plug"
+    assert item["declaration"]["name"] == "mcp__fake__echo"
+    request(srv, "POST", "/parts/agents", {**AGENT, "tools": ["read_file", "mcp__fake__echo", "mcp__zzz__x"]}).read()
+    got = get_json(srv, "/parts/agents")
+    assert "mcp__fake__echo" in [t["name"] for t in got["tools"]]
+    agent = got["items"][0]
+    assert agent["mapped"] == ["read_file", "mcp__fake__echo"] and agent["unknown_tools"] == ["mcp__zzz__x"]
+    request(srv, "POST", "/mcp/on", {"name": "fake", "on": False}).read()
+    agent = get_json(srv, "/parts/agents")["items"][0]
+    assert agent["mapped"] == ["read_file"] and agent["off_tools"] == ["mcp__fake__echo"]
+
+
+def test_mcp_tool_cannot_be_saved_as_a_custom_tool(srv):
+    body = {"kind": "custom", "name": "mcp__x__y", "description": "d", "parameters": {}, "command": "wc", "create": True}
+    assert request(srv, "POST", "/parts/tools", body).status == 400
+
+
+LONG = "the password of the safe is 4821-7730"
+
+
+def test_seen_is_cleared_by_reset_and_folder_but_not_by_compact(srv, tmp_path, monkeypatch):
+    session = srv.session
+    (tmp_path / "sub").mkdir()
+    session.seen.add("memo.txt", LONG)
+    session.history[:] = [{"role": "user", "text": "x"}, {"role": "assistant", "text": "y", "tool_calls": [], "raw": None}]
+    monkeypatch.setattr(server, "compact", lambda *a, **k: None)
+    session._compact(auto=False)
+    assert session.seen.copied(LONG) == ["memo.txt"]
+    request(srv, "POST", "/reset", {}).read()
+    assert session.seen.copied(LONG) == []
+    session.seen.add("memo.txt", LONG)
+    request(srv, "POST", "/folder", {"name": "sub"}).read()
+    assert session.seen.copied(LONG) == []
+
+
+def test_seen_is_rebuilt_from_the_saved_conversation(srv, tmp_path):
+    session = srv.session
+    session.history[:] = [
+        {"role": "user", "text": "人の文：ABCDEFGHIJKLMNOPQRSTUVWXYZ"}, {"role": "user", "summary": True, "before": 1, "after": 1, "text": "要約：" + LONG},
+        {"role": "assistant", "text": "", "tool_calls": [{"name": "read_file", "args": {"path": "a"}, "id": "1"}], "raw": None},
+        {"role": "tool", "name": "read_file", "result": "中身 " + LONG, "id": "1"},
+        {"role": "tool", "name": "list_files", "result": "0123456789_0123456789_0123456789.txt", "id": "2"},
+        {"role": "tool", "name": "mcp__learn__search", "result": "from learn: /azure/functions/timer/binding", "id": "3"},
+    ]
+    session.save()
+    again = server.Session(session.root)
+    assert again.seen.copied(LONG) and not again.seen.copied("0123456789_0123456789_0123456789")
+    assert again.seen.copied("/azure/functions/timer/binding") and not again.seen.copied("/azure/functions/timer/binding", "learn")
+    again.seen.add("x", "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+    assert again.seen.copied("ABCDEFGHIJKLMNOPQRSTUVWXYZ") == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason="SIGTERM は POSIX だけ")
+@pytest.mark.parametrize("sig", ["SIGTERM", "SIGHUP", "SIGINT"])
+def test_servers_stop_when_rudinex_ends(tmp_path, sig):
+    """Rudinex を別のプロセスで動かし、止めたときに、サーバーのプログラムが残らないかを確かめる。"""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    home = folders.real(tmp_path)
+    (home / "workspace").mkdir()
+    code = ("from pathlib import Path\nfrom rudinex import server\n"
+            f"server.home_dir = lambda: Path({str(home)!r})\nserver.main(['--port', '{port}', '--no-browser'])")
+    env = {**os.environ, "HOME": str(home), "PYTHONUNBUFFERED": "1", "RUDINEX_PORT": ""}
+    proc = subprocess.Popen([sys.executable, "-c", code], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=Path(__file__).parent.parent)
+    try:
+        token = next(line for line in proc.stdout if "token=" in line).split("token=")[1].strip()
+
+        def post(path, body):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            conn.request("POST", path, json.dumps(body), {"X-Rudinex-Token": token})
+            res = conn.getresponse()
+            return res.status, json.loads(res.read() or b"{}")
+        body = {"text": fake_text(pid=str(home / "pid"), stubborn=True), "name": "fake"}
+        assert wait_until(lambda: _port_open(port))
+        sha = post("/mcp/look", body)[1]["sha256"]
+        assert post("/mcp/add", {**body, "sha256": sha})[0] == 200
+        assert wait_until(lambda: (home / "pid").exists() and (home / "pid").read_text())
+        pid = int((home / "pid").read_text())
+        time.sleep(0.5)
+        proc.send_signal(getattr(signal, sig))
+        assert proc.wait(10) == 0
+
+        def gone():
+            out = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+            return not out or out.startswith("Z")
+        assert wait_until(gone)
+        assert (home / ".config" / "rudinex" / "mcp.json").exists()  # 本物のホームには書かない
+    finally:
+        proc.kill()
+        proc.communicate()
+
+
+def _port_open(port):
+    with socket.socket() as s:
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def test_port_in_use_still_tells_so(srv, tmp_path):
+    with pytest.raises(OSError):
+        make_server(srv.server_address[1], tmp_path, TOKEN)

@@ -195,6 +195,9 @@ def run_agent(
     return f"{last}\n（ステップの上限に達したので、ここまでの報告です）" if last else ""
 
 
+UNSEEN_TOOLS = ("list_files", "use_skill", "edit_file", "write_file")  # 結果を「AI が読んだもの」に数えない道具
+
+
 def _remember(seen: Seen, call: dict, owner: dict | None, result: str) -> None:
     """AI が読んだものを覚える（外のサーバーに渡す引数に、同じ文がないかを見るため）。
 
@@ -203,7 +206,7 @@ def _remember(seen: Seen, call: dict, owner: dict | None, result: str) -> None:
     name = call["name"]
     if owner:
         seen.add(f"MCP の {owner['server']} の結果", result, owner["server"])
-    elif name not in ("list_files", "use_skill", "edit_file", "write_file"):
+    elif name not in UNSEEN_TOOLS:
         label = str(call["args"].get("path") or "") if name == "read_file" else ""
         seen.add(label or {"search_files": "検索の結果", "run_command": "コマンドの出力", "delegate": "サブエージェントの報告"}.get(name, f"{name} の結果"), result)
 

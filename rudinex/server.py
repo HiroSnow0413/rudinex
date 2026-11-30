@@ -24,6 +24,7 @@ import os
 import queue
 import re
 import secrets
+import signal
 import subprocess
 import sys
 import threading
@@ -35,8 +36,8 @@ from urllib.parse import parse_qs, urlparse
 
 from dotenv import load_dotenv, set_key
 
-from rudinex import __version__, chatgpt, conversation, folders, limits
-from rudinex.agent import can_compact, compact, conversation_tokens, run_agent, sub_tools
+from rudinex import __version__, chatgpt, conversation, folders, limits, mcp, mcp_servers
+from rudinex.agent import UNSEEN_TOOLS, can_compact, compact, conversation_tokens, run_agent, sub_tools
 from rudinex.brain import (
     auth_method, available_models, key_hint, maker, model_name, openai_auth, openai_key_hint, price_page, reset_client,
 )
@@ -44,8 +45,8 @@ from rudinex.parts import (
     PartError, delete_agent, delete_custom_tool, delete_skill, load_agents, load_builtin, load_skills,
     map_tools, save_agent, save_builtin, save_custom_tool, save_skill,
 )
-from rudinex.safety import Approvals, SandboxError, resolve_in_workspace
-from rudinex.tools import BUILTIN_ICONS, DECLARATIONS, DEFAULT_TOOL_ICON, custom_declaration, custom_tools
+from rudinex.safety import Approvals, SandboxError, Seen, resolve_in_workspace
+from rudinex.tools import BUILTIN_ICONS, DECLARATIONS, DEFAULT_TOOL_ICON, MCP_ICON, custom_declaration, custom_tools
 
 WEB = Path(__file__).parent / "web"
 FORBIDDEN_TEXT = (
@@ -138,6 +139,9 @@ class Session:
         self.approvals = Approvals(self.emit, self.stop)
         self.restored: dict | None = None  # 前回の会話を読み込んだときの {saved_at, count, folder_missing}
         self.broken: str | None = None  # 読めなかった会話のファイル（名前を変えて残したもの）
+        self.port: int | None = None  # 画面のポート（外のサーバーの道具に、Rudinex 自身を触らせないため）
+        self.seen = Seen()  # AI がこの会話で読んだもの（外のサーバーに渡す引数を見張る）
+        self.mcp = mcp_servers.Servers(self.emit, writable=self.writable, port=lambda: self.port)  # 作るだけでは、どのサーバーも動かない
         self.sub: dict | None = None  # いま動いているサブエージェントの {name, icon}（再読み込みしても、部屋で寝た姿に戻らないように）
         self._restore()
 
@@ -176,8 +180,23 @@ class Session:
         count = len(self.earlier) + len(self.history)
         self.restored = {"saved_at": data["saved_at"], "count": count, "folder_missing": missing} if count or missing else None
         self.approvals.ask_commands = self.outside
+        self._remember()
         if self.outside:  # workspace でゆるめた守りを、手元のプロジェクトに持ち込まない
             self.settings["confirm_write"] = True
+
+    def _remember(self) -> None:
+        """読んだものの記録を、残っている会話から作り直す。"""
+        self.seen.clear()
+        for h in self.earlier + self.history:
+            if h["role"] == "user" and not h.get("summary"):
+                self.seen.say(h["text"])
+            elif h["role"] == "tool" and h.get("result") and h["name"] not in UNSEEN_TOOLS:
+                server = h["name"].split("__")[1] if h["name"].startswith("mcp__") and h["name"].count("__") > 1 else ""
+                self.seen.add("前の会話の、" + (f"MCP の {server} の結果" if server else f"{h['name']} の結果"), h["result"], server)
+
+    def writable(self) -> list[Path]:
+        """AI が書き換えられる場所（workspace と、手元のプロジェクト）。ここのプログラムをつなぐときは、人に知らせる。"""
+        return [folders.real(self.root), *(Path(p["path"]) for p in folders.projects())]
 
     def _write(self) -> None:
         conversation.save(self.root, folder=self.workspace, earlier=self.earlier, history=self.history, context=self.last_context)
@@ -325,9 +344,11 @@ class Session:
             if can_compact(self.history) and conversation_tokens(self.last_context) >= limits.get(self.settings, "compact_tokens"):
                 self._compact(auto=True)
                 self.save()  # 要約を払ったので、指示の途中で止められても残るように、ここで書く（会話は要約1つで、組は崩れていない）
+            self.mcp.refresh(self.stop)  # 説明文が変わった道具を、渡さないように
             run_agent(
                 text, self.history, emit=self.emit, approvals=self.approvals,
                 settings=self.settings, stop=self.stop, workspace=self.workspace, rules=self.root, project=self._project(),
+                mcp=self.mcp, seen=self.seen,
             )
         except Exception as e:  # 想定外のエラーでも、画面が固まらないようにする
             self.emit("error", {"agent": "main", "message": f"想定外のエラー: {type(e).__name__}: {e}"})
@@ -343,6 +364,7 @@ class Session:
         self.earlier.clear()
         self.last_context = None
         self.restored = None
+        self.seen.clear()
         self.save()  # 保存した会話も空にする
         self.emit("reset", {"agent": "main"})
 
@@ -403,6 +425,7 @@ class Session:
             "folders": self.folders(),
             "project": self.project_view(),
             "projects": self.projects_view(),
+            "mcp": self.mcp.view(),
             "version": __version__,
         }
 
@@ -463,6 +486,10 @@ class Handler(BaseHTTPRequestHandler):
             if not self._token_ok(self.headers.get("X-Rudinex-Token")):
                 return self._send(HTTPStatus.FORBIDDEN, FORBIDDEN_TEXT)
             return self._json(session.state())
+        if url.path == "/mcp":
+            if not self._token_ok(self.headers.get("X-Rudinex-Token")):
+                return self._send(HTTPStatus.FORBIDDEN, FORBIDDEN_TEXT)
+            return self._json({"servers": session.mcp.detail()})
         if url.path.startswith("/parts/"):
             if not self._token_ok(self.headers.get("X-Rudinex-Token")):
                 return self._send(HTTPStatus.FORBIDDEN, FORBIDDEN_TEXT)
@@ -471,15 +498,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def _parts_list(self, kind: str) -> None:
         """部品の一覧と中身。workspace の直下から読む（作業フォルダを変えても同じものを使う）。"""
-        root = self.server.session.root
+        root, outside = self.server.session.root, self.server.session.mcp
         if kind == "skills":
             skills = load_skills(root).values()
             items = [{k: s[k] for k in ("name", "description", "body", "icon", "files", "legacy")} for s in skills]
             return self._json({"items": items, "icons": icon_names()})
         if kind == "agents":
-            subs = sub_tools(root)
+            subs = sub_tools(root) + outside.declarations()
             known, models = [d["name"] for d in subs], available_models()
-            every = [d["name"] for d in DECLARATIONS if d["name"] != "delegate"] + list(custom_tools(root))  # オフのものも含む
+            every = [d["name"] for d in DECLARATIONS if d["name"] != "delegate"] + list(custom_tools(root)) + outside.names()  # オフのものも含む
             items = []
             for name, a in load_agents(root).items():
                 mapped, unknown = map_tools(a["tools"], known)
@@ -496,7 +523,7 @@ class Handler(BaseHTTPRequestHandler):
             tools = [{"name": d["name"], "description": d["description"]} for d in subs]
             return self._json({"items": items, "icons": icon_names(), "tools": tools, "models": models})
         if kind == "tools":
-            return self._json({"items": self._tool_items(root), "icons": icon_names()})
+            return self._json({"items": self._tool_items(root) + self._mcp_items(outside), "icons": icon_names()})
         return self._send(HTTPStatus.NOT_FOUND)
 
     @staticmethod
@@ -519,6 +546,12 @@ class Handler(BaseHTTPRequestHandler):
                 "parameters": t["parameters"], "command": t["command"], "icon": t["icon"], "declaration": custom_declaration(name, t),
             })
         return items
+
+    @staticmethod
+    def _mcp_items(servers: mcp_servers.Servers) -> list[dict]:
+        """いま AI に渡している、外のサーバー（MCP）の道具。見るだけで、変えるのは部屋の MCP から。"""
+        return [{"name": d["name"], "kind": "mcp", "description": "", "default_description": "", "enabled": True, "parameters": {}, "command": "",
+                 "icon": MCP_ICON, "declaration": d, **(servers.owner(d["name"]) or {})} for d in servers.declarations()]
 
     def _image(self, name: str) -> None:
         try:
@@ -625,7 +658,57 @@ class Handler(BaseHTTPRequestHandler):
             return self._open(body)
         if path.startswith("/parts/"):
             return self._parts_save(path[len("/parts/"):], body)
+        if path.startswith("/mcp/"):
+            return self._mcp(path[len("/mcp/"):], body)
         self._send(HTTPStatus.NOT_FOUND)
+
+    # ── 外のサーバー（MCP） ──
+
+    def _mcp_config(self, body: dict) -> dict:
+        if body.get("sample") is True:
+            return {"name": "sample", "type": "stdio", "command": mcp.sample_command(), "env": {}}
+        fields = [body.get(k, "") for k in ("text", "name", "keys")]
+        if not all(isinstance(v, str) for v in fields):
+            raise mcp_servers.SetupError("設定、名前、渡すキーは、文字で送ってください。")
+        return mcp_servers.parse(*fields)
+
+    def _mcp(self, action: str, body: dict) -> None:
+        """外のサーバーを確かめる・足す・つなぐ・切る・外す、渡す道具を選ぶ。変えるものは、AI が動いている間は断る。"""
+        session = self.server.session
+        actions = {"look": None, "add": self._mcp_add, "on": self._mcp_on, "last": lambda s, b: s.connect_last(),
+                   "remove": lambda s, b: s.remove(str(b.get("name", ""))), "tools": self._mcp_tools}
+        if action not in actions:
+            return self._send(HTTPStatus.NOT_FOUND)
+        try:
+            if action == "look":  # 見るだけ。何も変えない
+                return self._json(mcp_servers.look(self._mcp_config(body), writable=session.writable(), port=session.port))
+            if not session.begin():
+                return self._send(HTTPStatus.CONFLICT, "AI が動いている間は、MCP のサーバーと道具を変えられません".encode())
+            try:
+                actions[action](session.mcp, body)
+            finally:
+                session.running = False
+        except mcp_servers.SetupError as e:
+            return self._send(HTTPStatus.BAD_REQUEST, str(e).encode())
+        except OSError as e:
+            return self._send(HTTPStatus.INTERNAL_SERVER_ERROR, f"保存できませんでした（{e.strerror or type(e).__name__}）".encode())
+        return self._json({"ok": True})
+
+    def _mcp_add(self, servers: mcp_servers.Servers, body: dict) -> None:
+        servers.add(self._mcp_config(body), str(body.get("sha256", "")))
+
+    @staticmethod
+    def _mcp_on(servers: mcp_servers.Servers, body: dict) -> None:
+        if not isinstance(body.get("on"), bool):
+            raise mcp_servers.SetupError("つなぐか、切るかを送ってください。")
+        (servers.connect if body["on"] else servers.disconnect)(str(body.get("name", "")))
+
+    @staticmethod
+    def _mcp_tools(servers: mcp_servers.Servers, body: dict) -> None:
+        tools = body.get("tools")
+        if not isinstance(tools, dict) or not all(isinstance(v, str) for v in tools.values()):
+            raise mcp_servers.SetupError("渡す道具を、名前と SHA-256 で送ってください。")
+        servers.choose(str(body.get("name", "")), tools)
 
     def _parts_save(self, path: str, body: dict) -> None:
         """部品を作る・書き換える（skills、agents）、消す（skills/delete、agents/delete）。
@@ -918,7 +1001,15 @@ class RudinexServer(ThreadingHTTPServer):
         self.env_path = env_path  # 設定を書き込む .env（None なら、起動している間だけ変える）
         self.session = Session(workspace)
         real_port = self.server_address[1]
+        self.session.port = real_port
         self.allowed_hosts = {f"127.0.0.1:{real_port}", f"localhost:{real_port}"}
+
+
+    def server_close(self) -> None:
+        """終わるとき。外のサーバーのプログラムも止める（ポートが使えなかったときは、まだ session がない）。"""
+        if session := getattr(self, "session", None):
+            session.mcp.close()
+        super().server_close()
 
 
 def make_server(port: int, workspace: Path, token: str, env_path: Path | None = None) -> RudinexServer:
@@ -950,6 +1041,9 @@ def main(argv: list[str] | None = None) -> None:
     print("終了するには Ctrl+C を押してください。")
     if not args.no_browser:
         webbrowser.open(url)
+    for name in ("SIGTERM", "SIGHUP"):  # 止められたとき、ターミナルが閉じられたときも、下の finally を通す
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda *_: sys.exit(0))
     try:
         server.serve_forever()
     except KeyboardInterrupt:

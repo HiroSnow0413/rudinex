@@ -673,6 +673,11 @@ class Servers:
         with self._lock:
             return [t["declaration"] for s in self._servers.values() for t in s.tools if s.given(t)]
 
+    def names(self) -> list[str]:
+        """つないだことのある道具の、AI に渡す名前（切ってあるもの、選んでいないものも）。"""
+        with self._lock:
+            return [n for s in self._servers.values() for n in ai_names(s.name, [t["name"] for t in s.tools] or list(s.chosen)).values()]
+
     def _find(self, name: str) -> tuple[_Server, dict] | None:
         with self._lock:
             return next(((s, t) for s in self._servers.values() for t in s.tools if s.given(t) and t["declaration"]["name"] == name), None)
