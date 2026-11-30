@@ -507,7 +507,7 @@ def test_parts_agents_marks_disabled_tools(srv, tmp_path):
 
 def test_state_has_limits(srv):
     state = json.loads(request(srv, "GET", "/state").read())
-    assert state["settings"]["limits"]["max_steps"] == 10 and len(state["limits_table"]) == 9
+    assert state["settings"]["limits"]["max_steps"] == 10 and len(state["limits_table"]) == 10
 
 
 def test_settings_limits_saved(srv, tmp_path):

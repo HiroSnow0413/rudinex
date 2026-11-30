@@ -29,6 +29,7 @@ LIMITS = {
     "line_chars": Limit("検索の結果の1行の長さ", "文字", 200, 50, 500, "RUDINEX_LINE_CHARS"),
     "search_file_mb": Limit("検索で読むファイルの大きさ", "MB", 1, 1, 100, "RUDINEX_SEARCH_FILE_MB"),
     "command_seconds": Limit("コマンドを止めるまでの時間", "秒", 60, 5, 600, "RUDINEX_COMMAND_SECONDS"),
+    "mcp_seconds": Limit("外の道具（MCP）を待つ時間", "秒", 60, 5, 600, "RUDINEX_MCP_SECONDS"),
     # 会話の部分（人の指示、AI の返事、道具の結果）がこれを超えたら、次の指示の前に AI に要約させて縮める
     "compact_tokens": Limit("会話を自動で縮めるトークン数（会話の部分）", "トークン", 40_000, 10_000, 1_000_000, "RUDINEX_COMPACT_TOKENS"),
 }

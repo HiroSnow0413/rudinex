@@ -15,7 +15,7 @@ from typing import Callable
 from rudinex import brain, limits
 from rudinex.conversation import trim
 from rudinex.parts import load_agents, map_tools
-from rudinex.safety import Approvals, inspect
+from rudinex.safety import Approvals, Seen, inspect
 from rudinex.tools import ToolEnv, declarations, run_tool, tool_icon
 
 
@@ -33,6 +33,7 @@ KIND_LABELS = {
     "agents_index": "サブエージェントの一覧",
     "agent_prompt": "サブエージェントの指示",
     "tools": "道具の説明書",
+    "mcp_tools": "MCP の道具の説明書",
     "user": "人の指示",
     "assistant": "AI の返事",
     "tool": "道具の結果",
@@ -67,7 +68,10 @@ def context_breakdown(system: list[dict], tools: list[dict], history: list[dict]
     合計は API が返した実数ですが、内訳は概算です。
     """
     messages = [{"kind": s["kind"], "label": s["label"], "text": s["text"]} for s in system]
-    messages.append({"kind": "tools", "label": "道具の説明書", "text": json.dumps(tools, ensure_ascii=False)})
+    outside = [t for t in tools if t["name"].startswith("mcp__")]  # 外のサーバーをつなぐと、束がどれだけ厚くなるかを分けて見せる
+    messages.append({"kind": "tools", "label": KIND_LABELS["tools"], "text": json.dumps([t for t in tools if t not in outside], ensure_ascii=False)})
+    if outside:
+        messages.append({"kind": "mcp_tools", "label": KIND_LABELS["mcp_tools"], "text": json.dumps(outside, ensure_ascii=False)})
     messages += history_messages(history)
 
     chars: dict[str, int] = {}
@@ -96,31 +100,39 @@ def run_agent(
     call: Callable | None = None,
     profile: dict | None = None,
     project: dict | None = None,
+    mcp=None,
+    seen: Seen | None = None,
 ) -> str:
     """指示を1つ受け取り、Agent Loop を回して最終回答を返す。history はその場で書き足す。
 
     workspace は AI がファイルを触れるフォルダ。rules は AGENTS.md と skills/ と agents/ を読むフォルダ（None なら workspace）。
     profile は名前のあるサブエージェントの設定 {"name", "body"（指示）, "tools"（None ならすべて）, "model"（None なら親と同じ）}。
     project は手元のプロジェクト（workspace の外）のときの {"name", "agents_md"}（brain.build_system_prompt を参照）。
+    mcp はつないだ外のサーバー（mcp_servers.Servers）。seen は AI がこの会話で読んだものの記録（親とサブエージェントで分け合う）。
     max_steps は問い合わせる回数の上限。省くと、画面の［設定］の値（settings の max_steps）。
     """
     call = call or brain.call_model
     rules = rules or workspace
+    seen = Seen() if seen is None else seen
+    if agent == "main":  # サブエージェントへの instruction は、親の AI が書いた文
+        seen.say(instruction)
     max_steps = limits.get(settings, "max_steps") if max_steps is None else max_steps
 
     def say(event: str, **data) -> None:  # 画面への知らせ。どのエージェントのものかを必ず付ける
         emit(event, {"agent": agent, **data})
 
     tools = declarations(rules) if agent == "main" else sub_tools(rules)  # 画面の［ツール］の設定を重ねた説明書
+    tools = tools + (mcp.declarations() if mcp else [])
     if profile and profile["tools"] is not None:  # 名前のあるサブエージェントは、選んだ道具だけ
         tools = [d for d in tools if d["name"] in profile["tools"]]
     given = {t["name"] for t in tools}
     env = ToolEnv(workspace, ask=lambda kind, detail: approvals.ask(agent, kind, detail), settings=settings, emit=emit, agent=agent, stop=stop, rules=rules,
-                  project=project)
+                  project=project, mcp=mcp, seen=seen)
     folder = "" if project or workspace.resolve() == rules.resolve() else workspace.name
     system = brain.build_system_prompt(rules, folder=folder, with_agents=agent == "main" and "delegate" in given,
                                        with_skills="use_skill" in given, with_edit="edit_file" in given,
-                                       with_search="search_files" in given, project=project)
+                                       with_search="search_files" in given, project=project,
+                                       with_mcp=any(name.startswith("mcp__") for name in given))
     if profile:  # 台本の最後に、そのサブエージェントへの指示（役割）を足す
         system.append({"kind": "agent_prompt", "label": f"サブエージェント {profile['name']} の指示", "text": profile["body"]})
     history.append({"role": "user", "text": instruction})
@@ -161,23 +173,39 @@ def run_agent(
             if stop.is_set():  # 停止が押されたら、残りの道具は動かさない（結果だけは AI に返す決まり）
                 history.append({"role": "tool", "name": c["name"], "result": "停止ボタンが押されたので、実行しませんでした。", "id": c.get("id")})
                 continue
-            say("tool_start", name=c["name"], args=c["args"], icon=tool_icon(rules, c["name"]))
+            owner = mcp.owner(c["name"]) if mcp and c["name"] in given else None  # 外のサーバーの道具なら {"server", "tool"}
+            where = {"mcp": owner} if owner else {}
+            say("tool_start", name=c["name"], args=c["args"], icon=tool_icon(rules, c["name"]), **where)
             if c["name"] not in given:  # 渡していない道具は動かさない（説明書にない道具を、AI が呼ぶこともあるため）
                 result = f"エラー: {c['name']} は、渡されていない道具なので使えません。"
             elif c["name"] == "delegate":
                 args = c["args"]
                 result = _delegate(str(args.get("task", "")), str(args.get("agent") or ""), emit=emit, approvals=approvals,
-                                   settings=settings, stop=stop, workspace=workspace, rules=rules, call=call, project=project)
+                                   settings=settings, stop=stop, workspace=workspace, rules=rules, call=call, project=project, mcp=mcp, seen=seen)
             else:
                 result = run_tool(c["name"], c["args"], env)
             result = _guard(result, c["name"], say=say, approvals=approvals, settings=settings)  # 柵：AI に渡す前に調べる
-            say("tool_end", name=c["name"], result=result)  # 結果はまるごと（最後の書き置きまで見えるように）
+            _remember(seen, c, owner, result)
+            say("tool_end", name=c["name"], result=result, **where)  # 結果はまるごと（最後の書き置きまで見えるように）
             history.append({"role": "tool", "name": c["name"], "result": result, "id": c.get("id")})
 
     say("limit", max_steps=max_steps)
     # 上限で止まっても、最後に書いた文章は返す（サブエージェントの報告が途中まででも親に届くように）
     last = next((h["text"] for h in reversed(history) if h["role"] == "assistant" and h["text"]), "")
     return f"{last}\n（ステップの上限に達したので、ここまでの報告です）" if last else ""
+
+
+def _remember(seen: Seen, call: dict, owner: dict | None, result: str) -> None:
+    """AI が読んだものを覚える（外のサーバーに渡す引数に、同じ文がないかを見るため）。
+
+    一覧（ファイルの名前）と、人の手順書（スキル）は覚えない。数えると、いつも出る警告になるため。
+    """
+    name = call["name"]
+    if owner:
+        seen.add(f"MCP の {owner['server']} の結果", result, owner["server"])
+    elif name not in ("list_files", "use_skill", "edit_file", "write_file"):
+        label = str(call["args"].get("path") or "") if name == "read_file" else ""
+        seen.add(label or {"search_files": "検索の結果", "run_command": "コマンドの出力", "delegate": "サブエージェントの報告"}.get(name, f"{name} の結果"), result)
 
 
 def _usage_event(reply: dict, model: str) -> dict:
@@ -209,7 +237,7 @@ def _guard(result: str, tool: str, *, say: Callable, approvals: Approvals, setti
     return result
 
 
-def _delegate(task: str, name: str, *, emit, approvals, settings, stop, workspace, rules, call, project=None) -> str:
+def _delegate(task: str, name: str, *, emit, approvals, settings, stop, workspace, rules, call, project=None, mcp=None, seen=None) -> str:
     """サブエージェント：まっさらな履歴で同じループを回し、最後の報告だけを親に返す。
 
     name があれば、agents/<name>.md の指示・道具・モデルで動く。なければ、名前のないサブエージェント（親と同じ道具とモデル）。
@@ -222,7 +250,7 @@ def _delegate(task: str, name: str, *, emit, approvals, settings, stop, workspac
         found = agents.get(name)
         if found is None:
             return f"エラー: {name} というサブエージェントはありません。あるのは: {', '.join(agents) or 'なし'}（agent を省くと、名前のないサブエージェントに任せます）"
-        mapped, _ = map_tools(found["tools"], [d["name"] for d in sub_tools(rules)])  # Claude Code の名前（Read など）も読み替える
+        mapped, _ = map_tools(found["tools"], [d["name"] for d in sub_tools(rules) + (mcp.declarations() if mcp else [])])  # Claude Code の名前（Read など）も読み替える
         profile = {
             "name": name,
             "body": found["body"],
@@ -233,7 +261,7 @@ def _delegate(task: str, name: str, *, emit, approvals, settings, stop, workspac
     emit("sub_start", {"agent": "sub", "task": task, "name": name, "icon": icon})
     result = run_agent(
         task, [], emit=emit, approvals=approvals, settings=settings, stop=stop, workspace=workspace, rules=rules,
-        agent="sub", max_steps=limits.get(settings, "sub_max_steps"), call=call, profile=profile, project=project,
+        agent="sub", max_steps=limits.get(settings, "sub_max_steps"), call=call, profile=profile, project=project, mcp=mcp, seen=seen,
     )
     result = result or "サブエージェントは報告を返さずに終わりました（ステップの上限、停止、またはエラー）。"
     emit("sub_end", {"agent": "sub", "result": result})

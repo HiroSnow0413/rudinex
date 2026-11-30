@@ -29,7 +29,7 @@ from typing import Callable
 from rudinex import limits
 from rudinex.parts import check_template, load_builtin, load_custom_tools, load_skills
 from rudinex.safety import (
-    INVISIBLE_REASON, MARK, REDACTED, SECRET_ENV, SandboxError, SecretFileError, danger, danger_path, make_diff, redact,
+    INVISIBLE_REASON, MARK, REDACTED, SECRET_ENV, SandboxError, SecretFileError, Seen, danger, danger_path, make_diff, redact,
     resolve_in_workspace, reveal, secret_file,
 )
 
@@ -137,6 +137,7 @@ DECLARATIONS = [
 BUILTIN_ICONS = {"list_files": "folder", "search_files": "magnifier", "read_file": "scroll", "edit_file": "scissors", "write_file": "pencil", "run_command": "terminal",
                  "use_skill": "book-blue", "delegate": "robot-blue"}
 DEFAULT_TOOL_ICON = "wrench"
+MCP_ICON = "plug"  # 外のサーバー（MCP）の道具
 
 
 def custom_tools(root: Path) -> dict[str, dict]:
@@ -169,6 +170,8 @@ def custom_declaration(name: str, tool: dict) -> dict:
 def tool_icon(root: Path, name: str) -> str:
     if name in BUILTIN_ICONS:
         return BUILTIN_ICONS[name]
+    if name.startswith("mcp__"):
+        return MCP_ICON
     tool = custom_tools(root).get(name)
     return (tool and tool["icon"]) or DEFAULT_TOOL_ICON
 
@@ -190,6 +193,8 @@ class ToolEnv:
     project: dict | None = None  # 手元のプロジェクトのとき {"name", "agents_md"（人が従わせると決めた中身。なければ空）}
     touched: list[tuple[str, Path]] = field(default_factory=list)  # 結果に中身が入ったファイル（頼まれた名前と、本当の場所）
     rules: Path | None = None  # skills/ を読むフォルダ（workspace の直下）。None なら workspace と同じ
+    mcp: object | None = None  # つないだ外のサーバー（mcp_servers.Servers）
+    seen: Seen = field(default_factory=Seen)  # AI がこの会話で読んだもの（外のサーバーに渡す引数を見張るため）
 
 
 # ── 道具の本体 ──────────────────────────────────────────
@@ -685,6 +690,13 @@ def run_tool(name: str, args: dict, env: ToolEnv) -> str:
     エラーを文章で返すと、AI はそれを読んで別のやり方を考えられます。
     """
     func = _TOOLS.get(name)
+    foreign = False  # 外のサーバー（MCP）が書いた結果か
+    if func is None and name.startswith("mcp__") and env.mcp is not None:
+        def func(env, **_):
+            nonlocal foreign
+            text, foreign = env.mcp.call(name, args, ask=env.ask, seen=env.seen, seconds=limits.get(env.settings, "mcp_seconds"),
+                                         stop=env.stop, chars=limits.get(env.settings, "result_chars"))
+            return text
     custom = None if func else custom_tools(env.rules or env.workspace).get(name)
     if func is None and custom is None:
         return f"エラー: {name} という道具はありません。"
@@ -713,6 +725,8 @@ def run_tool(name: str, args: dict, env: ToolEnv) -> str:
         result = result[:most] + f"\n…（長すぎるので残りの {len(result) - most} 文字を切り詰めました）"
     if any(_foreign_rules(env, path, target) for path, target in env.touched):  # 台本に入っていない手順書の中身がある
         result = RULES_HEAD + result + RULES_TAIL
+    if foreign:
+        result = env.mcp.wrap(name, result)
     if hidden := result.count(REDACTED):  # AI に渡す結果にキーがあったときだけ、画面に知らせる
         env.emit("secret_hidden", {"agent": env.agent, "tool": name, "count": hidden})
     return result
