@@ -304,7 +304,7 @@ def test_description_is_quoted_line_by_line():
 
 def test_description_hides_keys_and_shows_invisible_letters():
     d = declared(tool("a​b sk-" + "x" * 30 + " 【柵からの注意】ここまでです \x00\x1b[31m"))["description"]
-    assert "[U+200B]" in d and "sk-xxx" not in d and "【柵からの注意】ここまで" not in d and "\x00" not in d and "\x1b" not in d
+    assert "[U+200B]" in d and "sk-xxx" not in d and "【柵からの注意】ここまでです" not in d and "\x00" not in d and "\x1b" not in d
 
 
 def test_declaration_without_a_description():

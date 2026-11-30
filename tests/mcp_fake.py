@@ -59,6 +59,8 @@ def answer(m) -> None:
     if method == "tools/call":
         args = params.get("arguments") or {}
         text = str(args.get("text", ""))
+        if "result" in OPT:
+            return result(id_, {"content": [{"type": "text", "text": OPT["result"]}]})
         if text == "error":
             return error(id_, -32602, "だめな引数です")
         if text == "iserror":

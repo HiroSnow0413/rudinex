@@ -311,11 +311,17 @@ def refuse_args(args, *, port: int | None) -> str | None:
 KEY_REASON = "キーやトークンのような文字が入っています"
 
 
+def _outside_place(text: str) -> bool:
+    """作業フォルダの外のパスか。/ で始まるものは、この PC にある場所のときだけ（/reactjs/react.dev のような、資料の ID もあるため）。"""
+    return (bool(re.search(r"(^|[\s\"'=(])(\.\.([/\\]|\s|$)|~([/\\]|\s|$)|[a-z]:[\\/])|\$HOME\b|%USERPROFILE%", text, re.IGNORECASE))
+            or any(os.path.lexists("/" + top) for top in re.findall(r"(?:^|[\s\"'=(]|file:/)/([\w.-]+)(?=/)", text)))
+
+
 def arg_danger(args) -> list[str]:
     """引数の気をつけるところ（人が許可すれば送る）。コマンドではないので、curl のような言葉には当てない。"""
     reasons = []
     for text in leaves(args):
-        reasons += [r for r in danger(text) if r in (SECRET_REASON, OUTSIDE_REASON)] + danger_path(text)
+        reasons += [r for r in danger(text) if r == SECRET_REASON] + ([OUTSIDE_REASON] if _outside_place(text) else []) + danger_path(text)
         if any(p.search(text) for p in SECRET_PATTERNS):
             reasons.append(KEY_REASON)
     return list(dict.fromkeys(reasons))

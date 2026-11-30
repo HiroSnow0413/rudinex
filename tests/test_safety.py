@@ -531,9 +531,10 @@ def test_refuse_args_refuses_what_must_not_be_sent():
 
 
 def test_arg_danger_gives_reasons():
-    for bad in [".env", "conf/.env.local", "/Users/x/y.txt", "../a", "~/notes.txt", ".git/hooks/pre-commit", "sk-" + "a" * 30]:
+    for bad in [".env", "conf/.env.local", "/etc/passwd", "path=/etc/x/y", "C:\\Users\\me", "../a", "~/notes.txt", ".git/hooks/pre-commit", "sk-" + "a" * 30]:
         assert arg_danger({"a": ["b", {"c": bad}]}), bad
-    for good in ["how to use curl", "sudo とは何か", "rm -rf の意味", "https://example.com/a/b", "東京", ".env.example"]:
+    for good in ["how to use curl", "sudo とは何か", "rm -rf の意味", "https://example.com/a/b", "東京", ".env.example",
+                 "/reactjs/react.dev", "/vercel/next.js/v15"]:  # 資料の ID（この PC にない場所）に、毎回は出さない
         assert arg_danger({"q": good}) == [], good
 
 
