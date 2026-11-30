@@ -155,6 +155,7 @@ class Stdio:
         if not program or not os.path.isabs(program):  # Windows は、いる場所のプログラムを先に見つけることがある
             raise McpError(f"{command[0]} を起動できません（プログラムが見つかりません）。")
         self.on_message = lambda message: None  # サーバーからの要求と知らせ
+        self.on_close = lambda: None  # サーバーが、ひとりでに止まった
         self._waiting: dict = {}
         self._lock = threading.Lock()
         self._out: queue.Queue = queue.Queue()
@@ -191,12 +192,14 @@ class Stdio:
                 box = self._waiting.pop(message.get("id"), None) if isinstance(message.get("id"), int) else None
             if box:
                 box.put(message)
-        self.alive = False
+        ended, self.alive = self.alive, False  # こちらから閉じたときは、もう False になっている
         with self._lock:
             boxes, self._waiting = list(self._waiting.values()), {}
         for box in boxes:
             box.put(None)
         stream.close()
+        if ended:
+            self.on_close()
 
     def _write(self) -> None:
         stream = self._proc.stdin
@@ -325,6 +328,7 @@ class Http:
 
     def __init__(self, url: str, headers: dict[str, str]):
         self.on_message = lambda message: None
+        self.on_close = lambda: None  # ネットのサーバーは、つながりっぱなしではないので呼ばれない
         self.version = ""  # 古い版で決まった版（要求のヘッダーに付ける）
         self.alive = True
         self._url, self._headers, self._session = url, headers, ""

@@ -91,7 +91,7 @@ def answer(m) -> None:
         if text == "changed":
             send({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
         if text == "raw":
-            return result(id_, args.get("result"))
+            return result(id_, json.loads(args["json"]))
         return result(id_, {"resultType": "complete", "content": [{"type": "text", "text": text}]})
     if id_ is not None and method:
         error(id_, -32601, "no such method")
