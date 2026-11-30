@@ -1119,3 +1119,33 @@ def test_start_up_survives_an_unreadable_store(tmp_path, second):
     folders.STORE.parent.mkdir(parents=True, exist_ok=True)
     folders.STORE.mkdir()
     assert second().session.workspace == tmp_path
+
+
+# ── 手元の AGENTS.md を台本に入れる ──
+
+
+def test_project_rules_only_when_decided(srv, app, monkeypatch):
+    seen, events = [], events_of(srv)
+    monkeypatch.setattr(server, "run_agent", lambda *a, project=None, **k: seen.append(project))
+
+    def run():
+        srv.session.start("直して")
+        wait_for(lambda: not srv.session.running)
+        return seen[-1], [e["data"] for e in events() if e["event"] == "rules_changed"]
+
+    assert run() == (None, [])  # workspace
+    srv.session.switch(app)
+    assert run() == ({"name": "my-app", "agents_md": ""}, [])  # AGENTS.md がない
+    (app / "AGENTS.md").write_text("手元の決まり", encoding="utf-8")
+    project, notes = run()  # まだ決めていない
+    assert project["agents_md"] == "" and [n["name"] for n in notes] == ["my-app"] and notes[0]["error"] == ""
+    folders.decide(app, folders.rules(app)["sha256"], True)
+    assert run() == ({"name": "my-app", "agents_md": "手元の決まり"}, [])
+    (app / "AGENTS.md").write_text("変えた", encoding="utf-8")
+    project, notes = run()
+    assert project["agents_md"] == "" and len(notes) == 1
+    folders.decide(app, folders.rules(app)["sha256"], False)
+    assert run() == ({"name": "my-app", "agents_md": ""}, [])
+    (app / "AGENTS.md").write_bytes(b"\xff\xfe\x00")
+    project, notes = run()
+    assert project["agents_md"] == "" and "UTF-8" in notes[0]["error"]

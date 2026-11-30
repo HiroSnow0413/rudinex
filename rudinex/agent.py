@@ -95,11 +95,13 @@ def run_agent(
     max_steps: int | None = None,
     call: Callable | None = None,
     profile: dict | None = None,
+    project: dict | None = None,
 ) -> str:
     """指示を1つ受け取り、Agent Loop を回して最終回答を返す。history はその場で書き足す。
 
     workspace は AI がファイルを触れるフォルダ。rules は AGENTS.md と skills/ と agents/ を読むフォルダ（None なら workspace）。
     profile は名前のあるサブエージェントの設定 {"name", "body"（指示）, "tools"（None ならすべて）, "model"（None なら親と同じ）}。
+    project は手元のプロジェクト（workspace の外）のときの {"name", "agents_md"}（brain.build_system_prompt を参照）。
     max_steps は問い合わせる回数の上限。省くと、画面の［設定］の値（settings の max_steps）。
     """
     call = call or brain.call_model
@@ -114,10 +116,10 @@ def run_agent(
         tools = [d for d in tools if d["name"] in profile["tools"]]
     given = {t["name"] for t in tools}
     env = ToolEnv(workspace, ask=lambda kind, detail: approvals.ask(agent, kind, detail), settings=settings, emit=emit, agent=agent, stop=stop, rules=rules)
-    folder = "" if workspace.resolve() == rules.resolve() else workspace.name
+    folder = "" if project or workspace.resolve() == rules.resolve() else workspace.name
     system = brain.build_system_prompt(rules, folder=folder, with_agents=agent == "main" and "delegate" in given,
                                        with_skills="use_skill" in given, with_edit="edit_file" in given,
-                                       with_search="search_files" in given)
+                                       with_search="search_files" in given, project=project)
     if profile:  # 台本の最後に、そのサブエージェントへの指示（役割）を足す
         system.append({"kind": "agent_prompt", "label": f"サブエージェント {profile['name']} の指示", "text": profile["body"]})
     history.append({"role": "user", "text": instruction})
@@ -164,7 +166,7 @@ def run_agent(
             elif c["name"] == "delegate":
                 args = c["args"]
                 result = _delegate(str(args.get("task", "")), str(args.get("agent") or ""), emit=emit, approvals=approvals,
-                                   settings=settings, stop=stop, workspace=workspace, rules=rules, call=call)
+                                   settings=settings, stop=stop, workspace=workspace, rules=rules, call=call, project=project)
             else:
                 result = run_tool(c["name"], c["args"], env)
             result = _guard(result, c["name"], say=say, approvals=approvals, settings=settings)  # 柵：AI に渡す前に調べる
@@ -206,7 +208,7 @@ def _guard(result: str, tool: str, *, say: Callable, approvals: Approvals, setti
     return result
 
 
-def _delegate(task: str, name: str, *, emit, approvals, settings, stop, workspace, rules, call) -> str:
+def _delegate(task: str, name: str, *, emit, approvals, settings, stop, workspace, rules, call, project=None) -> str:
     """サブエージェント：まっさらな履歴で同じループを回し、最後の報告だけを親に返す。
 
     name があれば、agents/<name>.md の指示・道具・モデルで動く。なければ、名前のないサブエージェント（親と同じ道具とモデル）。
@@ -230,7 +232,7 @@ def _delegate(task: str, name: str, *, emit, approvals, settings, stop, workspac
     emit("sub_start", {"agent": "sub", "task": task, "name": name, "icon": icon})
     result = run_agent(
         task, [], emit=emit, approvals=approvals, settings=settings, stop=stop, workspace=workspace, rules=rules,
-        agent="sub", max_steps=limits.get(settings, "sub_max_steps"), call=call, profile=profile,
+        agent="sub", max_steps=limits.get(settings, "sub_max_steps"), call=call, profile=profile, project=project,
     )
     result = result or "サブエージェントは報告を返さずに終わりました（ステップの上限、停止、またはエラー）。"
     emit("sub_end", {"agent": "sub", "result": result})

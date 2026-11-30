@@ -307,6 +307,15 @@ class Session:
             self.running = False
             self.emit("idle", {"agent": "main"})
 
+    def _project(self) -> dict | None:
+        """手元のプロジェクトのとき、台本に入れるもの。AGENTS.md は、人が従わせると決めた中身のままのときだけ入れる。"""
+        if not self.outside:
+            return None
+        rules = folders.rules(self.workspace)
+        if rules and rules["decided"] is None:  # まだ決めていないか、決めたあとで変わった
+            self.emit("rules_changed", {"agent": "main", "name": self.workspace.name, "error": rules["error"]})
+        return {"name": self.workspace.name, "agents_md": rules["text"] if rules and rules["decided"] else ""}
+
     def _run(self, text: str) -> None:
         try:
             # 会話の部分がしきいを超えていたら、指示を送る前に縮める（失敗しても、指示はそのまま動かす）
@@ -315,7 +324,7 @@ class Session:
                 self.save()  # 要約を払ったので、指示の途中で止められても残るように、ここで書く（会話は要約1つで、組は崩れていない）
             run_agent(
                 text, self.history, emit=self.emit, approvals=self.approvals,
-                settings=self.settings, stop=self.stop, workspace=self.workspace, rules=self.root,
+                settings=self.settings, stop=self.stop, workspace=self.workspace, rules=self.root, project=self._project(),
             )
         except Exception as e:  # 想定外のエラーでも、画面が固まらないようにする
             self.emit("error", {"agent": "main", "message": f"想定外のエラー: {type(e).__name__}: {e}"})
