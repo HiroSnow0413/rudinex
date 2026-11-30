@@ -18,16 +18,22 @@ Client が、server/discover に答えるかどうかで見分けます（仕様
 どのサーバーにつなぐか、どの道具を AI に渡すかは mcp_servers.py、人の承認は tools.py と safety.py にあります。
 """
 
+import base64
+import http.client
 import json
 import os
 import queue
+import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 from rudinex import __version__
@@ -69,6 +75,14 @@ class LoginNeeded(McpError):
 
 class Unreachable(McpError):
     """つながらない。"""
+
+
+class HttpStatus(McpError):
+    """サーバーが、MCP のエラーではない失敗（500 など）を返した。"""
+
+
+class SessionLost(McpError):
+    """古い版のサーバーが、こちらとのつながりを忘れた。"""
 
 
 class Closed(McpError):
@@ -131,6 +145,9 @@ def sample_command() -> list[str]:
 
 class Stdio:
     """この PC で動かすサーバー。"""
+
+    web = False
+    version = ""
 
     def __init__(self, command: list[str], env: dict[str, str]):
         env = {**base_env(), **env}
@@ -250,6 +267,210 @@ class Stdio:
         shutil.rmtree(self._folder, ignore_errors=True)
 
 
+# ── ネットのサーバー ────────────────────────────────────
+
+TOKEN = re.compile(r"[A-Za-z0-9!#$%&'*+.^_`|~-]+")  # HTTP のヘッダーの名前に使える文字
+SSE_START = (b"event:", b"data:", b"id:", b"retry:", b":")
+
+
+def header_value(value) -> str:
+    """引数の値を、HTTP のヘッダーに入れられる形にする（ASCII の文字だけでなければ、Base64）。"""
+    text = ("true" if value else "false") if isinstance(value, bool) else str(value)
+    plain = re.fullmatch(r"[\x20-\x7e\t]*", text) and text == text.strip() and not (text.startswith("=?base64?") and text.endswith("?="))
+    return text if plain else f"=?base64?{base64.b64encode(text.encode('utf-8', 'replace')).decode()}?="
+
+
+def header_params(schema) -> list[tuple[tuple[str, ...], str]] | None:
+    """道具の説明書の x-mcp-header（この引数はヘッダーにも写す、という印）。(引数の場所, ヘッダーの名前) の並び。決まりに合わなければ None。"""
+    found: list[tuple[tuple[str, ...], str]] = []
+
+    def walk(node, path: tuple[str, ...] | None) -> bool:  # path が None：properties だけではたどれない場所
+        if isinstance(node, list):
+            return all(walk(x, None) for x in node)
+        if not isinstance(node, dict):
+            return True
+        if "x-mcp-header" in node:
+            name = node["x-mcp-header"]
+            if not path or node.get("type") not in ("string", "integer", "boolean") or not isinstance(name, str) or not TOKEN.fullmatch(name):
+                return False
+            found.append((path, name))
+        for key, value in node.items():
+            if key == "properties" and isinstance(value, dict) and path is not None:
+                if not all(walk(v, (*path, str(k))) for k, v in value.items()):
+                    return False
+            elif key != "x-mcp-header" and not walk(value, None):
+                return False
+        return True
+
+    try:
+        ok = walk(schema, ())
+    except RecursionError:
+        return None
+    names = [name.casefold() for _, name in found]
+    return found if ok and len(names) == len(set(names)) else None
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """リダイレクトに付いていかない（貼ったキーが、別のところへ渡らないように）。"""
+
+    def redirect_request(self, *args):
+        return None
+
+
+class Http:
+    """ネットにあるサーバー。1つの要求を、1つの POST で送る。"""
+
+    web = True
+    stderr = ""
+
+    def __init__(self, url: str, headers: dict[str, str]):
+        self.on_message = lambda message: None
+        self.version = ""  # 古い版で決まった版（要求のヘッダーに付ける）
+        self.alive = True
+        self._url, self._headers, self._session = url, headers, ""
+        self._opener = urllib.request.build_opener(_NoRedirect)
+
+    def _post(self, message: dict | None, headers: dict | None, seconds: float, method: str = "POST"):
+        extra = {"MCP-Protocol-Version": self.version} if self.version else {}
+        if self._session:
+            extra["Mcp-Session-Id"] = self._session
+        request = urllib.request.Request(self._url, None if message is None else json.dumps(message).encode(), method=method, headers={
+            **self._headers, "User-Agent": f"rudinex/{__version__}", **extra, **(headers or {}),
+            "Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
+        return self._opener.open(request, timeout=max(1.0, seconds))
+
+    def _later(self, message: dict) -> None:
+        """答えの要らないものを送る（失敗しても、そのまま続ける）。"""
+        try:
+            self._post(message, None, 10).close()
+        except (OSError, ValueError, http.client.HTTPException):
+            pass
+
+    def send(self, message: dict) -> None:
+        if message.get("method"):  # 知らせは、次の要求より先に届くように、送り終えるまで待つ
+            self._later(message)
+        else:
+            threading.Thread(target=self._later, args=(message,), daemon=True).start()
+
+    def cancel(self, message: dict, era: str) -> None:
+        if era == "legacy":  # 新しい版では、切ることが中止の合図になる
+            threading.Thread(target=self._later, args=(message,), daemon=True).start()
+
+    def request(self, message: dict, deadline: float, stop=None, headers: dict | None = None) -> dict:
+        if not self.alive:
+            raise Closed("サーバーとのつながりを切りました。")
+        box: queue.Queue = queue.Queue()
+        job = {"cancelled": False, "response": None}
+        threading.Thread(target=self._exchange, args=(message, headers, deadline, box, job), daemon=True).start()
+        try:
+            answer = _wait(box, deadline, stop)
+        except McpError:
+            job["cancelled"] = True
+            self._cut(job["response"])
+            raise
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    @staticmethod
+    def _cut(response) -> None:
+        """読んでいる途中のつながりを切る（読む係のスレッドを、待ちから起こす）。"""
+        try:
+            response.fp.raw._sock.shutdown(socket.SHUT_RDWR)
+        except (AttributeError, OSError):
+            pass
+
+    def _exchange(self, message: dict, headers: dict | None, deadline: float, box: queue.Queue, job: dict) -> None:
+        try:
+            box.put(self._answer(message, headers, deadline, job))
+        except McpError as e:
+            box.put(e)
+        except TimeoutError:
+            box.put(TimedOut("時間内に答えがありませんでした。" + STILL_RUNNING))
+        except urllib.error.URLError as e:
+            timed_out = isinstance(e.reason, TimeoutError)
+            box.put(TimedOut("時間内に答えがありませんでした。" + STILL_RUNNING) if timed_out else
+                    Unreachable(f"サーバーにつながりません（{getattr(e.reason, 'strerror', None) or type(e.reason).__name__}）。"))
+        except (OSError, http.client.HTTPException, ValueError):
+            box.put(Closed("サーバーからの答えが、途中で切れました。"))
+
+    def _answer(self, message: dict, headers: dict | None, deadline: float, job: dict) -> dict:
+        try:
+            response = self._post(message, headers, deadline - time.monotonic())
+        except urllib.error.HTTPError as e:
+            response = e
+        with response:
+            job["response"] = response
+            if job["cancelled"]:
+                self._cut(response)
+                raise Closed("待つのをやめました。")
+            status = response.status
+            if status in (401, 403):
+                raise LoginNeeded(f"ログインか、キーが要るサーバーです（{status}）。キーがあれば、外して、キーを入れて付け直してください。"
+                                  "ブラウザでログインするサーバーには、まだ対応していません。")
+            if 300 <= status < 400:
+                raise HttpStatus(f"サーバーが、別の場所へ移るように言いました（{status}）。安全のため、付いていきません。正しい URL を貼ってください。")
+            answer = None
+            for found in self._messages(response, job):
+                if "method" in found:
+                    self.on_message(found)
+                elif found.get("id") == message["id"] or (found.get("id") is None and "error" in found):
+                    answer = found
+                    break
+            if status == 200:
+                if message.get("method") == "initialize":
+                    self._session = response.headers.get("Mcp-Session-Id") or ""
+                if answer is None:
+                    raise McpError("サーバーから、読めない答えが届きました。")
+                return answer
+            if answer is not None and isinstance(answer.get("error"), dict):
+                return answer
+            if status == 404 and self._session:
+                raise SessionLost("サーバーが、こちらとのつながりを忘れました。")
+            raise HttpStatus(f"サーバーが失敗を返しました（{status}）。")
+
+    def _messages(self, response, job: dict):
+        """答えの本文を、メッセージに分ける。JSON が1つか、SSE（「data: JSON」の行と、空の行の区切り）。"""
+        sse = (response.headers.get("Content-Type") or "").split(";")[0].strip().lower() == "text/event-stream"
+        first, total, rest, data = True, 0, b"", []
+        whole: list[bytes] = []
+        while chunk := response.read1(65536):
+            total += len(chunk)
+            if job["cancelled"]:
+                raise Closed("待つのをやめました。")
+            if total > MAX_BYTES:
+                raise McpError("サーバーの答えが大きすぎるので、切りました。")
+            if first:
+                first, sse = False, sse or (not response.headers.get("Content-Type") and chunk.lstrip().startswith(SSE_START))
+            if not sse:
+                whole.append(chunk)
+                continue
+            *lines, rest = (rest + chunk).split(b"\n")
+            for line in lines:
+                line = line.rstrip(b"\r")
+                if line.startswith(b"data:"):
+                    data.append(line[5:].removeprefix(b" "))
+                elif not line and data:
+                    if message := _parse(b"\n".join(data)):
+                        yield message
+                    data = []
+        if sse:
+            line = rest.rstrip(b"\r")
+            data += [line[5:]] if line.startswith(b"data:") else []
+            whole = [b"\n".join(data)]
+        if message := _parse(b"".join(whole)):
+            yield message
+
+    def close(self) -> None:
+        self.alive = False
+        if self._session:  # 古い版：終わったことを伝える
+            try:
+                self._post(None, None, 3, method="DELETE").close()
+            except (OSError, ValueError, http.client.HTTPException):
+                pass
+            self._session = ""
+
+
 class Client:
     """1つのサーバーとのやりとり。新しい版か古い版かを見分け、道具の一覧を取り、道具を呼ぶ。"""
 
@@ -292,9 +513,11 @@ class Client:
                 return self._older(supported, stop)
             if e.code in (-32020, -32021):  # 新しい版のサーバーのエラー。古い版のあいさつはしない
                 raise McpError(f"サーバーにつながりませんでした（{e.code}）。") from e
+        except HttpStatus:  # 新しい版を知らないサーバーは、本文のない 400 などを返す
+            pass
         try:
             self._initialize(LEGACY[0], INITIALIZE_SECONDS, stop)
-        except RpcError:
+        except (RpcError, HttpStatus):
             if not late:
                 raise
             self._discover(stop)  # 起動に時間がかかった、新しい版だけのサーバー
@@ -313,6 +536,7 @@ class Client:
         self._initialize(version, INITIALIZE_SECONDS, stop)
 
     def _initialize(self, version: str, seconds: float, stop=None) -> None:
+        self.transport.version = ""  # あいさつには、まだ版を付けない
         params = {"protocolVersion": version, "capabilities": {}, "clientInfo": META["io.modelcontextprotocol/clientInfo"]}
         result = self._request("initialize", params, seconds, stop, era="legacy")
         if result.get("protocolVersion") not in LEGACY:
@@ -333,7 +557,15 @@ class Client:
             self._changed = True
 
     def _request(self, method: str, params: dict, seconds: float, stop=None, *, era: str = "", headers: dict | None = None) -> dict:
-        era = era or self.era
+        try:
+            return self._once(method, params, seconds, stop, era=era or self.era, headers=headers)
+        except SessionLost:  # 古い版：つなぎ直して、1回だけ送り直す
+            if method == "initialize":
+                raise
+            self._initialize(self.transport.version or LEGACY[0], INITIALIZE_SECONDS, stop)
+            return self._once(method, params, seconds, stop, era="legacy", headers=headers)
+
+    def _once(self, method: str, params: dict, seconds: float, stop, *, era: str, headers: dict | None) -> dict:
         with self._lock:
             self._next += 1
             number = self._next
@@ -365,7 +597,8 @@ class Client:
         for _ in range(MAX_PAGES):
             result = self._request("tools/list", {"cursor": cursor} if cursor else {}, deadline - time.monotonic(), stop)
             page = result.get("tools")
-            tools += [t for t in page if isinstance(t, dict) and isinstance(t.get("name"), str) and t["name"]] if isinstance(page, list) else []
+            tools += [t for t in page if isinstance(t, dict) and isinstance(t.get("name"), str) and t["name"]
+                      and (not self.transport.web or header_params(t.get("inputSchema")) is not None)] if isinstance(page, list) else []
             if type(result.get("ttlMs")) in (int, float):
                 ttl = result["ttlMs"] / 1000
             cursor = result.get("nextCursor")
@@ -376,9 +609,16 @@ class Client:
     def call_tool(self, name: str, args: dict, *, seconds: float, stop=None, schema: dict | None = None) -> dict:
         """道具を呼び、結果（content など）を返す。"""
         params, deadline = {"name": name, "arguments": args}, time.monotonic() + seconds
+        headers = {"Mcp-Name": header_value(name)}
+        for path, header in header_params(schema) or []:
+            value = args
+            for key in path:
+                value = value.get(key) if isinstance(value, dict) else None
+            if isinstance(value, (str, int)):
+                headers[f"Mcp-Param-{header}"] = header_value(value)
         for _ in range(MAX_STATE + 1):
             try:
-                result = self._request("tools/call", params, deadline - time.monotonic(), stop)
+                result = self._request("tools/call", params, deadline - time.monotonic(), stop, headers=headers if self.era == "modern" else None)
             except RpcError as e:
                 if e.code == -32021:  # 途中で人に聞く機能が要る、と断られた
                     raise McpError(NO_INPUT) from e
