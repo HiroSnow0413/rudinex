@@ -1143,6 +1143,7 @@ const GUARD_DOES = [
   "道具の結果から API キーと ChatGPT のログイン情報（トークン）を伏せる",
   "見えない文字を [U+…] の印に変える",
   "AI への指示のような文を見つけたら、AI と あなたに知らせ、ゆるめていた守りを元に戻す",
+  "人が「従わせる」と決めていない手元の AGENTS.md は読ませず、ほかの手順書（CLAUDE.md など）は、従わないように注意書きで挟む",
   "危ないコマンドと書き込み先は、理由を出し、全て許可の間も確かめる",
 ];
 // 答えていない承認カードが残っていなければ、柵の点滅を止める
@@ -1541,6 +1542,12 @@ const HANDLERS = {
     addMsg(h("div", { class: "note warn" }, d.error ? `${d.name} の AGENTS.md を、台本に入れていません：${d.error}`
       : `${d.name} の AGENTS.md を、台本に入れていません（まだ決めていないか、決めたあとで中身が変わりました）。`,
       d.error ? null : h("button", { class: "btn decide-rules", type: "button", onclick: decideRules }, "中身を見て決める")));
+  },
+  rules_refused(d) {
+    S.guardLog.push(`従わせると決めていない手順書なので止めました：${d.path}`);
+    guardAlert("従わせない手順書です");
+    note(`柵が止めました：${d.path} は、あなたが従わせると決めていない手順書なので、AI に読ませません。決め直すには、部屋のドアを押してください。`, "warn");
+    if (S.selected === "guard") renderInspector();
   },
   secret_file(d) {
     S.guardLog.push(`秘密の入ったファイルなので止めました：${d.path}（${d.tool}）`);

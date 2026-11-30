@@ -2116,6 +2116,14 @@ def check_secret_file_note(r: Room):
 
 
 @check
+def check_rules_refused_note(r: Room):
+    r.open()
+    r.emit("rules_refused", path="AGENTS.md")
+    r.until("document.querySelector('#guard').classList.contains('shake')", 1.0, "柵が揺れない")
+    r.until("document.querySelector('#messages').innerText.includes('従わせると決めていない手順書')", why="チャットに出ない")
+
+
+@check
 def check_project_commands_always_ask(r: Room):
     # 手元のプロジェクトでは、全て許可の間もコマンドを聞く。［全て許可］は、コマンドには出さない
     app = make_app(r)

@@ -598,3 +598,20 @@ def test_project_rules_reach_parent_and_sub(tmp_path):
     for system, hist in sent:
         assert any(s["text"].endswith("手元の決まり") for s in system) and "直下" not in system[0]["text"]
         assert "secret-user-name" not in str(system) and "secret-user-name" not in str(hist) and "workspace の決まり" not in str(system)
+
+
+def test_undecided_project_rules_cannot_be_read_by_parent_or_sub(tmp_path):
+    root, app = tmp_path / "workspace", tmp_path / "my-app"
+    root.mkdir()
+    app.mkdir()
+    (app / "AGENTS.md").write_text("手元の決まり", encoding="utf-8")
+    seen = []
+
+    def call(system, hist, tools, model):
+        seen.append(str([{k: v for k, v in h.items()} for h in hist]))
+        if hist[0]["text"] == "x" and len(hist) == 3:
+            return reply(tool_calls=[{"name": "delegate", "args": {"task": "調べて"}}])
+        return reply(tool_calls=[{"name": "read_file", "args": {"path": "AGENTS.md"}}]) if len(hist) == 1 else reply(text="終わり")
+
+    run_agent("x", [], **{**deps(app), "rules": root}, call=call, project={"name": "my-app", "agents_md": ""})
+    assert len(seen) == 5 and not any("手元の決まり" in s for s in seen)

@@ -115,7 +115,8 @@ def run_agent(
     if profile and profile["tools"] is not None:  # 名前のあるサブエージェントは、選んだ道具だけ
         tools = [d for d in tools if d["name"] in profile["tools"]]
     given = {t["name"] for t in tools}
-    env = ToolEnv(workspace, ask=lambda kind, detail: approvals.ask(agent, kind, detail), settings=settings, emit=emit, agent=agent, stop=stop, rules=rules)
+    env = ToolEnv(workspace, ask=lambda kind, detail: approvals.ask(agent, kind, detail), settings=settings, emit=emit, agent=agent, stop=stop, rules=rules,
+                  project=project)
     folder = "" if project or workspace.resolve() == rules.resolve() else workspace.name
     system = brain.build_system_prompt(rules, folder=folder, with_agents=agent == "main" and "delegate" in given,
                                        with_skills="use_skill" in given, with_edit="edit_file" in given,
