@@ -2,7 +2,7 @@
 
 置き場所は ~/.config/rudinex/conversations/（ChatGPT のログインと同じ、AI の道具の手が届かないところ）。
 workspace の中に置くと、AI が会話を書き換えて、次の起動で「人の指示」を足せてしまうため。
-workspace ごとに1つのファイル（<workspace の名前>-<場所から作った12文字>.json）。
+作業フォルダごとに1つのファイル（<フォルダの名前>-<場所から作った12文字>.json）。フォルダを変えると、そのフォルダの会話に切り替わる。
 
 ファイルの中身（開けば読める JSON）：
   history  AI に送る会話。その会社の返事そのもの（raw）は入れない
@@ -14,6 +14,7 @@ workspace ごとに1つのファイル（<workspace の名前>-<場所から作�
 import hashlib
 import json
 import os
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -21,10 +22,18 @@ DIR = Path.home() / ".config" / "rudinex" / "conversations"
 VERSION = 1
 
 
-def path_for(root: Path) -> Path:
-    """その workspace の会話のファイル。名前が同じでも、場所が違えば別のファイル。"""
-    digest = hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:12]
-    return DIR / f"{root.name}-{digest}.json"
+def path_for(root: Path, folder: Path | None = None) -> Path:
+    """その作業フォルダの会話のファイル。名前が同じでも、場所が違えば別のファイル。
+
+    手元のプロジェクト（workspace の外）は、workspace の場所も混ぜる
+    （別の場所の Rudinex で同じプロジェクトを開いても、同じファイルを上書きし合わないように）。
+    """
+    folder = folder or root
+    place, base = folder.resolve(), root.resolve()
+    key = str(place) if place.is_relative_to(base) else f"{base}\0{place}"
+    digest = hashlib.sha256(key.encode()).hexdigest()[:12]
+    name = re.sub(r"[^\w\- ]", "_", folder.name)[:50]  # 名前は、人が見て分かるようにするためだけ
+    return DIR / f"{name}-{digest}.json"
 
 
 def trim(item: dict) -> dict:
@@ -36,13 +45,12 @@ def trim(item: dict) -> dict:
     return {"role": "tool", "name": item["name"]}
 
 
-def save(root: Path, *, folder: str, earlier: list[dict], history: list[dict], context: dict | None) -> None:
+def save(root: Path, *, folder: Path, earlier: list[dict], history: list[dict], context: dict | None) -> None:
     """本人だけが読める形で書く。一時ファイルに書いてから置き換える（書いている途中で落ちても、壊れたファイルを残さない）。"""
-    path = path_for(root)
+    path = path_for(root, folder)
     data = {
         "version": VERSION,
-        "root": str(root.resolve()),
-        "folder": folder,
+        "root": str(folder.resolve()),
         "saved_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         "earlier": earlier,
         "history": [{k: v for k, v in h.items() if k != "raw"} for h in history],
@@ -102,13 +110,31 @@ def _valid(data) -> bool:
     )
 
 
-def load(root: Path) -> dict:
-    """保存した会話。ない、壊れているときは空。
+def migrate(root: Path, folders: list[str]) -> Path | None:
+    """前の形（workspace に1つのファイルで、folder に作業フォルダの名前）を、そのフォルダのファイルに移す。移したら、そのフォルダ。
+
+    移り先にもう会話があれば、古いほうを <名前>.old.json に変えて残す。そのフォルダがもうなければ、移さない。
+    """
+    path = path_for(root)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):  # ない、壊れている（壊れたものは、load が知らせる）
+        return None
+    name = data.get("folder") if _valid(data) else ""
+    if not name or name not in folders:
+        return None
+    target = path_for(root, root / name)
+    os.replace(path, path.with_name(path.stem + ".old.json") if target.exists() else target)
+    return root / name
+
+
+def load(root: Path, folder: Path | None = None) -> dict:
+    """その作業フォルダの、保存した会話。ない、壊れているときは空。folder は、前の形のファイルにある作業フォルダの名前。
 
     壊れたファイルは <名前>.broken.json に名前を変えて残し（次の保存で上書きしないため）、broken にそのパスを入れる。
     """
     empty = {"folder": "", "earlier": [], "history": [], "context": None, "saved_at": None, "broken": None}
-    path = path_for(root)
+    path = path_for(root, folder)
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except OSError:  # ない（読めない）

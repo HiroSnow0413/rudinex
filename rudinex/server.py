@@ -35,7 +35,7 @@ from urllib.parse import parse_qs, urlparse
 
 from dotenv import load_dotenv, set_key
 
-from rudinex import __version__, chatgpt, conversation, limits
+from rudinex import __version__, chatgpt, conversation, folders, limits
 from rudinex.agent import can_compact, compact, conversation_tokens, run_agent, sub_tools
 from rudinex.brain import (
     auth_method, available_models, key_hint, maker, model_name, openai_auth, openai_key_hint, price_page, reset_client,
@@ -109,12 +109,16 @@ def open_in_os(path: Path, reveal: bool = False) -> None:
     subprocess.run(command, timeout=10, capture_output=True)
 
 
+class BusyError(Exception):
+    """AI が動いているので、いまはできない。"""
+
+
 class Session:
     """1台のPCで1人が使う前提の、ただ1つの会話。指示が終わるたびにファイルに残し、起動したときに戻す（conversation.py）。"""
 
     def __init__(self, workspace: Path):
         self.root = workspace  # workspace フォルダ。AGENTS.md と skills/ はいつもここから読む
-        self.workspace = workspace  # AI がファイルを触れるフォルダ（root か、その中のフォルダ）
+        self.workspace = workspace  # AI がファイルを触れるフォルダ（root か、その中のフォルダか、手元のプロジェクト）
         self.history: list[dict] = []
         self.earlier: list[dict] = []  # 縮める前のやりとり。チャットに出すためだけのもので、AI には送らない
         self.totals = {"input": 0, "cached": 0, "output": 0, "thoughts": 0, "cost_usd": 0.0, "cost_known": True}
@@ -138,27 +142,89 @@ class Session:
         self._restore()
 
     def _restore(self) -> None:
-        """前回の会話と作業フォルダ、最後に送った中身の内訳を戻す。"""
-        data = conversation.load(self.root)
+        """前回の作業フォルダと、そのフォルダの会話、最後に送った中身の内訳を戻す。"""
+        try:
+            moved = conversation.migrate(self.root, self.folders())
+            if moved:
+                folders.set_last(self.root, moved.resolve())
+        except OSError:  # 移せなくても、起動は止めない
+            pass
+        self.workspace, missing = self._last_folder()
+        self._enter(conversation.load(self.root, self.workspace), missing)
+
+    def _last_folder(self) -> tuple[Path, str]:
+        """最後に使った作業フォルダと、戻れなかったときのその名前（消された、選べなくなった、一覧から外した）。"""
+        saved = folders.last(self.root)
+        last = Path(saved)
+        if not saved or last == self.root.resolve():
+            return self.root, ""
+        if last.parent == self.root.resolve() and last.name in self.folders():
+            return self.root / last.name, ""
+        if any(p["path"] == saved for p in folders.projects()):  # 人が確かめたものだけ
+            try:
+                return folders.check(saved, root=self.root), ""
+            except folders.FolderError:
+                pass
+        return self.root, last.name
+
+    def _enter(self, data: dict, missing: str = "") -> None:
+        """読み込んだ会話を、いまの会話にする。手元のプロジェクトなら、守りを強くする。"""
         self.broken = data["broken"]
         self.history, self.earlier, self.last_context = data["history"], data["earlier"], data["context"]
-        folder, missing = data["folder"], ""
-        if folder in self.folders():
-            self.workspace = self.root / folder
-        elif folder:
-            missing = folder  # 消された、名前が変わった。workspace で始める
+        missing = missing or data["folder"]  # 前の形で、そのフォルダがもうない
         count = len(self.earlier) + len(self.history)
-        self.restored = {"saved_at": data["saved_at"], "count": count, "folder_missing": missing} if count else None
+        self.restored = {"saved_at": data["saved_at"], "count": count, "folder_missing": missing} if count or missing else None
+        self.approvals.ask_commands = self.outside
+        if self.outside:  # workspace でゆるめた守りを、手元のプロジェクトに持ち込まない
+            self.settings["confirm_write"] = True
+
+    def _write(self) -> None:
+        conversation.save(self.root, folder=self.workspace, earlier=self.earlier, history=self.history, context=self.last_context)
 
     def save(self) -> None:
         """会話をファイルに残す。書けなくても AI は止めず、画面に知らせる。"""
         try:
-            conversation.save(self.root, folder=self.folder_name(), earlier=self.earlier, history=self.history, context=self.last_context)
+            self._write()
         except OSError as e:
             self.emit("error", {"agent": "main", "message": f"会話を保存できませんでした（{e.strerror or e}）。起動し直すと、この会話は戻りません。"})
 
+    @property
+    def outside(self) -> bool:
+        """手元のプロジェクト（workspace の外のフォルダ）を触っているか。"""
+        return not self.workspace.resolve().is_relative_to(self.root.resolve())
+
     def folder_name(self) -> str:
-        return "" if self.workspace == self.root else self.workspace.name
+        """workspace の中で選んだフォルダの名前。workspace そのものと、手元のプロジェクトのときは空。"""
+        return "" if self.workspace == self.root or self.outside else self.workspace.name
+
+    def begin(self) -> bool:
+        """「実行中」を確保する（別のタブの指示と重ならないように）。もう実行中なら False。"""
+        with self._lock:
+            if self.running:
+                return False
+            self.running = True
+            return True
+
+    def switch(self, target: Path) -> None:
+        """作業フォルダを変える。いまの会話を保存し、変えた先の会話に切り替える。
+
+        先に保存と読み込みを済ませ、全部できたら変える（保存に失敗したら、変えずに OSError。会話が消えないように）。
+        """
+        if not self.begin():
+            raise BusyError
+        try:
+            if self.history or self.earlier or conversation.path_for(self.root, self.workspace).exists():
+                self._write()
+            data = conversation.load(self.root, target)
+            if not target.resolve().is_relative_to(self.root.resolve()):
+                folders.remember(target)
+            folders.set_last(self.root, target.resolve())
+            self.approvals.allow_all(False)
+            self.workspace = target
+            self._enter(data)
+        finally:
+            self.running = False
+        self.emit("folder", {"agent": "main"})
 
     def emit(self, event: str, data: dict) -> None:
         """知らせを、つながっている画面すべてに配る。"""
@@ -474,6 +540,8 @@ class Handler(BaseHTTPRequestHandler):
             text = str(body.get("text", "")).strip()
             if not text:
                 return self._send(HTTPStatus.BAD_REQUEST, "指示が空です".encode())
+            if not session.workspace.is_dir():  # 消された、外付けのディスクが外れた（書き込みで、空のフォルダを作り直さないように）
+                return self._send(HTTPStatus.CONFLICT, "作業フォルダが見つかりません。消されたか、ディスクが外れているかもしれません。作業フォルダを選び直してください".encode())
             if not session.start(text):
                 return self._send(HTTPStatus.CONFLICT, "まだ前の指示を実行中です".encode())
             return self._json({"ok": True})
@@ -485,9 +553,12 @@ class Handler(BaseHTTPRequestHandler):
             session.approvals.cancel_all()  # 承認待ちは「拒否」で解く
             return self._json({"ok": True})
         if path == "/reset":
-            if session.running:
+            if not session.begin():
                 return self._send(HTTPStatus.CONFLICT, "実行中はリセットできません".encode())
-            session.reset()
+            try:
+                session.reset()
+            finally:
+                session.running = False
             return self._json({"ok": True})
         if path == "/compact":
             status = session.start_compact()
@@ -594,10 +665,20 @@ class Handler(BaseHTTPRequestHandler):
             elif not target.is_dir():
                 return bad("そのフォルダはありません")
             target = session.root / name
+        return self._switch(target)
+
+    def _switch(self, target: Path) -> None:
+        """作業フォルダを変えて、答えを返す。前のフォルダのファイルはもう触れないので、会話もそのフォルダのものに切り替わる。"""
+        session = self.server.session
         if target != session.workspace:
-            session.workspace = target
-            session.reset()  # 前のフォルダのファイルはもう触れないので、その話は持ち越さない
-        return self._json({"ok": True, "folder": name})
+            try:
+                session.switch(target)
+            except BusyError:
+                return self._send(HTTPStatus.CONFLICT, "AI が動いている間は、作業フォルダを変えられません".encode())
+            except OSError as e:
+                text = f"会話を保存できないので、作業フォルダを変えませんでした（{e.strerror or type(e).__name__}）"
+                return self._send(HTTPStatus.INTERNAL_SERVER_ERROR, text.encode())
+        return self._json({"ok": True, "folder": session.folder_name()})
 
     def _open(self, body: dict) -> None:
         """作業フォルダか、その中のファイルを OS で開く。"""

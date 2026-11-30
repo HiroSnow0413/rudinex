@@ -172,7 +172,10 @@ def _load() -> dict:
         data = None
     if not (isinstance(data, dict) and data.get("version") == VERSION and isinstance(data.get("projects", []), list)
             and isinstance(data.get("last", {}), dict)):
-        os.replace(STORE, STORE.with_name("folders.broken.json"))
+        try:
+            os.replace(STORE, STORE.with_name("folders.broken.json"))
+        except OSError:  # 名前を変えられなくても、起動は止めない
+            pass
         data = {}
     items = [p for p in data.get("projects", []) if isinstance(p, dict) and isinstance(p.get("path"), str)]
     return {

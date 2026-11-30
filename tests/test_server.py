@@ -10,7 +10,7 @@ from urllib.parse import parse_qsl, urlparse
 
 import pytest
 
-from rudinex import brain, chatgpt, conversation, server
+from rudinex import brain, chatgpt, conversation, folders, server
 from rudinex.limits import LIMITS
 from rudinex.server import make_server
 
@@ -225,10 +225,11 @@ def test_folders_list_and_switch(srv, tmp_path):
     assert (st["folder"], st["folders"], st["root_name"]) == ("", ["weather"], tmp_path.name)
     assert request(srv, "POST", "/folder", {"name": "weather"}).status == 200
     assert srv.session.workspace == tmp_path / "weather"
-    assert srv.session.history == []  # 前のフォルダの話は持ち越さない
+    assert srv.session.history == []  # 前のフォルダの話は持ち越さない（前のフォルダのファイルに残る）
     assert state_of(srv)["folder"] == "weather"
     assert request(srv, "POST", "/folder", {"name": ""}).status == 200  # 空なら workspace そのもの
     assert srv.session.workspace == tmp_path
+    assert srv.session.history == [{"role": "user", "text": "前の話"}]  # 戻ると、続きから話せる
 
 
 def test_new_folder_is_created(srv, tmp_path):
@@ -956,3 +957,165 @@ def test_state_tells_which_sub_is_working(srv):
     srv.session.emit("sub_start", start)
     srv.session.emit("idle", {"agent": "main"})  # 想定外のエラーで、sub_end が出ないまま終わったとき
     assert sub() is None
+
+
+# ── 会話をフォルダごとに残す ──
+
+
+@pytest.fixture
+def app():
+    """手元のプロジェクト（作り物のホームの中の my-app）。"""
+    path = folders.HOME / "projects" / "my-app"
+    path.mkdir(parents=True)
+    return path
+
+
+def talk(session, *texts):
+    session.history[:] = [{"role": "user", "text": t} for t in texts]
+
+
+def events_of(srv):
+    q = queue.Queue()
+    srv.session.subscribe(q)
+    return lambda: [json.loads(q.get()) for _ in range(q.qsize())]
+
+
+def test_conversations_survive_switching(srv, tmp_path, app):
+    (tmp_path / "weather").mkdir()
+    s = srv.session
+    talk(s, "workspace の話")
+    s.earlier.append({"role": "user", "text": "前"})
+    s.last_context = {"agent": "main", "total": 20000, "sections": [], "messages": []}
+    s.switch(app)
+    assert s.history == [] and s.earlier == [] and s.last_context is None and s.restored is None and s.outside
+    talk(s, "手元の話")
+    s.switch(tmp_path / "weather")
+    assert s.history == [] and not s.outside
+    s.switch(tmp_path)
+    assert [h["text"] for h in s.history] == ["workspace の話"] and [h["text"] for h in s.earlier] == ["前"]
+    assert s.last_context["total"] == 20000 and s.restored["count"] == 2
+    s.switch(app)
+    assert [h["text"] for h in s.history] == ["手元の話"]
+
+
+def test_reset_only_this_folder(srv, tmp_path, app):
+    s = srv.session
+    talk(s, "workspace の話")
+    s.switch(app)
+    talk(s, "手元の話")
+    s.save()
+    assert request(srv, "POST", "/reset", {}).status == 200
+    assert conversation.load(tmp_path, app)["history"] == []
+    assert len(conversation.load(tmp_path)["history"]) == 1
+
+
+def test_switch_takes_off_loosened_guards(srv, tmp_path, app):
+    s, events = srv.session, events_of(srv)
+    s.settings["confirm_write"] = False
+    s.approvals.allow_all(True)
+    s.usage_log.append({"turn": 1})
+    s.switch(app)
+    assert s.settings["confirm_write"] is True and s.approvals.all_allowed is False and s.approvals.ask_commands is True
+    assert [e["event"] for e in events()].count("folder") == 1 and s.usage_log == [{"turn": 1}]
+    s.settings["confirm_write"] = False
+    s.approvals.allow_all(True)
+    s.switch(tmp_path)
+    assert s.approvals.all_allowed is False and s.approvals.ask_commands is False
+    assert s.settings["confirm_write"] is False  # workspace に戻っても、人が外した確認はそのまま
+
+
+def test_switch_fails_when_saving_fails(srv, tmp_path, app, monkeypatch):
+    s = srv.session
+    talk(s, "大事な話")
+
+    def fail(*a, **k):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(conversation, "save", fail)
+    with pytest.raises(OSError):
+        s.switch(app)
+    assert s.workspace == tmp_path and len(s.history) == 1 and not s.running
+
+
+
+def test_switch_fails_when_remembering_fails(srv, tmp_path, app, monkeypatch):
+    s = srv.session
+    talk(s, "大事な話")
+
+    def fail(*a, **k):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(folders, "_save", fail)
+    with pytest.raises(OSError):
+        s.switch(app)
+    assert s.workspace == tmp_path and len(s.history) == 1 and not s.running
+
+
+def test_no_instruction_slips_in_while_switching(srv, tmp_path, app, monkeypatch):
+    # 切り替えの途中で別のタブが指示を送ると、前のフォルダの会話が、次のフォルダのファイルに混ざる
+    s, real_save, started = srv.session, conversation.save, []
+    talk(s, "大事な話")
+
+    def save(*a, **k):
+        started.append(s.start("割り込み"))
+        started.append(request(srv, "POST", "/reset", {}).status)
+        return real_save(*a, **k)
+
+    monkeypatch.setattr(conversation, "save", save)
+    s.switch(app)
+    assert started == [False, 409] and s.workspace == app
+
+
+def test_switch_while_running_is_busy(srv, tmp_path, app):
+    srv.session.running = True
+    with pytest.raises(server.BusyError):
+        srv.session.switch(app)
+    assert srv.session.workspace == tmp_path and srv.session.running
+
+
+def test_restart_returns_to_the_project(srv, tmp_path, app, second):
+    srv.session.switch(app)
+    talk(srv.session, "手元の話")
+    srv.session.save()
+    s = second().session
+    assert s.workspace == app and s.outside and [h["text"] for h in s.history] == ["手元の話"] and s.approvals.ask_commands is True
+
+
+def test_restart_does_not_return_to_an_unconfirmed_project(srv, tmp_path, app, second):
+    srv.session.switch(app)
+    folders.forget(str(app))  # 一覧にない＝人が確かめていない
+    s = second().session
+    assert s.workspace == tmp_path and s.restored["folder_missing"] == "my-app" and s.restored["count"] == 0
+
+
+def test_restart_with_removed_project(srv, tmp_path, app, second):
+    talk(srv.session, "workspace の話")
+    srv.session.switch(app)
+    app.rmdir()
+    s = second().session
+    assert s.workspace == tmp_path and s.restored["folder_missing"] == "my-app" and [h["text"] for h in s.history] == ["workspace の話"]
+
+
+def test_restart_moves_the_old_conversation(tmp_path, second):
+    (tmp_path / "weather").mkdir()
+    conversation.save(tmp_path, folder=tmp_path, earlier=[], history=[{"role": "user", "text": "天気"}], context=None)
+    path = conversation.path_for(tmp_path)
+    path.write_text(json.dumps({**json.loads(path.read_text()), "folder": "weather"}))
+    s = second().session
+    assert s.workspace == tmp_path / "weather" and [h["text"] for h in s.history] == ["天気"]
+    assert second().session.workspace == tmp_path / "weather"
+
+
+def test_chat_refused_when_folder_is_gone(srv, app, monkeypatch):
+    ran = []
+    monkeypatch.setattr(server, "run_agent", lambda *a, **k: ran.append(1))
+    srv.session.switch(app)
+    app.rmdir()
+    res = request(srv, "POST", "/chat", {"text": "直して"})
+    assert res.status == 409 and "作業フォルダが見つかりません" in res.read().decode() and not ran and not app.exists()
+
+
+def test_start_up_survives_an_unreadable_store(tmp_path, second):
+    folders.STORE.parent.mkdir(parents=True, exist_ok=True)
+    folders.STORE.mkdir()
+    assert second().session.workspace == tmp_path

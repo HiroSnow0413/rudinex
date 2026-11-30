@@ -23,9 +23,9 @@ def make_root(tmp_path, name="workspace"):
 def test_save_and_load_roundtrip(tmp_path):
     root = make_root(tmp_path)
     context = {"total": 5, "sections": [{"kind": "user", "label": "人の指示", "tokens": 5}], "messages": []}
-    conversation.save(root, folder="weather", earlier=[{"role": "user", "text": "前"}], history=history(), context=context)
+    conversation.save(root, folder=root, earlier=[{"role": "user", "text": "前"}], history=history(), context=context)
     data = conversation.load(root)
-    assert data["folder"] == "weather" and data["context"] == context and data["broken"] is None
+    assert data["folder"] == "" and data["context"] == context and data["broken"] is None
     assert data["earlier"] == [{"role": "user", "text": "前"}]
     assert all("raw" not in h for h in data["history"]) and data["history"][2]["result"] == "a.txt"
     assert data["history"][1]["tool_calls"] == [{"name": "list_files", "args": {}, "id": "c1"}]
@@ -36,7 +36,7 @@ def test_save_and_load_roundtrip(tmp_path):
 
 def test_file_is_private(tmp_path):
     root = make_root(tmp_path)
-    conversation.save(root, folder="", earlier=[], history=history(), context=None)
+    conversation.save(root, folder=root, earlier=[], history=history(), context=None)
     path = conversation.path_for(root)
     assert path.stat().st_mode & 0o777 == 0o600
     assert path.parent.stat().st_mode & 0o777 == 0o700
@@ -53,7 +53,7 @@ def test_path_differs_per_root(tmp_path):
 
 def test_roundtrip_with_japanese_root(tmp_path):
     root = make_root(tmp_path, "ワーク スペース")
-    conversation.save(root, folder="", earlier=[], history=history(), context=None)
+    conversation.save(root, folder=root, earlier=[], history=history(), context=None)
     assert len(conversation.load(root)["history"]) == 4
 
 
@@ -109,7 +109,7 @@ def test_trim_keeps_only_what_chat_shows():
 ])
 def test_bad_context_is_dropped_but_conversation_kept(tmp_path, context):
     root = make_root(tmp_path)
-    conversation.save(root, folder="", earlier=[], history=history(), context=context)
+    conversation.save(root, folder=root, earlier=[], history=history(), context=context)
     data = conversation.load(root)
     assert data["context"] is None and len(data["history"]) == 4 and data["broken"] is None
 
@@ -118,5 +118,75 @@ def test_good_context_is_kept(tmp_path):
     root = make_root(tmp_path)
     context = {"agent": "main", "total": 10, "estimate": True,
                "sections": [{"kind": "user", "label": "人の指示", "tokens": 10}], "messages": [{"kind": "user", "label": "人の指示", "text": "x"}]}
-    conversation.save(root, folder="", earlier=[], history=history(), context=context)
+    conversation.save(root, folder=root, earlier=[], history=history(), context=context)
     assert conversation.load(root)["context"] == context
+
+
+# ── フォルダごとの会話 ──
+
+def legacy(root, folder):
+    """前の形（workspace に1つ。folder に作業フォルダの名前）のファイルを作る。"""
+    conversation.save(root, folder=root, earlier=[], history=history(), context=None)
+    path = conversation.path_for(root)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**data, "folder": folder}), encoding="utf-8")
+    return path
+
+
+def test_each_folder_has_its_own_file(tmp_path):
+    root = make_root(tmp_path)
+    (root / "weather").mkdir()
+    outside = make_root(tmp_path, "my-app")
+    other_root = make_root(tmp_path, "other")
+    paths = {conversation.path_for(root), conversation.path_for(root, root / "weather"), conversation.path_for(root, outside),
+             conversation.path_for(other_root, outside)}
+    assert len(paths) == 4  # 別の場所の Rudinex で同じプロジェクトを開いても、別のファイル
+    assert conversation.path_for(root, root) == conversation.path_for(root)
+    assert conversation.path_for(root, root / "weather") == conversation.path_for(root / "weather")
+    assert conversation.path_for(root, outside).name.startswith("my-app-")
+    conversation.save(root, folder=outside, earlier=[], history=history(), context=None)
+    assert len(conversation.load(root, outside)["history"]) == 4 and conversation.load(root)["history"] == []
+
+
+@pytest.mark.parametrize("name", ["x" * 250, "a:b*c?", "絵文字🎉", "..hidden"])
+def test_odd_folder_names_make_safe_file_names(tmp_path, name):
+    root, folder = make_root(tmp_path), make_root(tmp_path, name)
+    path = conversation.path_for(root, folder)
+    assert path.parent == conversation.DIR and len(path.name) < 80 and not set(path.name) & set(':*?🎉/')
+    conversation.save(root, folder=folder, earlier=[], history=history(), context=None)
+    assert len(conversation.load(root, folder)["history"]) == 4
+
+
+def test_migrate_moves_the_old_file_to_its_folder(tmp_path):
+    root = make_root(tmp_path)
+    (root / "weather").mkdir()
+    old = legacy(root, "weather")
+    assert conversation.migrate(root, ["weather"]) == root / "weather"
+    assert not old.exists() and len(conversation.load(root, root / "weather")["history"]) == 4
+    assert conversation.migrate(root, ["weather"]) is None
+
+
+def test_migrate_keeps_an_existing_conversation(tmp_path):
+    root = make_root(tmp_path)
+    (root / "weather").mkdir()
+    conversation.save(root, folder=root / "weather", earlier=[], history=history()[:1], context=None)
+    old = legacy(root, "weather")
+    assert conversation.migrate(root, ["weather"]) == root / "weather"
+    assert not old.exists() and old.with_name(old.stem + ".old.json").exists()
+    assert len(conversation.load(root, root / "weather")["history"]) == 1 and conversation.load(root)["history"] == []
+
+
+@pytest.mark.parametrize("folder", ["", "gone", "../x"])
+def test_migrate_leaves_the_rest(tmp_path, folder):
+    root = make_root(tmp_path)
+    old = legacy(root, folder)
+    assert conversation.migrate(root, ["weather"]) is None and old.exists()
+    assert conversation.load(root)["folder"] == folder and len(conversation.load(root)["history"]) == 4
+
+
+def test_migrate_ignores_missing_and_broken(tmp_path):
+    root = make_root(tmp_path)
+    assert conversation.migrate(root, ["weather"]) is None
+    conversation.DIR.mkdir(parents=True, exist_ok=True)
+    conversation.path_for(root).write_text("{")
+    assert conversation.migrate(root, ["weather"]) is None and conversation.path_for(root).exists()
