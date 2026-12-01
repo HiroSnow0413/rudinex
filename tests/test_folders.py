@@ -1,7 +1,9 @@
 import hashlib
 import json
 import os
+import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -254,10 +256,12 @@ def fake_run(monkeypatch, **result):
 
 
 def test_pick_returns_path(monkeypatch):
+    for name in folders.SECRET_ENV:
+        monkeypatch.setenv(name, "x")
     calls = fake_run(monkeypatch, out="/a/日本語\n")
     assert folders.pick() == Path("/a/日本語")
     assert calls[0][1]["timeout"] == 300
-    assert not any(k in calls[0][1]["env"] for k in ("GEMINI_API_KEY", "OPENAI_API_KEY"))
+    assert not set(folders.SECRET_ENV) & set(calls[0][1]["env"])
 
 
 def test_pick_cancelled_or_timed_out(monkeypatch):
@@ -272,6 +276,57 @@ def test_pick_unavailable(monkeypatch):
         fake_run(monkeypatch, **result)
         with pytest.raises(PickUnavailable):
             folders.pick()
+
+
+def test_pick_on_mac_uses_osascript(monkeypatch):
+    """tkinter の窓は、全画面のブラウザの後ろに出て、下が画面からはみ出す（2026-12-01 に測った）。"""
+    monkeypatch.setattr(folders.sys, "platform", "darwin")
+    calls = fake_run(monkeypatch, out="/a/日本語/\n")
+    assert folders.pick() == Path("/a/日本語")
+    assert calls[0][0][0][:2] == ["/usr/bin/osascript", "-e"]
+    assert "choose folder" in calls[0][0][0][2]
+    fake_run(monkeypatch, out="\n")  # やめたとき
+    assert folders.pick() is None
+    fake_run(monkeypatch, code=1)  # 画面がない（SSH など）
+    with pytest.raises(PickUnavailable):
+        folders.pick()
+
+
+@pytest.mark.parametrize("platform", ["win32", "linux"])
+def test_pick_elsewhere_uses_tkinter(monkeypatch, platform):
+    monkeypatch.setattr(folders.sys, "platform", platform)
+    calls = fake_run(monkeypatch, out="/a\n")
+    assert folders.pick() == Path("/a")
+    assert calls[0][0][0][:3] == [sys.executable, "-I", "-c"]
+    assert "tkinter" in calls[0][0][0][3]
+
+
+def run_mac_script(body):
+    """_PICK_MAC の choose folder を body に替えて、本物の osascript に読ませる。窓は開かない（pick() は呼ばない）。"""
+    script, n = re.subn(r'choose folder with prompt "[^"]*"', "my chosen()", folders._PICK_MAC)
+    assert n == 1 and "choose folder" not in script  # 窓を開くものが残っていたら、動かさない
+    return subprocess.run(["/usr/bin/osascript", "-e", f"{script}\non chosen()\n{body}\nend chosen\n"],
+                          capture_output=True, encoding="utf-8", errors="replace", timeout=30)
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS だけ")
+@pytest.mark.parametrize("number, code", [(-128, 0), (-1713, 1)])  # やめた、画面がない
+def test_pick_mac_script_errors(number, code):
+    done = run_mac_script(f"error number {number}")
+    assert (done.returncode, done.stdout.strip()) == (code, "")
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS だけ")
+@pytest.mark.parametrize("name", ["日本語 と 空白", 'quote"back\\slash'])
+def test_pick_mac_script_gives_the_place(monkeypatch, tmp_path, name):
+    folder = tmp_path / name
+    folder.mkdir()
+    quoted = str(folder).replace("\\", "\\\\").replace('"', '\\"')
+    done = run_mac_script(f'return POSIX file "{quoted}" as alias')
+    assert done.returncode == 0, done.stderr
+    monkeypatch.setattr(folders.sys, "platform", "darwin")
+    fake_run(monkeypatch, out=done.stdout)
+    assert folders.pick().samefile(folder)
 
 
 def test_store_default_place():

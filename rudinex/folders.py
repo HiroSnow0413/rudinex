@@ -44,7 +44,7 @@ class FolderError(Exception):
 
 
 class PickUnavailable(Exception):
-    """OS の窓を出せない（tkinter がない、画面がない）。"""
+    """OS の窓を出せない（tkinter がない、画面がない）。macOS は osascript を使うので、tkinter がなくてもよい。"""
 
 
 # ── 選んでよいフォルダか ────────────────────────────────
@@ -302,11 +302,23 @@ print(filedialog.askdirectory(parent=root, title="Rudinex：手元のプロジ�
 """
 
 
+# macOS では tkinter を使わない。ふつうのアプリの窓は、ブラウザを全画面にしていると別のスペースに出て、見えない。
+# 親の窓（隠してある）に付くシートになるので、下が画面の外にはみ出す。osascript の窓は、全画面の上でも、中央に出る
+_PICK_MAC = """
+try
+    return POSIX path of (choose folder with prompt "Rudinex：手元のプロジェクトを選ぶ")
+on error number -128
+    return ""
+end try
+"""
+
+
 def pick() -> Path | None:
     """OS の、フォルダを選ぶ窓を開く。選ぶまで待つ。やめたときと、時間切れのときは None。"""
+    command = ["/usr/bin/osascript", "-e", _PICK_MAC] if sys.platform == "darwin" else [sys.executable, "-I", "-c", _PICK]
     env = {k: v for k, v in os.environ.items() if k not in SECRET_ENV}
     try:
-        done = subprocess.run([sys.executable, "-I", "-c", _PICK], stdin=subprocess.DEVNULL, capture_output=True,
+        done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True,
                               encoding="utf-8", errors="replace", timeout=PICK_SECONDS, env=env)
     except subprocess.TimeoutExpired:
         return None
