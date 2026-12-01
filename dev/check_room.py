@@ -635,7 +635,9 @@ def fake_agent(text, history, *, emit, approvals, settings, stop, workspace, **_
         time.sleep(seconds)
         e("usage", agent, step=step, model=model, input=tokens, cached=0, output=120, thoughts=200, cost_usd=tokens * 0.00000075 + 0.0012, cost_jpy=(tokens * 0.00000075 + 0.0012) * 150)
         if agent == "main":
-            e("context", sections=[{"kind": "rules", "label": "基本ルール", "tokens": tokens}], total=tokens, messages=[])
+            parts = [("rules", "基本ルール", 420), ("skills_index", "スキルの一覧", 160), ("tools", "道具の説明書", 300)]  # 決まった分と、増えていく会話の分
+            parts.append(("tool", "道具の結果", max(tokens - sum(n for *_, n in parts), 0)))
+            e("context", sections=[{"kind": k, "label": label, "tokens": n} for k, label, n in parts if n], total=tokens, messages=[])
 
     def tool(name, args, result="", agent="main"):
         e("tool_start", agent, name=name, args=args)
@@ -644,15 +646,15 @@ def fake_agent(text, history, *, emit, approvals, settings, stop, workspace, **_
 
     history.append({"role": "user", "text": text})
     think(1, 900)
-    tool("list_files", {}, "AGENTS.md\nskills/weather-app.md")
+    tool("list_files", {}, "AGENTS.md\nskills/weather-app/SKILL.md")
     e("tool_start", name="use_skill", args={"name": "weather-app"})
     e("skill_loaded", name="weather-app", chars=791)
     e("tool_end", name="use_skill", result="（手順）")
     think(2, 1700)
     e("tool_start", name="delegate", args={"task": "Open-Meteo で東京の天気を取る URL を調べて"})
-    e("sub_start", "sub", task="Open-Meteo で東京の天気を取る URL を調べて")
+    e("sub_start", "sub", task="Open-Meteo で東京の天気を取る URL を調べて", name="", icon="")
     think(1, 800, "sub", 1.2)
-    for f in ("AGENTS.md", "skills/weather-app.md"):
+    for f in ("AGENTS.md", "skills/weather-app/SKILL.md"):
         tool("read_file", {"path": f}, "…", "sub")
     think(2, 1500, "sub", 1.2)
     e("sub_end", "sub", result="https://api.open-meteo.com/v1/forecast?latitude=35.68&longitude=139.76&current=temperature_2m")
