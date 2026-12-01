@@ -240,6 +240,7 @@ DANGERS = {
     "pip install requests": "プログラムを入れます",
     "npm i lodash": "プログラムを入れます",
     "git push origin main": "外に公開します",
+    "git -C app push --force": "外に公開します",
     "echo \u202eabc": INVISIBLE_REASON,
 }
 QUIET_COMMANDS = ["python app.py", "ls", "dir", "dir /b", "type index.html", "cd weather && dir", "node app.js",
@@ -593,6 +594,141 @@ def test_danger_is_not_slow_on_made_up_commands():
         start = time.monotonic()
         danger(command)
         assert time.monotonic() - start < 2, command[:20]
+
+
+# ── 消すコマンド（見落としていた書き方） ──
+
+DELETES = "ファイルやフォルダをまとめて消します"
+DISCARDS = "git の変更やコミットを捨てます（元に戻せないことがあります）"
+
+
+def test_danger_knows_more_ways_to_delete():
+    for command in [
+        # rm の書き方
+        "rm --recursive x", "rm --force --recursive x", "rm -f --recursive x", "rm --rec x", "rm x -r", "rm x y -rf", "rm -v x -R", '"rm" -rf x',
+        'rm "-rf" x', "rm '-r' x", "cd a && rm x -r", "sh -c 'rm x -rf'", "/bin/rm -rf x", "\\rm -rf x", "rm -- -r", "rm -f a.txt b.txt -r", "grm x -r", "srm -r x",
+        "rm -fr x", "git rm -rq src", "git rm -rfq .", "git rm -qrf .", "rm -rfe x", "rm -rs x", "rm 2>/dev/null -rf x", "rm 2>&1 -rf x", "rm x --recursive", "rm -f a.txt 2>/dev/null -r", "rm.exe -rf x",
+        "rm " + "a " * 30 + "-r", "hdfs dfs -rm -r data",
+        # 名前の代わりに、合うものを全部
+        "rm *", "rm -f *", "rm *.*", "rm .*", "rm src/*", "rm -f *.js", "rm a?.txt", "rm a[0-9].txt", "rm {a,b}/x", "rm -v -- *", "rm $(git ls-files)",
+        "rm `ls`", 'for f in *; do rm "$f"; done', 'ls | while read f; do rm "$f"; done', "unlink $f", "shred -u *", "truncate -s 0 *.py", "srm *", "git rm -r src", "rm !(keep.txt)", "rm " + "a " * 400 + "*", "rm $null $f", "rm -f keep !(a)", "Remove-Item -Path (gci)", "ri (gci)", "Remove-Item -Confirm:$false *.txt", "Remove-Item -Force:$true *.txt",
+        "if (x) { rm a } else { rm -f b } ; rm { *", "Remove-Item a } else { Remove-Item *",
+        # find と、一覧を渡すもの
+        "find . -delete", "find . -name '*.js' -delete", "find . -type f -not -path './.git/*' -delete", "gfind . -delete",
+        "find . -type f -exec rm {} +", "find . -exec rm {} \\;", "find . -execdir rm -f {} \\;", "find . -exec /bin/rm {} +", "find . -exec unlink {} \\;",
+        "find . -exec sh -c 'rm \"$1\"' _ {} \\;", "find . -print0 | xargs -0 rm", "find . | xargs rm -f", "ls | xargs -I{} rm {}", "ls | xargs -n 1 rm",
+        "git ls-files | xargs /bin/rm", "xargs rm < list.txt", "ls | parallel rm", "fd -x rm", "fd -e js -X rm",
+        "find . " + "-not -name x " * 15 + "-delete", "fd --exec rm", "fd --exec-batch rm", "fd -e tmp --exec=rm", "ls | gxargs rm", "ls | xargs -d ' ' rm", 'ls | xargs -d " " rm', "ls |rm", "ls| rm",
+        "ls | xargs -0 -t -n 1 -P 4 rm", "ls | xargs --max-args 1 rm", "ls | parallel -j 4 rm", "ls | xargs -0n1 rm", "ls | xargs srm", "ls | xargs unlink", "ls | xargs shred", "ls | xargs truncate -s 0",
+        # Windows
+        "Remove-Item -r x", "Remove-Item x -rec -fo", "Remove-Item x -Recurse", "ri -r x", "ri x -Recurse", "rm x -Recurse", "rmdir x -Recurse",
+        "del x -Recurse", "Remove-Item *", "Remove-Item $f", "Get-ChildItem -Recurse | Remove-Item", "gci . -Recurse | ri", "ls | del",
+        "ls | rm", "ls | erase", "ls | rd", "ls | rmdir", "ri *", "rd $d", "rmdir $d", "rd x -r", "erase x -r", "erase /q x", "rmdir /s x",
+        "Remove-Item (Get-ChildItem -Directory | Where-Object Name -like 'tmp') -Recurse -Force", 'Remove-Item "R&D" -Recurse', "Remove-Item 'a;b' -Recurse -Force",
+        "Remove-Item(Get-Item x) -Recurse", "Remove-Item (Get-ChildItem)", "Remove-Item x　-Recurse", "del/f *.txt", "del /f/s x", 'powershell -c "gci | % Delete"', "gci|Remove-Item",
+        "gci | ForEach-Object Delete", "(Get-Item build).Delete($true)", "Clear-Content *.log", "robocopy.exe empty build /mir", "gci -Recurse |\n  Remove-Item",
+        "ls | % { $_.Delete() }", "powershell -c \"Remove-Item -r x\"", "del *", "del *.*", "erase *.txt", "del %f", "rd/s/q x", "del/f/s/q x", "rd /s.\\build", "del " + "a/" * 45 + "b /q", "_Remove-Item x -Recurse",
+        'forfiles /s /c "cmd /c del @file"', "for /r %f in (*) do del %f", "robocopy a b /mir", "robocopy a b /PURGE", "[IO.Directory]::Delete('x', 1)",
+        # プログラムの1行
+        "python -c \"import shutil; shutil.rmtree('x')\"", "python -c \"from shutil import rmtree; rmtree('x')\"",
+        "python -c \"import os; [os.remove(f) for f in os.listdir()]\"", "python -c \"[p.unlink() for p in Path('.').rglob('*')]\"",
+        "node -e \"fs.rmSync('x', {recursive: true})\"", "node -e \"fs.rmdirSync('x', { recursive: true })\"", "node -e \"fs.unlinkSync(f)\"",
+        "rimraf dist", "perl -e 'unlink glob \"*\"'", "perl -MFile::Path -e 'remove_tree(\"x\")'", "ruby -e 'FileUtils.rm_rf(\"x\")'",
+        "ruby -e 'FileUtils.remove_dir(\"x\")'", "python -c \"import os; os.removedirs('a/b')\"",
+        "ruby -e 'File.delete(*Dir.glob(\"*\"))'", "ruby -e 'File.unlink *Dir.glob(\"*\")'", "python -c \"list(map(os.unlink, a))\"",
+        "node -e \"a.forEach(fs.rmdirSync)\"", "perl -e 'use File::Path; rmtree \"x\"'", "python -c \"subprocess.run(['rm','-rf','x'])\"",
+        "python -c \"subprocess.run(['rm', '--recursive', d])\"", "python -c \"list(map(shutil.rmtree, ['a','b']))\"",
+        "node -e \"for (const f of require('fs').readdirSync('.')) require('fs').unlinkSync(f)\"", "node -e \"require('fs').unlink(f, ()=>{})\"",
+        "python -c \"import os,glob; list(map(os.remove, glob.glob('*.log')))\"", "python -c \"import os; [os.remove('d/' + f) for f in os.listdir('d')]\"",
+        "node -e \"fs.unlinkSync('tmp/' + f)\"", "node -e \"fs.readdirSync('.').forEach(f => fs.rmSync(f))\"", "node -e \"a.forEach(fs.unlinkSync)\"",
+        "python -c \"os.unlink(f)\"", "cd a && rimraf dist", "node_modules/.bin/rimraf dist",
+    ]:
+        assert DELETES in danger(command), command
+
+
+def test_danger_knows_git_commands_that_throw_work_away():
+    for command in [
+        "git clean -fdx", "git clean -f", "git clean --force -d", "git -C app clean -fd", "git --no-pager clean -fd", "git -c a.b=c clean -f",
+        "git clean -n && git clean -f", "git reset --hard", "git reset --hard HEAD~1", "git reset -q --hard", "git reset HEAD~1 --hard", "git reset --ha", "git reset --h",
+        "git reset --merge", "git checkout .", "git checkout -- .", "git checkout -- a.py", "git checkout HEAD -- src", "git checkout HEAD .",
+        "git checkout HEAD src", "git checkout -q main src", "git checkout -f", "git checkout -qf main", "git checkout --force main", "git checkout --forc main",
+        "git checkout main -f", "git checkout :/", "git checkout *", "git checkout a.py", "git checkout src/", "git checkout ./src", "git restore .",
+        "git restore a.py", "git restore :/", "git restore --source=HEAD~1 .", "git restore -s HEAD~1 .", "git restore -SW .", "git restore -WS .",
+        "git restore --staged --worktree .", "git restore --stag --work .", "git restore -S -W .", "git switch -f main", "git switch --discard-changes main",
+        "git switch main --force", "git stash drop", "git stash clear", "git branch -D old", "git branch -f main HEAD~3", "git branch --delete --force old",
+        "git worktree remove --force x", "git worktree remove x -f", "git reflog expire --expire=now --all", "git gc --prune=now", "git filter-branch x",
+        "git filter-repo --path x", "git update-ref -d HEAD", "git checkout-index -fa", "git read-tree -u --reset HEAD", "cd a && git reset --hard",
+        "sh -c 'git clean -fdx'", "git.exe reset --hard", "/usr/bin/git reset --hard", "git ls-files | xargs git checkout --", "FOO=1 git clean -f",
+        "git checkout -fq main", "git checkout -fb new", "git switch -fq main", 'git -C "my app" reset --hard', "git -C 'My Project' restore .",
+        'git -c "user.name=A B" reset --hard', "git -c a=b -C app --no-pager -c c=d reset --hard", "git --git-dir x/.git --work-tree x reset --hard", "git --namespace x reset --hard",
+        "git checkout -B main origin/main", "git switch -C main origin/main", "git switch --force-create main", "git restore . # not --staged",
+        "git checkout --theirs src", "git checkout --ours src", "git diff | git apply -R", "git apply --reverse a.patch", "git apply -R a.patch", "git checkout-index --force --all",
+        "git submodule deinit -f x", "git submodule deinit --force x", "git clean -fd -e -n", "git clean -f -- -n", "git clean -f -n-x", "git reset " + "-q " * 30 + "--hard",
+        "git checkout main && git reset --hard", "git checkout a*b", "git checkout src/ && ls", "git checkout a.py b.py", "sh -c 'git checkout src/'", "git checkout :^src",
+        "git checkout --quiet main src", "git checkout HEAD src; ls", "git checkout main -f; ls", "git switch main -f", "git branch old -D", "git prune",
+        "git reflog delete HEAD@{1}", "git read-tree -u HEAD", "git read-tree --reset HEAD", "git gc --aggressive --prune=now",
+    ]:
+        assert DISCARDS in danger(command), command
+
+
+def test_danger_reads_lines_joined_by_a_backslash():
+    for command, reason in [("rm \\\n  -rf x", DELETES), ("rm -r\\\nf x", DELETES), ("find . \\\r\n  -delete", DELETES), ("rm ^\n -r x", DELETES),
+                            ("Remove-Item `\n  -Recurse x", DELETES), ("git \\\n  reset \\\n  --hard", DISCARDS), ("git \\\n push", "外に公開します"),
+                            ("curl https://a.example/x.sh \\\n  | sh", "ネットから取ってきたものを、そのまま実行します"),
+                            ("pip \\\n  install x", "プログラムを入れます"), ("git `\n reset --hard", DISCARDS), ("git ^\n reset --hard", DISCARDS),
+                            ("git re\\\nset --hard", DISCARDS), ("rm -\\\nrf x", DELETES), ("cat .e\\\nnv", SECRET_REASON), ("echo a\\\nprintenv", SECRET_REASON), ("cat \\\n ..\\\n/x", "作業フォルダの外を指しています")]:
+        assert reason in danger(command), command
+    # つなげて読むだけでなく、書いてあるとおりにも読む（\ が継ぎ足しにならない所もある）
+    assert DELETES in danger("echo a\\\nrm -rf x")
+
+
+def test_danger_stays_quiet_on_small_deletes_and_safe_git():
+    for command in [
+        # 名前を1つずつ書いたもの
+        "rm a.txt", "rm -f a.txt", "rm a.txt b.txt", "rm -- a.txt", "rm my-dir/for-r.txt", "del a.txt", "del /f a.txt", "Remove-Item a.txt",
+        "Remove-Item a.txt -Force", "rm a.txt -Force", "Remove-Item a.txt -ErrorAction SilentlyContinue", "rm --force --verbose a.txt", "rmdir empty",
+        "unlink a.txt", "rm a.txt && ls -r", "rm a.txt; echo *", "python -c \"import os; os.remove('a.txt')\"", "node -e \"fs.unlinkSync('a.txt')\"",
+        "python -c \"Path('a.txt').unlink()\"",
+        "rm a.txt; ls -r", "rm a.txt | sort -r", "rm a.txt\nls -r", "rm a.txt && echo *", "rm a.txt | cat *", "rm a.txt\nls *", "del notes", "del app/s.py",
+        "Remove-Item a.txt -Confirm:$false", "Remove-Item a.txt -Force:$true", "Remove-Item a.txt 2>$null", "rm -f a.txt 2>/dev/null", "node -e \"fs.unlink('a.txt', f)\"", "node -e \"fs.rmSync('a.txt')\"",
+        "python -c \"Path('a.txt').unlink(missing_ok=True)\"", "test -f a && rm a", "test -f a || rm a.txt", "Test-Path a || Remove-Item a.txt", "del a.txt\ndir /s",
+        # 消さないもの
+        "rm a.txt # remove temp file (generated by test)", 'rm "report (1).txt"', 'rm -f "data (copy).csv"',
+        'powershell -c "if (Test-Path a.txt) { Remove-Item a.txt } else { Write-Host none }"', 'grep -rn "os.remove" .', "grep -rn rmtree .",
+        'grep -rn "unlinkSync" src', "grep -rn unlinkSync src", 'node -e "fs.unlinkSync(\\"a.txt\\")"', 'python -c "import os; os.remove(\\"a.txt\\")"', 'grep -nE "le|ri" a.txt',
+        "jq '. | del(.version)' a.json", "cat a.json | jq '. | del(.version)'", 'grep -rnE "cp|mv|rm" src', 'rg "insert|rm|mv" src', "grep -oE '<(ins|del)>' index.html",
+        'npm test -- --grep "add|del"', "sed -E 's/(add|rm)/x/' a.txt", "find . -print0 | xargs -0 grep rm", "git ls-files -z | xargs -0 grep -n unlink",
+        "npm rm lodash --registry=http://localhost:4873", "grep -n rimraf package.json", 'python -c "ri = rows[0]"', 'git rm --cached "*.pyc"', "find .\nx -delete",
+        "find . -name '*.py'", "find . -name '*.py' | xargs grep x", "find . -exec grep -l x {} +", "ls | xargs cat", "docker run --rm -it image",
+        "docker run --rm -e A=$B image", "docker run -i --rm --read-only image", "docker run --rm image ls -r", "npm rm lodash", "git remote rm origin", "python -c \"del a\"", "cat form -r",
+        "echo alarm *", "npm run rm", "python rm.py *", "ls *", "node -e \"a.delete('x')\"", "echo model *", "grid *", "git ls-files | xargs wc -l",
+        "robocopy a b", "truncate a.txt", "python fd.py rm", "echo find and delete", "delta *", "npm run format -- src/*", "npm run confirm -- *",
+        # 失うものがない git
+        "git clean -n", "git clean --dry-run", "git clean -n -d", "git clean -nd", "git clean -dn", "git clean -ndx", "git clean -d -n", "git clean -fdn",
+        "git clean -n -f", "git clean -h", "git clean --help", "git restore --help", "git checkout $(git describe --tags --abbrev=0)", "git checkout 1.x", "git checkout 1.x && ls",
+        "git checkout release/2.x", "git checkout -b feature/next.js", "git checkout -b feature/next.js origin/main", "git checkout -b a origin/main", 'grep -rn "git clean" .', 'git log --oneline --grep="git clean"', "git --no-pager diff clean", "git -C clean status",
+        "git\nreset --hard", "git add a.py\nls --hard", "git checkout main; ls -f", "git checkout main | cat -f", "git checkout main\nls -f", "git reset", "git reset HEAD a.py", "git reset --soft HEAD~1", "git reset --mixed",
+        "git reset --keep HEAD~1", "git reset --help", "git checkout main", "git checkout feature/login", "git checkout release/1.2", "git checkout v1.0-rc1",
+        "git checkout -b new", "git checkout -b new main", "git checkout -q main", "git checkout main 2>&1", "git checkout main > a.txt", "git checkout main && ls .",
+        "git checkout -", "git restore --staged .", "git restore -S a.py", "git restore a.py -S", "git restore a.py --staged", "git restore --staged a.py b.py", "git switch main", "git switch -c new",
+        "git stash", "git stash -u", "git stash pop", "git stash list", "git branch", "git branch -d old", "git branch -M main", "git branch new",
+        "git worktree add x", "git worktree remove x", "git gc", "git reflog", "git log --stat", "git diff HEAD -- src", "git add .", "git rm a.py",
+        "git commit -m 'clean up'", "git commit -am 'checkout . を直す'", "git commit -m 'restore'", "git log -- clean", "git show HEAD:a.py",
+        "git diff --stat", "git init", "git status --short .", "git merge --no-ff feature", "git commit --amend --no-edit", "git ls-files .", "git tag v1",
+    ]:
+        assert danger(command) == [], (command, danger(command))
+
+
+def test_danger_is_not_slow_on_made_up_deletes():
+    for word in ['-c "/git" ', "rd " * 332 + "/", "del " * 249 + "/", "rd " * 60 + "/", "-/git -c checkout -/git ", "-c checkout -/git ", "-c /git -c checkout ",
+                 "git " + '-c "a" ' * 20 + "x ", "xargs " + "-n 'a' " * 10 + "x ", "-/git -/git checkout ", "-/git -/git -/git checkout ", "git -C a -C b checkout ", "rm $null ", "rm 2>a ", "git clean -d ", "xargs -n 1 ", "xargs -n 1 /", "['rm',",
+                 "rm ", "rm -f ", "rm a ", "'rm' ", "find ", "find -a ", "xargs ", "xargs -a ", "fd ", "del ", "erase/", "rd ", "ri ", "remove-item ", "robocopy ",
+                 "git clean ", "git clean -n ", "git reset ", "git checkout ", "git checkout a ", "git restore ", "git restore -S ", "git switch ", "git branch ", "git stash ",
+                 "git -C a ", "git gc ", "git worktree remove ", "git reflog ", "unlink(", ".unlink(", "os.remove(", "fs.rm(", "rmSync( ", "truncate -s ", "| ", "\\\n", "^\r\n", "`\n"]:
+        command = word * (100_000 // len(word)) + "a\\\nb"  # 継ぎ足しがあると、2つの文を読む
+        start = time.monotonic()
+        danger(command)
+        assert time.monotonic() - start < 1.5, (word, time.monotonic() - start)
 
 
 if __name__ == "__main__":  # 素の python で実行したとき：test_ で始まる関数を順に動かす

@@ -184,7 +184,8 @@ AI に渡る結果の最後（資料の束で読める）：
 
 | 理由（カードに出す文） | 例 |
 |---|---|
-| ファイルやフォルダをまとめて消します | `rm -r`、`rm -rf`、`del /s`、`rmdir /s`、`Remove-Item -Recurse` |
+| ファイルやフォルダをまとめて消します | `rm -r`、`rm x --recursive`、`rm *.js`、`rm "$f"`、`find -delete`、`find . -exec rm {} +`、`xargs rm`、`del /s`、`del *`、`rmdir /s`、`Remove-Item -r`、`gci \| ri`、`shutil.rmtree(…)`、`os.remove(f)`。名前を1つずつ書いた `rm a.txt` には当てない |
+| git の変更やコミットを捨てます（元に戻せないことがあります） | `git clean -fdx`、`git reset --hard`、`git checkout .`、`git checkout -- a.py`、`git restore a.py`、`git stash drop`、`git branch -D`、`git checkout -B`。`git clean -n`、`git checkout main`、`git restore --staged`、`git stash` には当てない |
 | 管理者の権限で動かします | `sudo`、`su`、`doas`、`runas` |
 | ネットから取ってきたものを、そのまま実行します | `curl … \| sh`、`wget … \| bash`、`iwr … \| iex` |
 | ネットにつなぎます（中身を外に送れます） | `curl`、`wget`、`nc`、`scp`、`ssh`、`rsync`、`ftp`、`Invoke-WebRequest` |
@@ -195,7 +196,7 @@ AI に渡る結果の最後（資料の束で読める）：
 | 外に公開します | `git push`、`npm publish` |
 | 見えない文字が入っています（見た目と、動くものがちがうかもしれません） | `reveal` で見つかったとき |
 
-- `danger(command) -> list[str]`：当てはまった理由の一覧（表の順、重ならない）。
+- `danger(command) -> list[str]`：当てはまった理由の一覧（表の順、重ならない）。行を継ぎ足して書いたもの（行の終わりの `\`、`^`、`` ` ``）は、書いてあるとおりと、つなげたものの両方を見る。
 - `danger_path(path) -> list[str]`：危ない書き込み先。`.git/` の中（git のフックは、git を使うたびに自動で動く）と `.vscode/` の中（エディタが自動で動かす設定がある）。理由は「git やエディタが自動で動かすファイルです」。
 
 ### 柵を通す流れ

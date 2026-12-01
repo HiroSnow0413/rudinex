@@ -9,6 +9,7 @@ import pytest
 
 from rudinex import limits, tools
 from rudinex.parts import load_skills
+from rudinex.safety import Approvals
 from rudinex.tools import DECLARATIONS, ToolEnv, run_tool
 
 
@@ -778,6 +779,17 @@ def test_command_detail_has_danger_and_shown(tmp_path):
     run_tool("run_command", {"command": "rm -rf build‮"}, e)
     assert "ファイルやフォルダをまとめて消します" in asked[0]["danger"]
     assert asked[0]["shown"] == "rm -rf build[U+202E]" and asked[0]["command"] == "rm -rf build‮"
+
+
+@pytest.mark.parametrize("command", ["find . -delete", "rm *", "rm \\\n -rf src", "git clean -fdx", "git checkout ."])
+def test_deleting_commands_wait_for_a_person_even_when_all_allowed(tmp_path, monkeypatch, command):
+    monkeypatch.setattr(tools, "_execute", lambda *a, **k: "動いた")  # 見張りが壊れても、本物のシェルで消さない
+    asked = []
+    approvals = Approvals(lambda name, data: (asked.append((name, data["detail"]["danger"])),
+                                              threading.Timer(0.05, approvals.answer, [data["id"], False]).start()))
+    approvals.allow_all(True)
+    out = run_tool("run_command", {"command": command}, ToolEnv(tmp_path, ask=lambda k, d: approvals.ask("main", k, d), settings={}, emit=lambda n, d: None))
+    assert "拒否" in out and [name for name, _ in asked] == ["approval_request"] and asked[0][1]
 
 
 def test_write_refuses_redacted_marker(tmp_path):

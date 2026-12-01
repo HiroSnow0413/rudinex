@@ -238,10 +238,55 @@ INVISIBLE_REASON = "見えない文字が入っています（見た目と、動
 # コマンドの始まり（「echo ping」や「python set.py」のような、途中の語に当てない）。字下げ、then や do のあと、FOO=1 のあとも
 _START = r"(?:(?:^|[;&|(`{!])[ \t]*|\b(?:do|then|else|time|command|exec|nohup)[ \t]+)(?:[a-z_]\w*=\S*[ \t]+)*"
 _END = r"(?=[ \t]*(?:$|[|&;>)`}]|\d>))"  # コマンドの終わり（引数がない）
+# ── 消すコマンドの表の部品。長い文や崩した文で止まらないように、くり返しには上限を付け、++ と {0,999}+ は後戻りしない。
+# くり返しの中の「|」は、同じ文字に2つが当たらないようにする（両方に当たると、試す数が2倍ずつ増えて終わらなくなる）
+# 前の引数を飛ばして、次の引数の頭まで。; や | の先の別のコマンド、# のあとの覚え書きへは進まない。2>/dev/null と > a.txt は1つに数える
+_WORDS = r"(?:[ \t]++(?:\d?>>?(?:&\d|[ \t]*+[^\s;|&<>]++)|(?!#)[^\s;|&<>]++)){0,40}?[ \t]++[\"']?"
+_STOP = r"(?=[\s;|&<>)\"'`]|$)"  # 引数の終わり
+_VALUE = r"(?:\"[^\"\n]{0,200}+\"|'[^'\n]{0,200}+'|[^-\s\"']\S*+)"  # オプションの値（"my app" のように、空白が入ることもある）
+_NAME = r"\\?[\"'][^\"'\n]{0,200}+[\"']"  # プログラムの1行の中の、そのまま書いた名前
+_RM = r"(?:g?rm|srm|unlink|shred|truncate(?=[ \t]+-))(?:\.exe)?"
+_GIT = (r"(?<![\w.-])git(?:\.exe)?[\"']?[ \t]++"  # git -C app のような、間の引数も飛ばす
+        rf"(?:(?:-c|--git-dir|--work-tree|--namespace)[ \t]++{_VALUE}[ \t]++"
+        r"|(?!(?:-c|--git-dir|--work-tree|--namespace)[ \t])-\S++[ \t]++){0,8}?")
+_PATH = (rf"(?:(?<!\s-b )(?:\.{{1,2}}(?:/\S*)?|:[/(!^]\S*|[^\s;|&<>]*(?:[*?][^\s;|&<>]*|/{_STOP}|\.(?!x{_STOP})[a-z]\w*))"  # ブランチの名前でなく、ファイルの場所に見えるもの
+         rf"|--(?:ours|theirs)){_STOP}")
+DELETE_REASON = "ファイルやフォルダをまとめて消します"  # 名前を1つずつ書いた rm a.txt は、まとめてではないので当てない
+DISCARD_REASON = "git の変更やコミットを捨てます（元に戻せないことがあります）"
+
 # 承認のカードに出す理由と、それを見つける書き方。大文字と小文字は区別しない。危ないものも、人が許可すれば動く
 DANGER_PATTERNS = [
-    ("ファイルやフォルダをまとめて消します",
-     r"\brm\s+(-\S*\s+)*-[a-z]*r|\b(del|erase)\b[^\n]{0,999}\s/[sq]\b|\b(rmdir|rd)\b[^\n]{0,999}\s/s\b|remove-item\b[^\n]{0,999}-recurse"),
+    (DELETE_REASON,  # 中のものごと（rm -r、rm x --recursive、del /s、Remove-Item -rec）。docker run --rm には当てない
+     rf"(?<![\w.])(?<!--)(?:g?rm|srm|rmdir|rd|del|erase)(?:\.exe)?[\"']?{_WORDS}-(?:[definpqrsvwx]*r[definpqrsvwx]*(?![\w-])|rec[a-z]*|-r(?:e(?:c[a-z]*)?)?{_STOP})"
+     rf"|remove-item\b[^\n]{{0,999}}-recurse|(?<![\w.-])(?:remove-item|ri)[\"']?{_WORDS}-r"
+     r"|\b(?:del|erase)\b[^\n]{0,999}/[sq](?!\.?\w)|\b(?:rmdir|rd)\b[^\n]{0,999}/s(?!\.?\w)"
+     r"|[\"']rm[\"'],[ \t]*[\"']-+\w*r"),  # subprocess.run(['rm', '-rf', 'x'])
+    (DELETE_REASON,  # 名前の代わりに、合うものを全部（rm *.js、rm "$f"、find -exec rm {}、del %f）
+     rf"(?<![\w.-])(?:{_RM}|remove-item|ri|clear-content)[\"']?[ \t](?![ \t]*(?:=|--cached))"
+     r"[^\n;|&*?\[$`{]{0,999}+(?:(?:\$(?:false|true|null)\b|\{\s)[^\n;|&*?\[$`{]{0,99}+){0,3}(?:[*?\[`]|\$(?!(?:false|true|null)\b)|\{(?!\s))"
+     rf"|(?<![\w.-])g?rm[ \t][^\n;|&!]{{0,99}}+!\(|(?<![\w.-])(?:remove-item|ri)[ \t]*+(?:-\w++[ \t]++)?\("
+     r"|(?<![\w.-])(?:del|erase|rd|rmdir)[ \t/][^\n;|&*?%$@]{0,999}+[*?%$@]"),
+    (DELETE_REASON,  # 一覧を渡して消す（find -delete、xargs rm、gci | ri）、写し先にないものを消す
+     r"(?<![\w.-])g?find[\"']?(?:[ \t]++\S++){0,100}?[ \t]++-delete\b"
+     r"|(?<![\w.-])(?:g?xargs|parallel|fd(?:find)?(?:[ \t]++\S++){0,30}?[ \t]++(?:-x|--exec(?:-batch)?)(?=[ \t=]))"
+     rf"(?:[ \t]++(?:(?-i:-[0-9a-zA-Z]*[nPILdsEJRaj])[ \t]++{_VALUE}|--\w[\w-]*[ \t]++\d+|-\S*+)){{0,10}}?(?:[ \t]++|=)[\"']?(?:\S*/)?{_RM}(?![\w.-])"
+     r"|(?<!\|)\|\s{0,99}+(?:remove-item|(?:%|foreach(?:-object)?)[ \t]+delete)(?![\w.(-])"
+     r"|(?<!\|)(?:(?<=\s)\|\s{0,99}+|\|\s{1,99}+)(?:ri|rm|del|erase|rd|rmdir)(?![\w.(-])|(?:\$_\.|\]::)delete\(|\.delete\(\$true"
+     r"|\brobocopy(?:\.exe)?(?:[ \t]++\S++){0,100}?[ \t]++/(?:mir|purge)\b"),
+    (DELETE_REASON,  # プログラムの1行で消す（os.remove('a.txt') のような、名前が書いてあるものには当てない）
+     rf"\brmtree(?:[ \t]*[(,)]|[ \t]+[\"'$])|\bremove_tree\(|\bremovedirs\(|\bfileutils\.(?:rm|remove)|\bfile\.(?:delete|unlink)[ (]\*|(?:{_START}|/)rimraf(?=[ \t])"
+     rf"|\brm(?:dir)?(?:sync)?\((?=[\s\S]{{0,200}}?recursive)|\b(?:os\.(?:remove|unlink)|(?:unlink|rm|rmdir)sync)(?=[ \t]*[(,)])(?!\({_NAME}[,)])"
+     rf"|\bunlink(?=\()(?!\({_NAME}[,)])(?!(?<=[\"']\)\.unlink)\((?:\)|missing))"),
+    (DISCARD_REASON,
+     rf"{_GIT}(?:clean(?![\w\"'-])(?!(?:[ \t]+-[dfqxi]+){{0,9}}[ \t]+(?:-[dfqxi]*n[dfqxin]*|--dry-run|-h|--help){_STOP})|reset{_WORDS}--(?:h(?!elp)|me)"
+     rf"|checkout{_WORDS}(?:-[a-z]*f[a-z]*{_STOP}|--f|--{_STOP}|(?-i:-[a-z]*B)|{_PATH})"
+     rf"|checkout(?:[ \t]++(?:-q|--quiet))?[ \t]++(?!\$\()[^-\s;|&<>#][^\s;|&<>]*+[ \t]++(?!\d*[<>])[^-\s;|&<>#][^\s;|&<>]*+{_STOP}"  # HEAD src のような、2つの名前
+     rf"|switch{_WORDS}(?:-[a-z]*f[a-z]*{_STOP}|--f|--di|(?-i:-[a-z]*C))"
+     rf"|restore(?![\w-])(?!{_WORDS}(?:--st[a-z]*|(?-i:-S)|--help){_STOP})|restore{_WORDS}(?:--w|-[a-z]*w)"  # --staged だけなら、中身は変わらない
+     rf"|stash[ \t]+(?:drop|clear)\b|branch{_WORDS}(?:(?-i:-[a-zA-Z]*[Df][a-zA-Z]*){_STOP}|--forc)|worktree[ \t]+remove{_WORDS}(?:-f|--f)"
+     rf"|apply{_WORDS}(?:-r{_STOP}|--rev)|submodule[ \t]+deinit{_WORDS}(?:-f|--f)"
+     rf"|reflog[ \t]+(?:expire|delete)\b|gc{_WORDS}--prune|prune(?![\w-])|filter-(?:branch|repo)\b"
+     rf"|update-ref{_WORDS}-d|checkout-index{_WORDS}(?:-[a-z]*f|--f)|read-tree{_WORDS}(?:-u|--reset))"),
     ("管理者の権限で動かします", r"\b(sudo|doas|runas)\b|(^|[;&|]\s*)su(\s|$)"),
     ("ネットから取ってきたものを、そのまま実行します",
      r"\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^|\n]{0,999}\|\s*(sudo\s+)?"
@@ -266,19 +311,21 @@ DANGER_PATTERNS = [
      r"\bchmod\b[^\n]{0,999}\s-[a-z]*R|\bchown\b|\bmkfs|\bdd\s+if=|\b(shutdown|reboot|halt|diskutil)\b|\bformat\s+[a-z]:"),
     ("プログラムを入れます",
      r"\b(pip3?|npm|pnpm|yarn|brew|apt|apt-get|gem|cargo|winget|choco)\s+(install|add|i)\b|\buv\s+(add|pip\s+install|tool\s+install)\b"),
-    ("外に公開します", r"\bgit\s+push\b|\bnpm\s+publish\b|\btwine\s+upload\b"),
+    ("外に公開します", rf"\bgit\s+push\b|{_GIT}push\b|\bnpm\s+publish\b|\btwine\s+upload\b"),
     ("Rudinex のログイン情報か、保存した会話に触れます", r"\.config[/\\]rudinex\b|chatgpt\.json"),
 ]
 _DANGERS = [(reason, re.compile(pattern, re.IGNORECASE | re.MULTILINE)) for reason, pattern in DANGER_PATTERNS]
 
 
+_JOINS = re.compile(r"[\\^`]\r?\n")  # 行の継ぎ足し（sh は \、cmd は ^、PowerShell は `）
 _SAMPLES = re.compile(rf"(?<![\w.-])(?:{_names_in_command(NOT_SECRET_NAMES)})(?![\w.-])", re.IGNORECASE)
 
 
 def danger(command: str) -> list[str]:
     """コマンドの危ないところの理由を、表の順に重ならずに返す。何もなければ空。"""
-    rest = _SAMPLES.sub("", command)  # 見本（.env.example）と公開鍵の名前は、秘密に数えない
-    reasons = [reason for reason, regex in _DANGERS if regex.search(rest if reason == SECRET_REASON else command)]
+    texts = {command, _JOINS.sub("", command)}  # 書いてあるとおりと、継ぎ足した行をつなげたもの
+    rests = {_SAMPLES.sub("", t) for t in texts}  # 見本（.env.example）と公開鍵の名前は、秘密に数えない
+    reasons = [reason for reason, regex in _DANGERS if any(map(regex.search, rests if reason == SECRET_REASON else texts))]
     if reveal(command)[1]:
         reasons.append(INVISIBLE_REASON)
     return list(dict.fromkeys(reasons))
