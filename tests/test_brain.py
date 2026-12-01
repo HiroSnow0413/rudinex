@@ -40,6 +40,29 @@ def test_cost_uses_cache_rate(monkeypatch):
     assert cost_usd(usage, "unknown-model") is None
 
 
+def test_cost_of_cache_writes():
+    """書き込んだ入力は、ふつうの入力の代わりに 1.25 倍（公式の例：12,000 のうち、キャッシュ 4,000、書き込み 7,000、ふつう 1,000）。"""
+    usage = {"input": 12_000, "cached": 4_000, "written": 7_000, "output": 0, "thoughts": 0}
+    assert cost_usd(usage, "gpt-6.1-sol") == pytest.approx((1_000 * 2.00 + 4_000 * 0.10 + 7_000 * 2.50) / 1_000_000)
+    assert cost_usd({**usage, "written": 0}, "gpt-6.1-sol") == pytest.approx((8_000 * 2.00 + 4_000 * 0.10) / 1_000_000)
+    # 数が合わない返事でも、ふつうの入力を負にしない（金額が実際より安くならない）
+    assert cost_usd({**usage, "written": 9_000}, "gpt-6.1-sol") == pytest.approx((4_000 * 0.10 + 9_000 * 2.50) / 1_000_000)
+
+
+@pytest.mark.parametrize("model, tokens, inputs, outputs", [
+    ("gpt-6.1-sol", 272_000, 1, 1),  # ちょうどは、まだ高くならない
+    ("gpt-6.1-sol", 272_001, 2, 1.5),
+    ("gpt-6-luna", 300_000, 2, 1.5),
+    ("gemini-3.8-flash", 300_000, 1, 1),  # OpenAI だけの決まり
+])
+def test_cost_of_long_input(model, tokens, inputs, outputs):
+    """入力が 272K トークンを超えた回は、全部が高くなる（入力、キャッシュ、書き込みは 2 倍、出力と思考は 1.5 倍）。"""
+    usage = {"input": tokens, "cached": 100_000, "written": 50_000, "output": 1_000, "thoughts": 2_000}
+    per_input, per_cached, per_output = PRICES[model]
+    expected = ((tokens - 150_000) * per_input + 100_000 * per_cached + 50_000 * per_input * 1.25) * inputs + 3_000 * per_output * outputs
+    assert cost_usd(usage, model, today=date(2026, 12, 1)) == pytest.approx(expected / 1_000_000)
+
+
 def test_system_prompt_sections(tmp_path):
     (tmp_path / "AGENTS.md").write_text("ルールA")
     (tmp_path / "skills").mkdir()

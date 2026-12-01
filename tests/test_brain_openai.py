@@ -57,7 +57,7 @@ def message(text):
 
 def test_request_shape(fake):
     fake.reply(200, {"status": "completed", "output": [message("はい")],
-                     "usage": {"input_tokens": 50, "output_tokens": 30, "input_tokens_details": {"cached_tokens": 10},
+                     "usage": {"input_tokens": 50, "output_tokens": 30, "input_tokens_details": {"cached_tokens": 10, "cache_write_tokens": 15},
                                "output_tokens_details": {"reasoning_tokens": 20}}})
     tools = [{"name": "list_files", "description": "一覧", "parameters": {"type": "object", "properties": {}, "required": []}}]
     out = call_openai([{"text": "台本1"}, {"text": "台本2"}], [{"role": "user", "text": "やって"}], tools, "gpt-6-luna")
@@ -66,7 +66,7 @@ def test_request_shape(fake):
     assert req["body"] == {"model": "gpt-6-luna", "instructions": "台本1\n\n台本2", "input": [{"role": "user", "content": "やって"}],
                            "tools": [{"type": "function", **tools[0]}], "store": False, "include": ["reasoning.encrypted_content"]}
     assert out["text"] == "はい" and out["tool_calls"] == [] and out["finish_reason"] is None
-    assert out["usage"] == {"input": 50, "cached": 10, "output": 10, "thoughts": 20}
+    assert out["usage"] == {"input": 50, "cached": 10, "written": 15, "output": 10, "thoughts": 20}
     assert out["raw"] == {"model": "gpt-6-luna", "via": "api_key", "output": [message("はい")]} and "plan" not in out
 
 
@@ -92,7 +92,7 @@ def test_empty_output_and_incomplete(fake):
     fake.reply(200, {"status": "incomplete", "incomplete_details": {"reason": "max_output_tokens"}, "output": []})
     out = call_openai([], [{"role": "user", "text": "x"}], [], "gpt-6-luna")
     assert out["text"] == "" and out["tool_calls"] == []
-    assert out["usage"] == {"input": 0, "cached": 0, "output": 0, "thoughts": 0}
+    assert out["usage"] == {"input": 0, "cached": 0, "written": 0, "output": 0, "thoughts": 0}
     assert "incomplete" in out["finish_reason"] and "max_output_tokens" in out["finish_reason"]
 
 
@@ -215,7 +215,7 @@ def test_chatgpt_request_shape(plan):
         "store": False, "include": ["reasoning.encrypted_content"], "stream": True,
     }
     assert out["text"] == "はい" and out["tool_calls"] == [] and out["finish_reason"] is None and out["plan"] is True
-    assert out["usage"] == {"input": 50, "cached": 10, "output": 10, "thoughts": 20}
+    assert out["usage"] == {"input": 50, "cached": 10, "written": 0, "output": 10, "thoughts": 20}
     assert out["raw"] == {"model": "gpt-6-luna", "via": "chatgpt", "output": [message("はい")]}
 
 

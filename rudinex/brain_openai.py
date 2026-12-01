@@ -219,10 +219,12 @@ def call_openai(system: list[dict], history: list[dict], tools: list[dict], mode
             tool_calls.append({"name": item.get("name", ""), "args": args if isinstance(args, dict) else {}, "id": item.get("call_id")})
 
     u = data.get("usage") or {}
+    details = u.get("input_tokens_details") or {}
     thoughts = (u.get("output_tokens_details") or {}).get("reasoning_tokens") or 0
     usage = {
         "input": u.get("input_tokens") or 0,
-        "cached": (u.get("input_tokens_details") or {}).get("cached_tokens") or 0,
+        "cached": details.get("cached_tokens") or 0,  # キャッシュから読んだ分（安い）
+        "written": details.get("cache_write_tokens") or 0,  # キャッシュに書き込んだ分（高い）。読んだ分とは重ならない
         "output": (u.get("output_tokens") or 0) - thoughts,  # OpenAI の出力は思考を含むので、分けて数える
         "thoughts": thoughts,
     }

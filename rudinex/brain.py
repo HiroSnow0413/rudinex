@@ -45,6 +45,9 @@ PRICES: dict[str, tuple[float, float, float] | None] = {
 PRICE_CHANGES: dict[str, tuple[date, tuple[float, float, float]]] = {
     "gemini-3.8-flash": (date(2027, 1, 1), (1.50, 0.15, 7.50)),
 }
+# OpenAI の決まり（公式の料金表とモデルのページ。2026-12-01 にエージェントに読ませて得た値）
+CACHE_WRITE = 1.25  # キャッシュに書き込んだ入力は、ふつうの入力の 1.25 倍（30 分のキャッシュ。12 時間のものは使わない）
+LONG_INPUT = 272_000  # 入力がこれを超えた回は、全部が高くなる（入力とキャッシュは 2 倍、出力は 1.5 倍）
 USD_TO_JPY = 150.0  # 為替（1 ドル何円か）。授業の前に更新してください。
 
 # AI の返事を待つ上限（秒）。ネットにつながらないときに「考え中」のまま止まらないように。
@@ -364,6 +367,10 @@ def cost_usd(usage: dict, model: str, today: date | None = None) -> float | None
     if price is None:
         return None
     per_input, per_cached, per_output = price
-    fresh_input = usage["input"] - usage["cached"]  # キャッシュが効かなかった入力
-    total = fresh_input * per_input + usage["cached"] * per_cached + (usage["output"] + usage["thoughts"]) * per_output
-    return total / 1_000_000
+    written = usage.get("written", 0)  # キャッシュに書き込んだ入力。数を返すのは OpenAI だけ
+    fresh = max(0, usage["input"] - usage["cached"] - written)  # キャッシュを読みも書きもしなかった、ふつうの入力
+    inputs = fresh * per_input + usage["cached"] * per_cached + written * per_input * CACHE_WRITE
+    outputs = (usage["output"] + usage["thoughts"]) * per_output
+    if maker(model) == "openai" and usage["input"] > LONG_INPUT:
+        inputs, outputs = inputs * 2, outputs * 1.5
+    return (inputs + outputs) / 1_000_000
