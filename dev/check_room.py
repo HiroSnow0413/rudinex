@@ -444,11 +444,32 @@ def check_price_chip(r: Room):
     assert r.page.evaluate(CHIP + ".color") == "rgb(38, 53, 94)" and r.page.evaluate(CHIP + ".textDecorationLine") == "none"
     assert float(r.page.evaluate(CHIP + ".borderTopLeftRadius").rstrip("px")) >= 8, "札の角が丸くない"
     assert int(r.page.evaluate(CHIP + ".fontWeight")) >= 700, "札の字が太くない"
-    assert "cloud.google.com" in (r.attr("#price-link", "href") or "") and "推定" in (r.attr("#price-link", "title") or ""), "札から料金表が開かない"
+    assert "cloud.google.com" in (r.attr("#price-link", "href") or ""), "札から料金表が開かない"
     with_chip = r.page.evaluate(HEADER)
     cost, chip = r.page.locator("#tot-cost").bounding_box(), r.page.locator("#price-link").bounding_box()
     assert abs((cost["y"] + cost["height"] / 2) - (chip["y"] + chip["height"] / 2)) <= 4, f"札が、金額と同じ高さに並んでいない: {cost} / {chip}"
     r.shot()
+    # カーソルを合わせるか、キーボードで移ると、札の下に小さく説明が出る。ほかの物は動かさず、下の物も押せる
+    assert r.page.is_hidden("#estimate-tip"), "カーソルを合わせる前から、説明が出ている"
+    r.page.hover("#price-link")
+    assert r.page.is_visible("#estimate-tip"), "札にカーソルを合わせても、説明が出ない"
+    assert r.page.evaluate(CHIP + ".backgroundColor") == "rgb(241, 194, 50)", "カーソルを合わせると、札の黄色が消える"
+    assert r.page.text_content("#estimate-tip") == "あくまで推定です。詳しくは公式サイトを確認してください。"
+    assert r.page.evaluate(HEADER) == with_chip, "説明が出ると、上の帯の高さが変わる"
+    tip = r.page.locator("#estimate-tip").bounding_box()
+    assert tip["y"] >= chip["y"] + chip["height"] and tip["height"] <= 32, f"説明が、札の下に小さく出ていない: {tip} / {chip}"
+    assert r.page.evaluate("getComputedStyle(document.querySelector('#estimate-tip')).pointerEvents") == "none", "説明が、下の物を押せなくしている"
+    assert r.attr("#price-link", "title") == "" and r.attr("#price-link", "aria-describedby") == "estimate-tip", "ブラウザの説明が二重に出る"
+    r.shot("_tip")
+    r.page.mouse.move(5, 500)
+    assert r.page.is_hidden("#estimate-tip"), "カーソルを外しても、説明が残る"
+    r.page.focus("#model")
+    r.page.keyboard.press("Tab")
+    assert r.page.evaluate("document.activeElement.id") == "price-link" and r.page.is_visible("#estimate-tip"), "キーボードで札に移っても、説明が出ない"
+    r.page.set_viewport_size({"width": 400, "height": 800})
+    tip = r.page.locator("#estimate-tip").bounding_box()
+    assert tip["x"] >= 0 and tip["x"] + tip["width"] <= 400, f"幅の狭い画面で、説明がはみ出す: {tip}"
+    r.page.set_viewport_size({"width": 1280, "height": 900})
     r.page.evaluate("document.querySelector('#price-link').classList.remove('chip')")
     assert r.page.evaluate(HEADER) == with_chip, "札にしたことで、上の帯の高さが変わっている"
     r.page.evaluate("S.pricePages = {}; updatePriceLink()")  # 料金表が分からないモデル（金額は「料金未設定」になる）
@@ -1795,6 +1816,10 @@ def check_plan_cost(r: Room):
     assert r.page.is_visible("#estimate"), "プランに替えると、円の合計から推定の札が消える"
     assert r.page.text_content("#estimate") == "推定" and "chip" in r.attr("#estimate", "class").split()
     assert r.page.text_content("#price-link") == "Manage usage", "Manage usage が消えた"
+    r.page.hover("#price-link")
+    assert r.page.is_hidden("#estimate-tip") and r.attr("#price-link", "aria-describedby") is None, "推定ではない Manage usage に、推定の説明が出る"
+    r.page.hover("#estimate")
+    assert r.page.is_visible("#estimate-tip"), "プランの推定の札に、説明が出ない"
     r.shot("_estimate")
     r.page.select_option("#model", "gemini-3.8-flash")
     r.until("document.querySelector('#price-link').textContent === '推定'", why="Gemini に替わらない")

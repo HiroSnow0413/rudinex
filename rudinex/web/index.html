@@ -75,7 +75,10 @@
   .meter span { color: var(--ink-soft); font-size: 13px; }
   .meter a { font-size: 13px; color: var(--blue); }
   .meter .chip { font-size: 13px; padding: 0 10px; border: 2px solid var(--ink); border-radius: 999px; background: var(--yellow); color: var(--ink); font-weight: 700; line-height: 18px; text-decoration: none; }  /* 請求額ではなく推定だと、ひと目で分かるように */
-  .meter a.chip[href]:hover { background: var(--paper); }
+  .meter { position: relative; }
+  .meter #estimate-tip { display: none; position: absolute; z-index: 5; top: calc(100% + 6px); right: 0; width: max-content; max-width: 32em; padding: 2px 8px; border: 1px solid var(--ink-soft); background: var(--paper); font-size: 12px; pointer-events: none; }
+  @media (max-width: 760px) { .meter #estimate-tip { max-width: 100%; } }
+  .meter .chip:hover ~ #estimate-tip, .meter .chip:focus-visible ~ #estimate-tip { display: block; }  /* 札にカーソルを合わせるか、キーボードで移ると出る */
 
   /* ── 設定 ── */
   dialog.settings { --pad-y: 18px; --pad-x: 22px; width: min(34rem, calc(100vw - 32px)); padding: var(--pad-y) var(--pad-x); border: 3px solid var(--ink); background: var(--paper); color: var(--ink); }
@@ -423,7 +426,8 @@
     </label>
     <div class="meter win" title="この起動からの合計。料金は有料枠の単価で計算した推定です">
       <span>合計</span><b id="tot-tokens">0</b><span>トークン</span>
-      <b id="tot-cost">¥0</b><span id="estimate" class="chip" title="請求額ではなく、推定です" hidden>推定</span><a id="price-link" class="chip" target="_blank" rel="noopener noreferrer" title="請求額ではなく、推定です。公式の料金表を開きます">推定</a>
+      <b id="tot-cost">¥0</b><span id="estimate" class="chip" title="" hidden>推定</span><a id="price-link" class="chip" target="_blank" rel="noopener noreferrer" title="" aria-describedby="estimate-tip">推定</a>
+      <span id="estimate-tip" role="tooltip">あくまで推定です。詳しくは公式サイトを確認してください。</span>
     </div>
     <div class="spacer"></div>
     <button class="btn" id="reset" title="会話を消して、最初からにします。保存した会話も消えます">会話をリセット</button>
@@ -1482,8 +1486,9 @@ function updatePriceLink() {
   const a = $("price-link");
   if (url) a.href = url; else a.removeAttribute("href");
   a.textContent = planModel() ? "Manage usage" : "推定";  // プランなら、料金表ではなく ChatGPT の使用量の画面
-  a.title = planModel() ? "ChatGPT の使用量の画面を開きます" : "請求額ではなく、推定です。公式の料金表を開きます";
+  a.title = planModel() ? "ChatGPT の使用量の画面を開きます" : "";  // 札の説明は #estimate-tip。空にしないと、枠の title が二重に出る
   a.classList.toggle("chip", !planModel());
+  if (planModel()) a.removeAttribute("aria-describedby"); else a.setAttribute("aria-describedby", "estimate-tip");
   a.hidden = !url;  // 料金表が分からないモデル（金額は「料金未設定」）
   showEstimate();
 }
