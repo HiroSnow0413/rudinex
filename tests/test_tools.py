@@ -1130,7 +1130,9 @@ def test_output_just_under_the_cap_is_not_stopped(tmp_path):
 
 def test_decode_drops_a_character_cut_at_the_end():
     # 止めたときに文字の途中で切れても、全体を OS の文字コードで読み直さない（Windows で全部が文字化けするため）
-    assert tools._decode("あああ".encode() + "い".encode()[:2], fallback="cp932") == "あああ"
+    assert tools._decode("あああ".encode() + "い".encode()[:2], fallback="cp932", cut=True) == "あああ"
+    # 最後まで動いたコマンドの出力は、切れていない。最後が UTF-8 の途中に見えても、OS の文字コードで読む
+    assert tools._decode(b"abc\xe0\xa1", fallback="cp932") == b"abc\xe0\xa1".decode("cp932")
 
 
 @posix
@@ -1223,7 +1225,9 @@ def test_write_file_writes_what_it_was_given(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("path", ["AGENTS.md", "agents.md", "skills/x/SKILL.md", "skills/old.md", "Skills/x/SKILL.md", "agents/y.md", "sub/CLAUDE.md",
                                   "sub/AGENTS.md", "GEMINI.md", ".cursorrules", ".mcp.json", ".claude/settings.json", ".cursor/rules/x.mdc",
-                                  ".codex/config.toml", ".gemini/settings.json"])
+                                  ".codex/config.toml", ".gemini/settings.json", "CLAUDE.local.md", "sub/AGENTS.override.md", ".windsurfrules",
+                                  ".github2/copilot-instructions.md", "rules/x.mdc", ".agents/x.md", ".windsurf/rules/x.md", ".roo/rules/x.md",
+                                  ".kiro/steering/x.md", ".clinerules/x.md", ".aider.conf.yml", "CLAUDE.md.", "CLAUDE.md::$DATA", ".claude./settings.json"])
 def test_writing_instructions_for_ai_is_asked_even_without_confirm(tmp_path, path):
     asked = []
     e = ToolEnv(tmp_path, ask=lambda k, d: asked.append(d) or False, settings={"confirm_write": False}, emit=lambda n, d: None)
@@ -1255,3 +1259,139 @@ def test_use_skill_does_not_read_a_link_to_outside(tmp_path):
     for args in ({"name": "file"}, {"name": "folder"}, {"name": "folder", "file": "inner/note.md"}, {"name": "old"}):
         out = run_tool("use_skill", args, env(ws))
         assert out.startswith("エラー") and "OUTSIDE" not in out, args
+
+
+# ── 修正のレビューで見つかったもの ──
+
+
+@posix
+def test_output_after_the_shell_ends_is_kept(tmp_path):
+    out = run_tool("run_command", {"command": "(sleep 0.4; echo late) & echo first"}, env(tmp_path))
+    assert "first" in out and "late" in out
+
+
+def test_drain_throws_away_what_is_over_the_cap():
+    import io
+
+    class Endless(io.RawIOBase):
+        left = 100
+
+        def read(self, n):
+            self.left -= 1
+            return b"x" * n if self.left > 0 else b""
+
+    data, full = bytearray(), threading.Event()
+    tools._drain(Endless(), data, (data, bytearray()), full)
+    assert full.is_set() and len(data) <= tools.MAX_OUTPUT + 65536
+
+
+def test_command_is_not_started_after_stop(tmp_path):
+    e = env(tmp_path)
+    e.stop = threading.Event()
+    e.stop.set()
+    out = run_tool("run_command", {"command": "echo made > made.txt"}, e)
+    assert "停止" in out and not (tmp_path / "made.txt").exists()
+
+
+def test_long_file_that_is_not_utf8_keeps_the_note(tmp_path):
+    (tmp_path / "a.txt").write_bytes("あ\n".encode("cp932") * 1_200_000)
+    out = run_tool("read_file", {"path": "a.txt", "start_line": 1_000_000}, env(tmp_path))
+    assert "UTF-8 ではない" in out and "切り詰めました" not in out and "start_line=" in out
+
+
+@pytest.mark.parametrize("old, new, want", [
+    (b"a\nb\n", "a\r\nc\r\n", b"a\nc\n"),  # 今のファイルの改行に合わせる
+    (b"a\n", "\ufeffb\n", b"b\n"),
+    (b"a\r\nb\n", "a\r\nc\n", b"a\r\nc\n"),  # 混ざっているファイルは、渡されたまま
+])
+def test_write_file_follows_the_file(tmp_path, old, new, want):
+    (tmp_path / "a.txt").write_bytes(old)
+    run_tool("write_file", {"path": "a.txt", "content": new}, env(tmp_path))
+    assert (tmp_path / "a.txt").read_bytes() == want
+
+
+def test_new_batch_file_has_crlf(tmp_path):
+    for name in ("run.bat", "run.CMD"):
+        run_tool("write_file", {"path": name, "content": "@echo off\ngoto end\n:end\n"}, env(tmp_path))
+        assert (tmp_path / name).read_bytes() == b"@echo off\r\ngoto end\r\n:end\r\n"
+
+
+def test_write_file_refuses_a_file_that_is_not_text(tmp_path):
+    data = "abc".encode("utf-16-le")
+    (tmp_path / "a.txt").write_bytes(data)
+    assert run_tool("write_file", {"path": "a.txt", "content": "x"}, env(tmp_path)).startswith("エラー")
+    assert (tmp_path / "a.txt").read_bytes() == data
+
+
+@pytest.mark.parametrize("name, args", [("write_file", {"content": "x\ud83dy"}), ("edit_file", {"old_text": "orig", "new_text": "\ud83d"})])
+def test_letter_that_cannot_be_written_does_not_empty_the_file(tmp_path, name, args):
+    (tmp_path / "a.txt").write_text("original")
+    run_tool(name, {"path": "a.txt", **args}, env(tmp_path))
+    assert (tmp_path / "a.txt").read_text(encoding="utf-8") != ""
+
+
+def test_result_has_only_letters_that_can_be_sent(tmp_path, monkeypatch):
+    # Linux では、UTF-8 でないファイルの名前が、送れない文字（片割れのサロゲート）で届く
+    monkeypatch.setitem(tools._TOOLS, "list_files", lambda env: "a\udce9.txt")
+    assert run_tool("list_files", {}, env(tmp_path)) == "a\ufffd.txt"
+
+
+def asked_paths(root, writes, workspace=None, tool="write_file"):
+    asked = []
+    e = ToolEnv(workspace or root, ask=lambda k, d: asked.append(d["path"]) or False, settings={"confirm_write": False}, emit=lambda n, d: None, rules=root)
+    for path in writes:
+        args = {"content": "x"} if tool == "write_file" else {"old_text": "a", "new_text": "b"}
+        run_tool(tool, {"path": path, **args}, e)
+    return asked
+
+
+@posix
+def test_writing_where_a_handbook_links_to_is_asked(tmp_path):
+    for d in ("shared/w", "shared/g", "skills", "agents"):
+        (tmp_path / d).mkdir(parents=True)
+    (tmp_path / "doc.md").write_text("決まり")
+    (tmp_path / "shared/w/SKILL.md").write_text("手順")
+    (tmp_path / "shared/g/a.md").write_text("役割")
+    (tmp_path / "AGENTS.md").symlink_to("doc.md")
+    (tmp_path / "skills/w").symlink_to("../shared/w")
+    (tmp_path / "agents/a.md").symlink_to("../shared/g/a.md")
+    paths = ["doc.md", "AGENTS.md", "shared/w/SKILL.md", "shared/w/new.md", "skills/w/SKILL.md", "shared/g/a.md", "agents/a.md"]
+    assert asked_paths(tmp_path, paths) == paths
+    assert asked_paths(tmp_path, ["shared/g/other.md", "doc2.md"]) == []
+    (tmp_path / "skills/deep").mkdir()
+    (tmp_path / "skills/deep/refs").symlink_to("../../shared/g")
+    assert asked_paths(tmp_path, ["skills/deep/refs/api.md"]) == ["skills/deep/refs/api.md"]  # 頼まれた場所が skills/ の中
+
+
+@posix
+def test_writing_into_a_linked_skills_folder_is_asked(tmp_path):
+    (tmp_path / "shared").mkdir()
+    (tmp_path / "skills").symlink_to("shared")
+    assert asked_paths(tmp_path, ["shared/x/SKILL.md", "skills/x/SKILL.md"]) == ["shared/x/SKILL.md", "skills/x/SKILL.md"]
+
+
+@posix
+def test_name_asked_for_and_name_of_the_target_are_both_seen(tmp_path):
+    (tmp_path / "CLAUDE.md").symlink_to("plain.txt")
+    (tmp_path / "plain.txt").write_text("a")
+    (tmp_path / "GEMINI.md").write_text("a")
+    (tmp_path / "other.txt").symlink_to("GEMINI.md")
+    assert asked_paths(tmp_path, ["CLAUDE.md", "other.txt"]) == ["CLAUDE.md", "other.txt"]
+
+
+def test_editing_a_handbook_is_asked(tmp_path):
+    (tmp_path / "skills/x").mkdir(parents=True)
+    for p in ("AGENTS.md", "skills/x/SKILL.md"):
+        (tmp_path / p).write_text("a")
+    assert asked_paths(tmp_path, ["AGENTS.md", "skills/x/SKILL.md"], tool="edit_file") == ["AGENTS.md", "skills/x/SKILL.md"]
+
+
+@posix
+def test_use_skill_does_not_read_git_config_through_a_folder(tmp_path):
+    (tmp_path / "proj/.git").mkdir(parents=True)
+    (tmp_path / "proj/.git/config").write_text("url = https://user:pass@example.com")
+    (tmp_path / "proj/.git/SKILL.md").write_text("---\nname: t\ndescription: d\n---\n")
+    (tmp_path / "skills").mkdir()
+    (tmp_path / "skills/t").symlink_to("../proj/.git")
+    out = run_tool("use_skill", {"name": "t", "file": "config"}, env(tmp_path))
+    assert out.startswith("エラー") and "pass" not in out

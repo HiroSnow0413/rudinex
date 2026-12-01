@@ -117,6 +117,21 @@ INVISIBLE = re.compile(
 MARK = re.compile(r"\[U\+[0-9A-F]{4,5}\]")  # reveal が付けた印
 
 
+_LONE = re.compile("[\ud800-\udfff]")
+
+
+def sendable(value):
+    """UTF-8 で書けない文字（片割れのサロゲート）を「�」に変える。入れ子の中も見る。
+
+    残っていると、ファイルへの書き込みも、画面への知らせも、次に AI へ送るのも失敗する。
+    """
+    if isinstance(value, str):
+        return _LONE.sub("\ufffd", value)
+    if isinstance(value, dict):
+        return {sendable(k): sendable(v) for k, v in value.items()}
+    return [sendable(v) for v in value] if isinstance(value, (list, tuple)) else value
+
+
 def reveal(text: str) -> tuple[str, list[str]]:
     """見えない文字を [U+202E] のような印に変える。変えた文と、見つけた文字の一覧（重ならず、見つけた順）を返す。"""
     found: list[str] = []
@@ -196,7 +211,7 @@ def secret_file(path: str) -> bool:
 
     Windows は「.env.」「.env 」「.env::$DATA」も .env として開くので、名前の終わりを削ってから比べる。
     """
-    parts = [p.split(":")[0].rstrip(" .") or p for p in path.replace("\\", "/").casefold().split("/") if p not in ("", ".")]
+    parts = [bare(p) for p in path.replace("\\", "/").split("/") if p not in ("", ".")]
     if not parts or any(p in SECRET_DIRS for p in parts):
         return bool(parts)
     name = parts[-1]
@@ -220,7 +235,9 @@ OUTSIDE_REASON = "作業フォルダの外を指しています"
 FETCH_REASON = "ネットからプログラムを取ってきて動かすことがあります"
 INVISIBLE_REASON = "見えない文字が入っています（見た目と、動くものがちがうかもしれません）"
 
-_START = r"(?:^|[;&|(`]\s*)"  # コマンドの始まり（「echo ping」や「python set.py」のような、途中の語に当てない）
+# コマンドの始まり（「echo ping」や「python set.py」のような、途中の語に当てない）。字下げ、then や do のあと、FOO=1 のあとも
+_START = r"(?:(?:^|[;&|(`{!])[ \t]*|\b(?:do|then|else|time|command|exec|nohup)[ \t]+)(?:[a-z_]\w*=\S*[ \t]+)*"
+_END = r"(?=[ \t]*(?:$|[|&;>)`}]|\d>))"  # コマンドの終わり（引数がない）
 # 承認のカードに出す理由と、それを見つける書き方。大文字と小文字は区別しない。危ないものも、人が許可すれば動く
 DANGER_PATTERNS = [
     ("ファイルやフォルダをまとめて消します",
@@ -229,18 +246,20 @@ DANGER_PATTERNS = [
     ("ネットから取ってきたものを、そのまま実行します",
      r"\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^|\n]{0,999}\|\s*(sudo\s+)?"
      r"(sh|bash|zsh|fish|dash|python[\d.]*|node|perl|ruby|iex|invoke-expression|powershell|pwsh)\b"),
-    (FETCH_REASON, rf"{_START}(npx|uvx|bunx)\s|\b(pnpm|yarn)\s+dlx\b|\bnpm\s+(exec|x)\b|\bpipx\s+run\b|\buv\s+tool\s+run\b"),
+    (FETCH_REASON, rf"{_START}(npx|uvx|bunx|pipx\s+run|uv\s+tool\s+run|uv\s+run\s+--with|bun\s+(x|create)|(pnpm|yarn)\s+(dlx|create)"
+                   r"|npm\s+(exec|x|create)|npm\s+init\s+[^-\s]\S*|deno\s+run\s[^\n]{0,200}https?:)(?=\s|/|$)"),
     ("ネットにつなぎます（中身を外に送れます）",
      r"(?<![\w.-])(curl|wget|nc|ncat|netcat|scp|sftp|ssh|rsync|ftp|telnet|iwr|irm|invoke-webrequest|invoke-restmethod)\b"
-     rf"|{_START}git\s+(-\S+\s+\S+\s+)*(clone|fetch|pull|ls-remote|remote\s+update|submodule\s+(update|add))\b"
-     rf"|\b(open|xdg-open|start|explorer)\s[^\n;&|]{{0,200}}\bhttps?:|{_START}(nslookup|dig|host|ping)\s"),
+     rf"|{_START}git\s+(?:-\S+\s+(?:[^-\s]\S*\s+)?)*?(clone|fetch|pull|ls-remote|remote\s+update|submodule\s+(update|add))\b"
+     rf"|{_START}(open|xdg-open|start|explorer)\s[^\n;&|]{{0,200}}?\bhttps?:/*(?!(?:localhost|127\.0\.0\.1)(?:[:/\s'\"]|$))[\w\[]"
+     rf"|{_START}(nslookup|dig|host|ping|gh)\s"),
     ("クリップボードの中身を読みます", r"\b(pbpaste|xclip|xsel|wl-paste|get-clipboard)\b"),
     (SECRET_REASON,  # 一覧の名前のほかに、緩い書き方（.env-old、deploy_id_rsa など）にも当てる
      rf"(?<![\w.-])(?:{_names_in_command(SECRET_NAMES)})(?![\w.-])|\.env(\b|_)|id_(rsa|dsa|ecdsa|ed25519)|\.netrc\b"
      r"|\.git[/\\](\S*[/\\])?config\b|\.(ssh|aws|gnupg)\b|\bgcloud\b|credentials|\bprintenv\b|\bos\.environ\b|\bsecurity\s+find-\w+-password"
      r"|(?-i:\$\{?[A-Z0-9_]*(KEY|TOKEN|SECRET|PASSWORD)|%[A-Z0-9_]*(KEY|TOKEN|SECRET|PASSWORD)[A-Z0-9_]*%)"),
     ("環境変数の一覧を出します（キーが入っていることがあります）",
-     rf"{_START}(env|set|export\s+-p|declare\s+-[xp]|typeset\s+-x)\s*($|[|&;>)])|\b(gci|get-childitem|dir|ls)\s+env:"),
+     rf"{_START}(env(\s+-0)?|set|export(\s+-p)?|(declare|typeset)(\s+-[xp]+)?){_END}|\b(gci|get-childitem|dir|ls)\s+env:"),
     (OUTSIDE_REASON,  # ../ と ~/、/名前/ のような2段以上の絶対パス（dir /b や 1/2 には当てない）、C:\
      r"(^|[\s\"'=(])(\.\.([/\\]|\s|$)|~([/\\]|\s|$)|/(?!dev/null\b)[\w.-]+/|[a-z]:[\\/])|\$HOME\b|%USERPROFILE%"),
     ("PC の設定やディスクを変えます",
@@ -266,12 +285,19 @@ def danger(command: str) -> list[str]:
 
 
 AUTO_RUN_DIRS = {".git", ".vscode", ".github", ".husky", ".idea", ".devcontainer",
-                 ".claude", ".cursor", ".codex", ".gemini", ".agents", ".windsurf"}  # 2行目は、ほかの AI の道具の設定
+                 ".claude", ".cursor", ".codex", ".gemini", ".agents", ".windsurf", ".roo", ".kiro", ".junie", ".continue", ".amazonq",
+                 ".opencode", ".clinerules"}  # 2行目からは、ほかの AI の道具の設定
+
+
+def bare(name: str) -> str:
+    """名前を比べる形にする。Windows は「.git.」「.git 」「CLAUDE.md::$DATA」も、同じものとして開く。"""
+    name = name.casefold()
+    return name.split(":")[0].rstrip(" .") or name
 
 
 def danger_path(path: str) -> list[str]:
     """書き込み先が危ないか。git のフックやエディタの設定は、git やエディタ（.github は GitHub）が自動で動かす。"""
-    parts = path.replace("\\", "/").casefold().split("/")
+    parts = map(bare, path.replace("\\", "/").split("/"))
     return ["git やエディタが自動で動かすファイルです"] if AUTO_RUN_DIRS & set(parts) else []
 
 

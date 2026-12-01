@@ -39,7 +39,7 @@ MAX_FILES = 200  # ponytail: スキルのフォルダの中のファイルは 20
 RULE = "英小文字（a〜z）と数字とハイフン（-）で 64 文字まで。ハイフンは最初と最後に置けず、2つ続けられません"
 YAML_WORDS = {"y", "n", "yes", "no", "on", "off", "true", "false", "null"}  # 引用符なしで書くと、文字でなくなる言葉
 LINKED = "workspace の外（リンクの先）にあるので、ここでは書き換えも削除もできません。"
-NOT_READ = "（workspace の外か、秘密の入ったファイルを指すリンクなので、読みません）"
+NOT_READ = "（workspace の外を指すリンクか、秘密のファイルの名前なので、読みません）"
 AGENT_KEYS = ("name", "description", "tools", "model", "icon")  # サブエージェントで Rudinex が読み書きする項目
 # Claude Code の道具の名前 → Rudinex の道具の名前（Claude Code から持ち込んだサブエージェントのため）
 CLAUDE_TOOLS = {"Read": "read_file", "Write": "write_file", "Edit": "edit_file", "MultiEdit": "edit_file",

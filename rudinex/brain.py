@@ -261,10 +261,14 @@ def _get_client() -> genai.Client:
     """最初に呼ばれたときに Client を作る。認証の方式は .env の環境変数で決まる（キーはコードに書かない）。"""
     global _client
     if _client is None:
-        # API キー方式のキーは、渡して決める（SDK に任せると、シェルに GOOGLE_API_KEY があるとき、［設定］で入れたキーの代わりに使われる）
-        key = os.getenv("GEMINI_API_KEY") if auth_method() == "api_key" else None
-        _client = genai.Client(http_options=types.HttpOptions(timeout=TIMEOUT_SECONDS * 1000),  # ミリ秒で渡す
-                               **({"api_key": key} if key else {}))
+        # つなぎ方とキーは、渡して決める（SDK に任せると、シェルに GOOGLE_API_KEY や GOOGLE_GENAI_USE_ENTERPRISE があるとき、
+        # ［設定］で選んだものの代わりに使われる）
+        vertex = auth_method() == "vertex"
+        names = {"project": "GOOGLE_CLOUD_PROJECT", "location": "GOOGLE_CLOUD_LOCATION"} if vertex else {"api_key": "GEMINI_API_KEY"}
+        given = {k: os.environ[name] for k, name in names.items() if os.getenv(name)}
+        if vertex and "project" not in given and os.getenv("GOOGLE_API_KEY"):
+            raise ValueError("project: GOOGLE_CLOUD_PROJECT がありません")  # 渡さないと、SDK は GOOGLE_API_KEY を使う
+        _client = genai.Client(vertexai=vertex, http_options=types.HttpOptions(timeout=TIMEOUT_SECONDS * 1000), **given)  # ミリ秒で渡す
     return _client
 
 

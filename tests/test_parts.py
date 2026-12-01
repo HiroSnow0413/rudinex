@@ -147,6 +147,7 @@ def test_delete_folder_and_legacy(tmp_path):
 def test_symlink_outside_refused(tmp_path):
     root, outside = tmp_path / "ws", tmp_path / "outside"
     write(outside / "SKILL.md", skill_md(name="ext"))
+    write(outside / "private.md", "x")
     (root / "skills").mkdir(parents=True)
     (root / "skills/ext").symlink_to(outside)
     ext = load_skills(root)["ext"]  # 一覧には出すが、外の中身は読まない（借りたスキルのリンクで、秘密のファイルが AI に渡らないように）

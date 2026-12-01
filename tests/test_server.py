@@ -1728,8 +1728,9 @@ def test_nohup_is_respected(tmp_path):
 
 def test_env_file_wins_for_what_the_settings_write(tmp_path, monkeypatch):
     # シェルに古いキーがあると、起動し直すたびに、［設定］で入れたキーの代わりに使われてしまう
-    for name in ("GEMINI_API_KEY", "OPENAI_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "RUDINEX_MODEL", "RUDINEX_LANG"):
+    for name in (*server.ENV_FIRST, "RUDINEX_MODEL", "RUDINEX_LANG"):
         monkeypatch.setenv(name, "shell")
+    assert set(server.ENV_FIRST) == {"GEMINI_API_KEY", "OPENAI_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "RUDINEX_OPENAI_AUTH"}
     (tmp_path / ".env").write_text("GEMINI_API_KEY=file\nOPENAI_API_KEY=\nGOOGLE_GENAI_USE_VERTEXAI=false\nRUDINEX_MODEL=file\n", encoding="utf-8")
     server.load_env(tmp_path / ".env")
     assert os.environ["GEMINI_API_KEY"] == "file" and os.environ["GOOGLE_GENAI_USE_VERTEXAI"] == "false"
@@ -1781,7 +1782,8 @@ def test_second_rudinex_does_not_share_the_port_on_windows(tmp_path, monkeypatch
 @pytest.mark.skipif(os.name == "nt", reason="POSIX のシェルで確認")
 def test_closing_stops_the_running_command(tmp_path):
     s = make_server(0, tmp_path, TOKEN)
-    e = tools.ToolEnv(tmp_path, ask=lambda k, d: True, settings={}, emit=lambda n, d: None, stop=s.session.stop)
+    # 停止の合図を見ていないコマンドでも止まる（合図を見て止めるスレッドは、Rudinex が終わると間に合わない）
+    e = tools.ToolEnv(tmp_path, ask=lambda k, d: True, settings={}, emit=lambda n, d: None, stop=None)
     t = threading.Thread(target=lambda: tools.run_tool("run_command", {"command": "echo $$ > pid; sleep 30"}, e), daemon=True)
     t.start()
     assert wait_until(lambda: (tmp_path / "pid").exists() and (tmp_path / "pid").read_text().strip())
@@ -1795,6 +1797,7 @@ def test_closing_stops_the_running_command(tmp_path):
 @pytest.mark.skipif(os.name == "nt", reason="ファイルの権限は POSIX だけ")
 def test_dev_server_log_is_only_for_the_owner(tmp_path, monkeypatch):
     # ログには、画面の合言葉（?token=）が入る
+    monkeypatch.setenv("RUDINEX_PORT", "8765")  # 本物の .env を読まない
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("dev_serve", Path(__file__).resolve().parent.parent / "dev" / "serve.py")
@@ -1807,3 +1810,30 @@ def test_dev_server_log_is_only_for_the_owner(tmp_path, monkeypatch):
     with serve.open_log() as f:
         f.write("new")
     assert log.read_text() == "new" and log.stat().st_mode & 0o777 == 0o600
+
+
+def test_env_with_nul_is_explained(tmp_path, monkeypatch):
+    text = start_with(tmp_path, monkeypatch, "RUDINEX_LANG=ja\n".encode("utf-16-le"))
+    assert ".env" in text and "UTF-8" in text
+
+
+@pytest.mark.parametrize("method, path", [("GET", "/state"), ("POST", "/reset")])
+def test_unexpected_error_is_answered(srv, monkeypatch, method, path):
+    # 返事をせずに切ると、画面は「つながらない」と取り違える
+    def boom(*a, **k):
+        raise OSError(13, "Permission denied: sk-abcdefghijklmnopqrstuvwxyz")
+
+    monkeypatch.setattr(srv.session, "state", boom)
+    monkeypatch.setattr(srv.session, "reset", boom)
+    res = request(srv, method, path, {} if method == "POST" else None)
+    text = res.read().decode()
+    assert res.status == 500 and "PermissionError" in text and "sk-abc" not in text
+
+
+def test_port_zero_shows_the_real_url(tmp_path, monkeypatch, capsys):
+    (tmp_path / ".env").write_text("")
+    monkeypatch.setattr(server, "home_dir", lambda: tmp_path)
+    monkeypatch.setattr(server.RudinexServer, "serve_forever", lambda self: None)
+    monkeypatch.setattr(server.signal, "signal", lambda *a: None)
+    server.main(["--port", "0", "--no-browser"])
+    assert "http://127.0.0.1:0/" not in capsys.readouterr().out

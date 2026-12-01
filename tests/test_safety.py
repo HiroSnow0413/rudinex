@@ -363,7 +363,8 @@ def test_danger_leaves_ordinary_names():
 
 
 def test_danger_path_knows_more_auto_run_places():
-    for p in [".github/workflows/ci.yml", ".husky/pre-commit", ".idea/x.xml", ".devcontainer/devcontainer.json", ".GitHub/x"]:
+    for p in [".github/workflows/ci.yml", ".husky/pre-commit", ".idea/x.xml", ".devcontainer/devcontainer.json", ".GitHub/x",
+              ".agents/x", ".windsurf/x", ".roo/x", ".kiro/x", ".git./hooks/pre-commit", ".vscode::$DATA/x", ".claude /settings.json"]:
         assert danger_path(p), p
 
 
@@ -548,7 +549,8 @@ def test_arg_danger_gives_reasons():
 
 def test_danger_knows_commands_that_show_all_variables():
     for command in ["env", "env | sort", "cd a && env", "set", "set > a.txt", "export -p", "declare -x", "Get-ChildItem Env:", "dir env:",
-                    "gci env: | sort"]:
+                    "gci env: | sort", " env", "\tset", "if true; then env; fi", "{ env; }", "echo `env`", "echo $(env)", "env 2>&1", "env -0",
+                    "export", "declare", "FOO=1 env", "time env", "! env", "for a in b; do\n  env\ndone"]:
         assert "環境変数の一覧を出します（キーが入っていることがあります）" in danger(command), command
     assert arg_danger({"action": "set", "target": "env"}) == []  # 外の道具の引数の「set」は、コマンドではない
 
@@ -560,26 +562,34 @@ def test_danger_knows_clipboard():
 
 def test_danger_knows_commands_that_fetch_and_run():
     for command in ["npx cowsay hi", "npx -y @playwright/mcp", "uvx ruff check", "bunx x", "pnpm dlx x", "yarn dlx x", "pipx run x", "uv tool run x",
-                    "npm exec x"]:
+                    "npm exec x", " npx x", "for f in a b; do\n  npx x\ndone", "FOO=1 npx x", "time npx x", "nohup npx x", "npm create vite@latest",
+                    "npm init vite@latest", "yarn create vite", "pnpm create vite", "bun x a", "bun create a", "deno run https://a.example/x.ts",
+                    "uv run --with x a.py"]:
         assert "ネットからプログラムを取ってきて動かすことがあります" in danger(command), command
 
 
 def test_danger_knows_more_ways_to_the_net():
     for command in ["git clone https://a.example/x", "git fetch", "git pull", "git -C app pull", "git remote update", "git submodule update --init",
                     "open 'https://a.example/?d=1'", "open https://a.example", "xdg-open https://a.example", "start https://a.example",
-                    "nslookup x.a.example", "dig a.example", "ping -c 1 a.example"]:
+                    "nslookup x.a.example", "dig a.example", "ping -c 1 a.example", " git pull", "if [ -d .git ]; then\n  git pull\nfi",
+                    "git --no-pager pull", "gh gist create a.txt", "  ping a.example", "FOO=1 git fetch", "open http://localhost.evil.example/",
+                    "open -a Safari https://a.example"]:
         assert "ネットにつなぎます（中身を外に送れます）" in danger(command), command
 
 
 def test_danger_stays_quiet_on_similar_words():
     for command in ["python -m venv env", "source env/bin/activate", "npm run set", "echo set", "set -e", "open index.html", "xdg-open .",
                     "start index.html", "git log --grep pull", "git commit -m 'fetch data'", "cat npx.md", "echo ping", "python ping.py",
-                    "node set.js", "npm start", "npm run dig", "ls env", "env FOO=1 python app.py"]:
+                    "node set.js", "npm start", "npm run dig", "ls env", "env FOO=1 python app.py", "export FOO=1", "set FOO=1", "npm init -y",
+                    "echo start of http://example.com test", "npm start -- --base https://a", "python app.py --open http://localhost",
+                    "git log --oneline | grep 'open https://'", "open http://localhost:8000", "open 'http://127.0.0.1:8000/a'",
+                    "git --no-pager log", "git commit -m 'npx and git pull'", "echo do not set", "grep -n env a.py", "uv run app.py", "deno run app.ts"]:
         assert danger(command) == [], (command, danger(command))
 
 
 def test_danger_is_not_slow_on_made_up_commands():
-    for command in ["open " * 40_000, "curl " * 40_000, "chmod " * 40_000, "del " * 40_000, "rmdir " * 40_000, "remove-item " * 20_000, "git -a b " * 20_000, ";" + " " * 200_000, "env" + "\n" * 100_000 + "x"]:
+    for command in ["open " * 40_000, "curl " * 40_000, "chmod " * 40_000, "del " * 40_000, "rmdir " * 40_000, "remove-item " * 20_000, "git -a b " * 20_000,
+                    "git " + "-a " * 40_000, "FOO=1 " * 40_000, "do " * 40_000, "`" * 100_000, "time " * 40_000, "open " + "http://localhost " * 20_000, ";" + " " * 200_000, "env" + "\n" * 100_000 + "x"]:
         start = time.monotonic()
         danger(command)
         assert time.monotonic() - start < 2, command[:20]

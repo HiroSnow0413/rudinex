@@ -1,3 +1,4 @@
+import json
 import os
 import threading
 
@@ -840,3 +841,27 @@ def test_unexpected_error_in_a_tool_does_not_break_the_history(tmp_path):
         run_agent("x", h, **deps(tmp_path), call=call)
     assert [(x["role"], x.get("id")) for x in h[2:]] == [("tool", "1"), ("tool", "2"), ("tool", "3")]
     assert "エラー" not in h[2]["result"] and h[3]["result"].startswith("エラー") and h[4]["result"].startswith("エラー")
+    assert "一部は" in h[3]["result"]  # サブエージェントが、落ちる前にファイルを書いていることもある
+
+
+def test_unexpected_error_while_telling_the_screen_does_not_break_the_history(tmp_path):
+    def emit(name, data):
+        if name == "assistant_text":
+            raise RuntimeError("boom")
+
+    d = {**deps(tmp_path), "emit": emit}
+    h = []
+    with pytest.raises(RuntimeError):
+        run_agent("x", h, **d, call=lambda *a: reply(text="読みます", tool_calls=[{"name": "list_files", "args": {}, "id": "1"}]))
+    assert [x["role"] for x in h] == ["user"]  # 結果のない呼び出しが、履歴に残らない
+
+
+def test_letters_that_cannot_be_sent_are_replaced(tmp_path):
+    # 片割れのサロゲートは UTF-8 で書けない。残ると、ファイルも、画面への知らせも、次の送信も失敗する
+    bad = {"text": "a\ud83d", "tool_calls": [{"name": "write_file", "args": {"path": "a.txt", "content": "x\ud83dy", "n": [{"k\udc00": "\udc00"}]}}]}
+    replies = iter([{**reply(), **bad, "raw": object()}, reply(text="😀終わり")])
+    events, h = [], []
+    run_agent("x", h, **deps(tmp_path, events), call=lambda *a: next(replies))
+    assert h[1]["text"] == "a\ufffd" and h[1]["tool_calls"][0]["args"]["content"] == "x\ufffdy" and h[1]["raw"] is None
+    assert h[1]["tool_calls"][0]["args"]["n"] == [{"k\ufffd": "\ufffd"}] and h[-1]["text"] == "😀終わり"
+    json.dumps(events, ensure_ascii=False, default=str).encode()

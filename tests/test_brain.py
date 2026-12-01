@@ -400,8 +400,37 @@ def test_client_uses_the_key_of_the_settings(monkeypatch, vertex, gemini, sent):
     monkeypatch.setenv("GOOGLE_API_KEY", "AIza-shell")
     monkeypatch.setenv("GEMINI_API_KEY", gemini)
     monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", vertex)
+    monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "p")
     made = []
     monkeypatch.setattr(brain, "_client", None)
     monkeypatch.setattr(brain.genai, "Client", lambda **kw: made.append(kw))
     brain._get_client()
     assert made[0].get("api_key") == sent
+
+
+@pytest.mark.parametrize("vertex, enterprise", [("false", "true"), ("true", "false")])
+def test_client_follows_the_settings_even_if_the_shell_says_otherwise(monkeypatch, vertex, enterprise):
+    # 本物の SDK で Client を作るところまで（通信はしない）。SDK は、この環境変数を GOOGLE_GENAI_USE_VERTEXAI より先に見る
+    monkeypatch.setenv("GOOGLE_GENAI_USE_ENTERPRISE", enterprise)
+    monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", vertex)
+    monkeypatch.setenv("GEMINI_API_KEY", "AIza-set")
+    monkeypatch.setenv("GOOGLE_API_KEY", "AIza-shell")
+    monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "p")
+    monkeypatch.setenv("GOOGLE_CLOUD_LOCATION", "global")
+    monkeypatch.setattr(brain, "_client", None)
+    assert bool(brain._get_client().vertexai) is (vertex == "true")
+
+
+def test_vertex_without_project_does_not_use_the_key_of_the_shell(monkeypatch):
+    monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", "true")
+    monkeypatch.setenv("GOOGLE_API_KEY", "AIza-shell")
+    monkeypatch.delenv("GOOGLE_CLOUD_PROJECT", raising=False)
+    monkeypatch.setattr(brain, "_client", None)
+    made = []
+    monkeypatch.setattr(brain.genai, "Client", lambda **kw: made.append(kw))
+    with pytest.raises(ValueError) as e:
+        brain._get_client()
+    assert made == [] and "GOOGLE_CLOUD_PROJECT" in _explain(e.value)
+    monkeypatch.delenv("GOOGLE_API_KEY")
+    brain._get_client()  # キーがなければ、gcloud の既定のプロジェクトに任せる
+    assert made[0]["vertexai"] is True and not made[0].get("project")

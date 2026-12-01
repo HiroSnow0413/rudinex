@@ -29,8 +29,8 @@ from typing import Callable
 from rudinex import limits
 from rudinex.parts import NOT_READ, check_template, load_builtin, load_custom_tools, load_skills
 from rudinex.safety import (
-    INVISIBLE_REASON, MARK, REDACTED, SECRET_ENV, SandboxError, SecretFileError, Seen, danger, danger_path, make_diff, redact,
-    resolve_in_workspace, reveal, secret_file,
+    INVISIBLE_REASON, MARK, REDACTED, SECRET_ENV, SandboxError, SecretFileError, Seen, bare, danger, danger_path, make_diff, redact,
+    resolve_in_workspace, reveal, secret_file, sendable,
 )
 
 # 道具の上限（結果の長さ、一覧と検索の件数、コマンドの時間）は rudinex/limits.py にある。画面の［設定］で変えられる
@@ -480,16 +480,27 @@ def _refuse_marks(*texts: str) -> str | None:
 
 
 # AI が「人の決まり」として読むファイルと、その置き場所。AI に書き換えさせると、仕込まれた文が次の指示からも効き続ける
-HANDBOOKS = {"agents.md", "claude.md", "gemini.md", ".cursorrules", ".mcp.json"}
+HANDBOOKS = RULES_FILES | {".mcp.json", ".aider.conf.yml"}
 HANDBOOK_REASON = "AI への手順書や設定です（次からの AI の動きが変わります）"
 
 
 def _handbook(env: ToolEnv, path: str, target: Path) -> bool:
-    """AI への手順書か。名前で決めるものと、workspace の skills/ と agents/ の中。"""
+    """AI への手順書か。名前で決めるものと、workspace の skills/ と agents/ の中と、手順書のリンクの先。"""
+    names = {bare(target.name), bare(path.replace("\\", "/").rsplit("/", 1)[-1])}
+    if any(n in HANDBOOKS or n.endswith(".mdc") for n in names):
+        return True
     root = (env.rules or env.workspace).resolve()
-    inside = target.relative_to(root).parts if target.is_relative_to(root) else ()
-    return (bool({target.name.casefold(), Path(path).name.casefold()} & HANDBOOKS)
-            or (len(inside) > 1 and inside[0].casefold() in ("skills", "agents")))
+    skills, agents = root / "skills", root / "agents"
+    if any(place.is_relative_to(root) and len(inside := place.relative_to(root).parts) > 1 and inside[0].casefold() in ("skills", "agents")
+           for place in (target, Path(os.path.normpath(env.workspace.resolve() / path)))):  # たどった先と、頼まれたとおりの場所
+        return True
+    for link in (root / "AGENTS.md", env.workspace / "AGENTS.md", skills, agents, *skills.glob("*"), *skills.glob("*/SKILL.md"), *agents.glob("*.md")):
+        try:
+            if link.is_symlink() and target.is_relative_to(link.resolve()):
+                return True
+        except (OSError, RuntimeError):  # 輪になったリンク
+            pass
+    return False
 
 
 def _write_danger(env: ToolEnv, path: str, target: Path, text: str) -> list[str]:
@@ -514,8 +525,8 @@ def _read_raw(target: Path, errors: str = "strict") -> str:
 
 
 def _write_raw(target: Path, content: str) -> None:
-    with open(target, "w", encoding="utf-8", newline="") as f:  # 改行の形を変えずに書く（Windows で、LF が CRLF にならないように）
-        f.write(content)
+    data = content.encode("utf-8")  # 先に直す（開いてから失敗すると、空のファイルが残る）
+    target.write_bytes(data)  # 改行の形を変えずに書く（Windows で、LF が CRLF にならないように）
 
 
 def write_file(env: ToolEnv, path: str, content: str) -> str:
@@ -523,19 +534,25 @@ def write_file(env: ToolEnv, path: str, content: str) -> str:
         return refused
     target = _writable(env, path)
     chars = len(content)
+    new = not target.exists()
+    if target.is_file() and not _is_text(target):
+        return f"エラー: 画像などの、文字でないファイルなので、書き換えません: {path}"
     try:
-        old = _read_raw(target) if target.exists() else ""
+        old = "" if new else _read_raw(target)
     except UnicodeDecodeError:
         return NOT_UTF8_ERROR.format(path=path)
     # AI には LF で、BOM なしで見せている。今のファイルの形に戻してから書く（改行が混ざっているファイルは、渡された中身のまま）
-    if "\r\n" in old and old.count("\n") == old.count("\r\n"):
+    crlf, lf = old.count("\r\n"), old.count("\n")
+    if (crlf and crlf == lf) or (new and target.suffix.lower() in (".bat", ".cmd")):  # cmd.exe は、LF だけの .bat の goto を読みまちがえる
         content = content.replace("\r\n", "\n").replace("\n", "\r\n")
-    if old.startswith("\ufeff") and not content.startswith("\ufeff"):
-        content = "\ufeff" + content
+    elif lf and not crlf:
+        content = content.replace("\r\n", "\n")
+    if old:
+        content = ("\ufeff" if old.startswith("\ufeff") else "") + content.removeprefix("\ufeff")
     diff = make_diff(path, old, content)
     risky = _write_danger(env, path, target, content)
     if env.settings.get("confirm_write", True) or risky:  # 危ない書き込みは、確認を外していても聞く
-        if not env.ask("write_file", {"path": path, "diff": diff, "new_file": not target.exists(), "danger": risky}):
+        if not env.ask("write_file", {"path": path, "diff": diff, "new_file": new, "danger": risky}):
             return "ユーザーが書き込みを拒否しました。"
         if (_read_raw(target, errors="replace") if target.exists() else "") != old:
             return CHANGED_WHILE_ASKING.format(path=path)
@@ -587,7 +604,7 @@ def edit_file(env: ToolEnv, path: str, old_text: str, new_text: str) -> str:
     return f"{path} の 1 か所を書き換えました（−{removed} 行 +{added} 行）。"
 
 
-def _decode(data: bytes, fallback: str | None = None) -> str:
+def _decode(data: bytes, fallback: str | None = None, cut: bool = False) -> str:
     """コマンドの出力を文字に直す。まず UTF-8 で読み、読めなければ OS の文字コードで読み直す。
 
     日本語版 Windows の cmd.exe は、エラーメッセージなどを cp932（Shift_JIS の仲間）で出力するため。
@@ -595,7 +612,7 @@ def _decode(data: bytes, fallback: str | None = None) -> str:
     try:
         return data.decode("utf-8")
     except UnicodeDecodeError as e:
-        if e.reason == "unexpected end of data":  # 止めたところで、最後の1文字が途中で切れただけ
+        if cut and e.reason == "unexpected end of data":  # 止めたところで、最後の1文字が途中で切れただけ
             return data[:e.start].decode("utf-8")
         encoding = fallback or ("oem" if os.name == "nt" else locale.getpreferredencoding(False))
         return data.decode(encoding, errors="replace")
@@ -612,12 +629,16 @@ def _kill_tree(proc: subprocess.Popen) -> None:
             pass  # ちょうど終わったところだった（macOS は、先に終わったグループに EPERM を返すことがある）
 
 
+STOPPED = "停止ボタンが押されたので、コマンドを止めました。"
 _running: set[subprocess.Popen] = set()  # いま動いているコマンド
+_running_lock = threading.Lock()  # 「始めて、_running に入れる」と「全部止める」が、すれ違わないように
 
 
 def stop_commands() -> None:
     """Rudinex が終わるとき。動いているコマンドを残さない（別のセッションで動かしているので、Ctrl+C は届かない）。"""
-    for proc in list(_running):
+    with _running_lock:
+        running = list(_running)
+    for proc in running:
         _kill_tree(proc)
 
 
@@ -680,21 +701,24 @@ def _execute(env: ToolEnv, command: str | list[str], shell: bool) -> str:
     """コマンドを作業フォルダで動かし、出力を返す。上限の時間（既定は 60 秒）で打ち切り、停止ボタンで止まる。"""
     # 新しいプロセスグループで起動しておくと、時間切れのときに子プロセスまでまとめて止められる
     group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
-    proc = subprocess.Popen(
-        command,
-        shell=shell,
-        cwd=env.workspace,
-        stdin=subprocess.DEVNULL,  # 入力待ちで止まらないように、入力は渡さない
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        bufsize=0,
-        # Rudinex の API キーは渡さない。中で動く Python には UTF-8 で出力させる
-        env={**{k: v for k, v in os.environ.items() if k not in SECRET_ENV}, "PYTHONUTF8": "1",
-             # Windows で、作業フォルダの git.bat などを、本物の git の代わりに動かさない
-             "NoDefaultCurrentDirectoryInExePath": "1"},
-        **group,
-    )
-    _running.add(proc)
+    with _running_lock:
+        if env.stop is not None and env.stop.is_set():
+            return STOPPED
+        proc = subprocess.Popen(
+            command,
+            shell=shell,
+            cwd=env.workspace,
+            stdin=subprocess.DEVNULL,  # 入力待ちで止まらないように、入力は渡さない
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            bufsize=0,
+            # Rudinex の API キーは渡さない。中で動く Python には UTF-8 で出力させる
+            env={**{k: v for k, v in os.environ.items() if k not in SECRET_ENV}, "PYTHONUTF8": "1",
+                 # Windows で、作業フォルダの git.bat などを、本物の git の代わりに動かさない
+                 "NoDefaultCurrentDirectoryInExePath": "1"},
+            **group,
+        )
+        _running.add(proc)
     out, err, full = bytearray(), bytearray(), threading.Event()
     # 出力は別のスレッドが読む（パイプを閉じるのもそのスレッド）。止められなかった孫がパイプを持っていても、こちらは戻れる
     readers = [threading.Thread(target=_drain, args=(stream, data, (out, err), full), daemon=True)
@@ -712,7 +736,7 @@ def _execute(env: ToolEnv, command: str | list[str], shell: bool) -> str:
                 reason = (f"エラー: 出力が多すぎる（{MAX_OUTPUT:,} バイトを超えた）ので、コマンドを止めました。"
                           "終わらないくり返しがないかを見るか、出力を減らしてください。")
             elif env.stop is not None and env.stop.is_set():
-                reason = "停止ボタンが押されたので、コマンドを止めました。"
+                reason = STOPPED
             elif time.monotonic() > deadline:
                 reason = (f"エラー: {seconds} 秒たっても終わらないので止めました。"
                           "サーバーのように動き続けるプログラムは、人に実行を任せてください。")
@@ -731,7 +755,7 @@ def _execute(env: ToolEnv, command: str | list[str], shell: bool) -> str:
         _running.discard(proc)
     if not reason:
         return f"終了コード: {proc.returncode}\n--- 出力 ---\n{_decode(bytes(out))}\n--- エラー出力 ---\n{_decode(bytes(err))}"
-    return f"{reason}\n--- 止めるまでの出力 ---\n{_decode(bytes(out))}\n--- エラー出力 ---\n{_decode(bytes(err))}"
+    return f"{reason}\n--- 止めるまでの出力 ---\n{_decode(bytes(out), cut=True)}\n--- エラー出力 ---\n{_decode(bytes(err), cut=True)}"
 
 
 def use_skill(env: ToolEnv, name: str, file: str = "") -> str:
@@ -745,7 +769,10 @@ def use_skill(env: ToolEnv, name: str, file: str = "") -> str:
         if skill["dir"] is None:
             return f"エラー: {name} は1つのファイルだけのスキルなので、ほかの資料はありません。"
         try:  # 読めるのは、そのスキルのフォルダの中だけ（作業フォルダの柵と同じ仕組みを使う）
-            text = _open_path(skill["dir"], file).read_text(encoding="utf-8", errors="replace")
+            target = _open_path(skill["dir"], file)
+            if secret_file(target.relative_to((env.rules or env.workspace).resolve()).as_posix()):  # フォルダが .git などへのリンク
+                raise SecretFileError(f"秘密の入ったファイルなので、AI は読み書きできません。人に頼んでください: {file}")
+            text = target.read_text(encoding="utf-8", errors="replace")
         except SandboxError:
             raise SandboxError(f"スキル {name} のフォルダの外は読めません: {file}") from None
     else:
@@ -803,7 +830,7 @@ def run_tool(name: str, args: dict, env: ToolEnv) -> str:
         result = f"エラー: 引数が正しくありません（{e}）"
     except Exception as e:  # ファイルが無い、など
         result = f"エラー: {type(e).__name__}: {_hide_place(str(e), env)}"
-    result = redact(result)[0]  # 柵：キーを伏せてから切り詰める（キーの途中で切れて、前半が残らないように）
+    result = redact(sendable(result))[0]  # 柵：キーを伏せてから切り詰める（キーの途中で切れて、前半が残らないように）
     most = limits.get(env.settings, "result_chars")
     if len(result) > most:
         result = result[:most] + f"\n…（長すぎるので残りの {len(result) - most} 文字を切り詰めました）"

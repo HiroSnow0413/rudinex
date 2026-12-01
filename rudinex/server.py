@@ -34,7 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from dotenv import dotenv_values, load_dotenv, set_key
+from dotenv import dotenv_values, set_key
 
 from rudinex import __version__, chatgpt, conversation, folders, limits, mcp, mcp_servers
 from rudinex.agent import UNSEEN_TOOLS, can_compact, compact, conversation_tokens, run_agent, sub_tools
@@ -45,7 +45,7 @@ from rudinex.parts import (
     PartError, delete_agent, delete_custom_tool, delete_skill, load_agents, load_builtin, load_skills,
     map_tools, save_agent, save_builtin, save_custom_tool, save_skill,
 )
-from rudinex.safety import Approvals, SandboxError, Seen, resolve_in_workspace
+from rudinex.safety import Approvals, SandboxError, Seen, redact, resolve_in_workspace, sendable
 from rudinex.tools import BUILTIN_ICONS, DECLARATIONS, DEFAULT_TOOL_ICON, MCP_ICON, custom_declaration, custom_tools, stop_commands
 
 WEB = Path(__file__).parent / "web"
@@ -90,11 +90,11 @@ ENV_FIRST = ("GEMINI_API_KEY", "OPENAI_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "R
 def load_env(path: Path) -> None:
     """rudinex フォルダの .env を読む（画面の［設定］も、ここに書き込む）。"""
     try:
-        values = dotenv_values(path)
-        load_dotenv(path)
-    except UnicodeDecodeError:
+        for name, value in dotenv_values(path).items():
+            if value is not None and (name not in os.environ or (name in ENV_FIRST and value)):
+                os.environ[name] = value
+    except ValueError:  # UTF-8 でない、NUL がある（UTF-16 で保存した）
         raise SystemExit(f"{path} を読めません。文字コードを UTF-8 にして、保存し直してください。")
-    os.environ.update({name: values[name] for name in ENV_FIRST if values.get(name)})
 
 
 def icon_names() -> list[str]:
@@ -452,6 +452,31 @@ class Handler(BaseHTTPRequestHandler):
 
     # ── 共通の確認 ──
 
+    answered = False  # 返事を送り始めたか
+
+    def send_response(self, *args) -> None:
+        self.answered = True
+        super().send_response(*args)
+
+    def _answer(self, handle) -> None:
+        """要求を処理する。想定外のエラーでも、返事はする（返事をせずに切ると、画面は「つながらない」と取り違える）。"""
+        self.answered = False
+        try:
+            handle()
+        except ConnectionError:
+            pass  # 画面が閉じられた
+        except Exception as e:
+            if self.answered:
+                raise
+            text = f"Rudinex の中でエラーが起きました（{type(e).__name__}: {e}）"
+            self._send(HTTPStatus.INTERNAL_SERVER_ERROR, redact(sendable(text))[0].encode())
+
+    def do_GET(self) -> None:
+        self._answer(self._get)
+
+    def do_POST(self) -> None:
+        self._answer(self._post)
+
     def _host_ok(self) -> bool:
         return self.headers.get("Host", "") in self.server.allowed_hosts
 
@@ -480,7 +505,7 @@ class Handler(BaseHTTPRequestHandler):
 
     # ── GET ──
 
-    def do_GET(self) -> None:
+    def _get(self) -> None:
         if not self._host_ok():
             return self._send(HTTPStatus.FORBIDDEN, "Host が正しくありません".encode())
         url = urlparse(self.path)
@@ -600,7 +625,7 @@ class Handler(BaseHTTPRequestHandler):
 
     # ── POST ──
 
-    def do_POST(self) -> None:
+    def _post(self) -> None:
         if not self._host_ok():
             return self._send(HTTPStatus.FORBIDDEN, "Host が正しくありません".encode())
         if not self._token_ok(self.headers.get("X-Rudinex-Token")):
@@ -1060,7 +1085,7 @@ def main(argv: list[str] | None = None) -> None:
     except OSError:
         raise SystemExit(f"ポート {args.port} はほかのプログラムが使っています。--port 8766 のように別の番号で起動してください。")
 
-    url = f"http://127.0.0.1:{args.port}/?token={token}"
+    url = f"http://127.0.0.1:{server.server_address[1]}/?token={token}"
     print(f"Rudinex {__version__} を起動しました（モデル: {model_name()}）")
     print(f"作業場: {workspace}")
     print(f"画面: {url}")

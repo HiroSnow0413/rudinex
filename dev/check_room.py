@@ -2716,9 +2716,47 @@ def check_server_gone(r: Room):
     assert r.page.input_value("#input") == "止まったあとの指示", "書いた指示が消えた"
     assert r.page.locator(".msg.user").count() == 0, "送れなかった指示が、送ったように残っている"
     assert r.page.is_disabled("#stop") and not r.page.is_disabled("#send"), "動いている表示のまま"
+    r.page.set_viewport_size({"width": 1280, "height": 720})
+    r.page.click("#open-settings", timeout=2000)  # 案内が出ていても、上の帯が隠れない
+    r.page.click("#confirm-write")
+    r.until("document.querySelector('#confirm-write').checked", why="送れなかったのに、画面の設定だけ変わった")
+    r.page.click("#settings button[value=close]")
     r.page.click("#open-folder")  # ほかの操作でも、例外で止まらない
+    for b in ("#open-tools", "#open-skills", "#open-agents"):
+        r.page.click(b, timeout=2000)
     r.page.wait_for_timeout(300)
+    r.shot()
     r.errors[:] = [e for e in r.errors if "ERR_CONNECTION" not in e]  # わざとつながらなくした分
+
+
+@check
+def check_server_error_is_not_lost(r: Room):
+    # サーバーの中のエラーを、「つながらない」と取り違えない
+    real = rudinex.server.save_env
+    def boom(*a, **k):
+        raise OSError(13, "Permission denied")
+    rudinex.server.save_env = boom
+    try:
+        r.open()
+        r.page.click("#open-settings")
+        r.page.select_option("#lang", "en")
+        r.until("document.querySelector('#settings-msg').textContent.includes('エラー')", why="エラーの理由が出ない")
+        assert r.page.locator(".banner").count() == 0 and r.page.input_value("#lang") == "ja", "つながらないことになっている"
+    finally:
+        rudinex.server.save_env = real
+    r.errors[:] = [e for e in r.errors if "status of 500" not in e]
+
+
+@check
+def check_lost_banner_goes_when_an_answer_comes(r: Room):
+    r.open()
+    r.page.route("**/open", lambda route: route.abort())
+    r.page.click("#open-folder")
+    r.until("document.querySelector('.banner.lost') && document.querySelector('#send').disabled", why="つながらないことを知らせない")
+    r.page.unroute("**/open")
+    r.page.evaluate("api('/settings', { confirm_write: true })")
+    r.until("!document.querySelector('.banner') && !document.querySelector('#send').disabled", why="返事が来ているのに、案内が残る")
+    r.errors[:] = [e for e in r.errors if "ERR_FAILED" not in e]
 
 
 @check

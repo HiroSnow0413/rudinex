@@ -15,7 +15,7 @@ from typing import Callable
 from rudinex import brain, limits
 from rudinex.conversation import trim
 from rudinex.parts import NOT_READ, load_agents, map_tools
-from rudinex.safety import Approvals, Seen, inspect
+from rudinex.safety import Approvals, Seen, inspect, sendable
 from rudinex.tools import ToolEnv, declarations, run_tool, tool_icon
 
 
@@ -151,11 +151,14 @@ def run_agent(
         except brain.BrainError as e:
             say("error", message=str(e), **({"link": e.link} if e.link else {}))
             return ""
+        said = {k: reply[k] for k in ("text", "tool_calls")}
+        if sendable(said) != said:  # 送れない文字を替えたら、その会社の返事そのもの（raw）は使わない
+            reply = {**reply, **sendable(said), "raw": None}
         say("usage", step=step, **_usage_event(reply, model))
         say("context", **context_breakdown(system, tools, history, reply["usage"]["input"]))
-        history.append({"role": "assistant", "text": reply["text"], "tool_calls": reply["tool_calls"], "raw": reply["raw"]})
         if reply["text"]:
             say("assistant_text", text=reply["text"])
+        history.append({"role": "assistant", "text": reply["text"], "tool_calls": reply["tool_calls"], "raw": reply["raw"]})
 
         # ② 文章も道具の呼び出しもない返事（安全のために止められた、など）は、理由を画面に出して終わる
         if not reply["text"] and not reply["tool_calls"]:
@@ -192,7 +195,7 @@ def run_agent(
                 history.append({"role": "tool", "name": c["name"], "result": result, "id": c.get("id")})
         finally:  # 想定外のエラーで抜けるときも、呼び出しと結果の数をそろえる（そろわない履歴は、次から API に断られる）
             for c in reply["tool_calls"][len(history) - before:]:
-                history.append({"role": "tool", "name": c["name"], "result": "エラー: 想定外のエラーで、実行できませんでした。", "id": c.get("id")})
+                history.append({"role": "tool", "name": c["name"], "result": "エラー: 想定外のエラーで止まりました。一部は動いているかもしれません。", "id": c.get("id")})
 
     say("limit", max_steps=max_steps)
     # 上限で止まっても、最後に書いた文章は返す（サブエージェントの報告が途中まででも親に届くように）
