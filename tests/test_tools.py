@@ -582,6 +582,18 @@ def test_edit_file_does_not_mix_newlines(tmp_path, before, old, new, after):
     assert (tmp_path / "a.txt").read_bytes() == after
 
 
+@pytest.mark.parametrize("before, old, new", [
+    (b"#!/bin/sh\nx\n", "#!/bin/sh", "#!/bin/sh\r"), (b"a\r\nb\r\n", "a\r", "a"), (b"a\nb\n", "\n", "\r\r\n"), (b"a\r\nb\r\n", "\r\nb", "b"),
+])
+def test_edit_file_never_leaves_mixed_newlines(tmp_path, before, old, new):
+    """改行の途中（CR だけ）を書き換えて、改行を混ぜない。混ぜるなら、書かずに断る。"""
+    (tmp_path / "a.txt").write_bytes(before)
+    out = edit(tmp_path, old=old, new=new)
+    data = (tmp_path / "a.txt").read_bytes()
+    assert data.count(b"\r\n") in (0, data.count(b"\n")), (out, data)
+    assert out.startswith("エラー:") == (data == before), (out, data)
+
+
 @pytest.mark.parametrize("data", [b"a\r\nb\r\n", b"a\nb\n"])
 def test_edit_file_does_not_ask_when_only_the_newlines_differ(tmp_path, data):
     (tmp_path / "a.txt").write_bytes(data)

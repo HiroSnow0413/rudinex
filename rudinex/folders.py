@@ -115,7 +115,7 @@ def check(path: str, *, root: Path) -> Path:
 
     # 前後の空白は、貼りまちがいなら取る。書いてあるとおりのフォルダがあれば、名前の一部なので取らない（隣のフォルダを選ばないように）。
     # Windows は、名前の終わりの空白を無視するので、いつも取る
-    texts = [full(t) for t in ((path, path.strip("\r\n"), path.strip()) if os.name != "nt" else (path.strip(),))]
+    texts = [full(t) for t in ((path, path.strip("\r\n"), path.strip()) if os.name != "nt" else (path.strip(" \t\r\n"),))]
     text = next((t for t in texts if Path(t).is_absolute() and os.path.isdir(t)), texts[-1])
     if not text or "\0" in text or not Path(text).is_absolute():
         raise FolderError("フォルダの場所を、/ や C:\\ から始まる形（絶対パス）で書いてください。")
@@ -184,11 +184,13 @@ def labels(paths: list[str]) -> dict[str, str]:
 
 # ── 覚えておくもの ──────────────────────────────────────
 
-def _load() -> dict:
-    """覚えているもの。ない、読めないときは空。壊れたファイルは folders.broken.json に名前を変えて残す。"""
+def _load(strict: bool = False) -> dict:
+    """覚えているもの。ない、読めないときは空（strict なら、読めないときは OSError）。壊れたファイルは folders.broken.json に名前を変えて残す。"""
     try:
         data = json.loads(STORE.read_text(encoding="utf-8"))
-    except OSError:
+    except OSError as e:
+        if strict and not isinstance(e, FileNotFoundError):  # 読めないまま書くと、前のものが全部消える
+            raise
         data = {"version": VERSION}
     except (ValueError, RecursionError):
         data = None
@@ -216,7 +218,7 @@ def _save(data: dict) -> None:
 def _changing():
     """覚えているものを読み、書き換えて、書く。その間に、ほかのスレッドが書いたものを消さないように、1つずつ。"""
     with _lock:
-        data = _load()
+        data = _load(strict=True)
         yield data
         _save(data)
 

@@ -76,7 +76,7 @@ def _explain(status: int, detail: str) -> str:
     if status == 429:
         return "OpenAI の利用の上限に達したか、残高が足りません（429）。OpenAI のサイトで、使用量と支払いを確かめてください。"
     if status == 404:
-        return f"モデルが見つかりません（404）。画面の上の「モデル」で、ほかのものを選んでください。{detail}"
+        return f"モデルが見つかりません（404）。画面の上の「モデル」か、サブエージェントのモデルを、ほかのものにしてください。{detail}"
     if status >= 500:
         return f"OpenAI の側で問題が起きています（{status}）。少し待ってから、もう一度送ってください。{detail}"
     return f"OpenAI の呼び出しに失敗しました（{status}）。{detail}"

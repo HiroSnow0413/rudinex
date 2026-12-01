@@ -61,18 +61,21 @@ _ODD_ENDS = re.compile("[\r\x0b\x0c\x1c-\x1e\x85\u2028\u2029]")  # 行の終わ�
 
 def make_diff(path: str, old: str, new: str) -> str:
     """書き込みの前後の違いを、unified diff（- が消える行、+ が増える行）で返す。"""
+    # どちらの改行も CRLF だけなら、LF に直して比べる。そうでなければ、行の終わりの CR も見せる（改行の形だけが変わる書き込みも分かるように）
+    if all(text.count("\r\n") == text.count("\n") and (not text or "\n" in text) for text in (old, new)):
+        old, new = old.replace("\r\n", "\n"), new.replace("\r\n", "\n")
+
     # 行の終わりの改行を外して比べる（最後に改行のないファイルでも、- の行と + の行がつながらないように）。
     # splitlines() は改ページや U+2028 でも行を分けるので、改行をそれに変えた書き込みが「変更なし」に見える
     def lines_of(text: str) -> list[str]:
-        return text.replace("\r\n", "\n").removesuffix("\n").split("\n") if text else []
+        return text.removesuffix("\n").split("\n") if text else []
 
-    lines = difflib.unified_diff(
-        lines_of(old),
-        lines_of(new),
-        fromfile=f"{path}（今）",
-        tofile=f"{path}（書き込み後）",
-        lineterm="",
-    )
+    heads = [f"--- {path}（今）", f"+++ {path}（書き込み後）"]
+    lines = heads + list(difflib.unified_diff(lines_of(old), lines_of(new), lineterm=""))[2:]
+    if old and new and old.endswith("\n") != new.endswith("\n"):
+        lines.append("\\ ファイルの最後の改行が、" + ("付きます" if new.endswith("\n") else "なくなります"))
+    if lines == heads:
+        return ""
     keys = {line for block in _PEM.findall(old.replace("\r\n", "\n")) for line in block.split("\n")}
     return "\n".join(_diff_line(line, keys) for line in lines)
 
@@ -85,7 +88,7 @@ def _diff_line(line: str, keys: set[str]) -> str:
     keys は、今のファイルの秘密鍵の中の行。
     """
     if not line.startswith("+"):
-        secret = line[1:] in keys
+        secret = line[1:].removesuffix("\r") in keys
         line = _PEM.sub(REDACTED, line)
         if secret:
             line = _KEY_RUN.sub(REDACTED, _KEY_LINE.sub(rf"\1{REDACTED}\2", line))
@@ -102,8 +105,9 @@ REDACTED = "[伏せたキー]"
 # よくある形のキー（学ぶ人が自分のアプリに入れたキーも、画面に映さないため）
 _TOKENS = [
     re.compile(r"(?<![0-9A-Za-z])AIza[0-9A-Za-z_-]{35}"),  # Google の API キー
-    # OpenAI などのキー（risk-… のような語の途中と、sk-fading-circle-container のような、英小文字の語だけの名前には当てない）
-    re.compile(r"(?<![0-9A-Za-z])sk-(?!(?:[a-z]{1,15}[-_]{1,2}){1,9}[a-z]{1,15}(?![0-9A-Za-z_-]))[0-9A-Za-z_-]{20,}"),
+    # OpenAI などのキー。risk-… のような語の途中と、SpinKit（よく使われる CSS）の sk-fading-circle-… のような名前には当てない
+    re.compile(r"(?<![0-9A-Za-z])sk-(?!(?:rotat|double|wave|rect|wander|spinner|chas|three|circle|cube|fad|fold|bounc|pulse|flow|swing|grid|plane|child|dot)"
+               r"[a-z]{0,9}(?:[-_]{1,2}[a-z]{1,15}){1,9}(?![0-9A-Za-z_-]))[0-9A-Za-z_-]{20,}"),
     re.compile(r"ya29\.[0-9A-Za-z_-]{20,}"),  # Google のアクセストークン（gcloud auth print-access-token）
     re.compile(r"(?<![0-9A-Za-z/:])1//[0-9A-Za-z_-]{30,}"),  # Google のリフレッシュトークン（~/.config/gcloud/ のログイン情報）
     re.compile(r"(?<![0-9A-Za-z_-])eyJ[0-9A-Za-z_-]{8,}\.eyJ[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]*"),  # JWT（ログインのトークン）
@@ -265,7 +269,7 @@ FETCH_REASON = "ネットからプログラムを取ってきて動かすこと�
 INVISIBLE_REASON = "見えない文字が入っています（見た目と、動くものがちがうかもしれません）"
 
 # コマンドの始まり（「echo ping」や「python set.py」のような、途中の語に当てない）。字下げ、then や do のあと、FOO=1 のあとも
-_START = r"(?:(?:^|[;&|(`{!])[ \t]*|\b(?:do|then|else|time|command|exec|nohup)[ \t]+)(?:[a-z_]\w*=\S*[ \t]+)*"
+_START = r"(?:(?:^|[;&|(`{!])[ \t]*|\b(?:do|then|else|time|command|exec|nohup)[ \t]+)(?:[a-z_]\w{0,99}+=\S{0,300}+[ \t]++){0,9}"
 _END = r"(?=[ \t]*(?:$|[|&;>)`}]|\d>))"  # コマンドの終わり（引数がない）
 # ── 消すコマンドの表の部品。長い文や崩した文で止まらないように、くり返しには上限を付け、++ と {0,999}+ は後戻りしない。
 # くり返しの中の「|」は、同じ文字に2つが当たらないようにする（両方に当たると、試す数が2倍ずつ増えて終わらなくなる）
@@ -282,9 +286,12 @@ _GIT = (r"(?<![\w.-])git(?:\.exe)?[\"']?[ \t]++"  # git -C app のような、�
 _PATH = (rf"(?:(?<!\s-b )(?:\.{{1,2}}(?:/\S*)?|:[/(!^]\S*|[^\s;|&<>]*(?:[*?][^\s;|&<>]*|/{_STOP}|\.(?!x{_STOP})[a-z]\w*))"  # ブランチの名前でなく、ファイルの場所に見えるもの
          rf"|--(?:ours|theirs)){_STOP}")
 # 外の場所：/ の下の、よく知られた名前。/Users と /users（アプリの道の名前によくある）は分ける
-_TOPS = (r"(?:(?-i:Users|Volumes|Library|System|Applications|Network)"
-         r"|etc|var|tmp|private|opt|usr|s?bin|mnt|srv|proc|root|cores|home|media|sys)")
+_TOPS = (r"(?:(?:^|[\s=(<>`;|&\"'])/+(?-i:Users|Volumes|Library|System|Applications|Network)"
+         r"|(?:^|[\s=(<>`;|&])/+(?:etc|var|tmp|private|opt|usr|s?bin|mnt|srv|proc|root|cores|home|media|sys))(?=[\s\"'`;|&)<>:,]|$)")
 _PLACES = r"(?:USERPROFILE|(?:LOCAL)?APPDATA|HOMEPATH|HOMEDRIVE|PROGRAM(?:FILES|DATA)|SYSTEMROOT|WINDIR|TE?MP|PUBLIC)"
+# 上のフォルダ（..）、ホーム（~ と環境変数）。~10 のような数字には当てない
+_UP = (r"(?:(?:^|[\s\"'=(<>{,`;|&/\\:])\.\.(?=[/\\\s\"'`;|&)<>,}]|$)|(?:^|[\s\"'=(<>{`;&:])~(?!\d)[\w.-]*(?=[/\\\s;|&)<>]|$)"
+       rf"|\$\{{?(?:HOME|TMPDIR)\b|%{_PLACES}%|\$\{{?env:{_PLACES}\b)")
 DELETE_REASON = "ファイルやフォルダをまとめて消します"  # 名前を1つずつ書いた rm a.txt は、まとめてではないので当てない
 DISCARD_REASON = "git の変更やコミットを捨てます（元に戻せないことがあります）"
 
@@ -307,10 +314,11 @@ DANGER_PATTERNS = [
      r"|(?<!\|)\|\s{0,99}+(?:remove-item|(?:%|foreach(?:-object)?)[ \t]+delete)(?![\w.(-])"
      r"|(?<!\|)(?:(?<=\s)\|\s{0,99}+|\|\s{1,99}+)(?:ri|rm|del|erase|rd|rmdir)(?![\w.(-])|(?:\$_\.|\]::)delete\(|\.delete\(\$true"
      r"|\brobocopy(?:\.exe)?(?:[ \t]++\S++){0,100}?[ \t]++/(?:mir|purge)\b"
-     rf"|(?<![\w.-])(?:docker|podman)(?:-compose)?(?:\.exe)?{_ARGS}(?:prune(?![\w-])|volume[ \t]++rm\b|down{_ARGS}(?:-v|--volumes)(?![\w-]))"),
+     rf"|(?<![\w.-])(?:docker|podman)(?:-compose)?(?:\.exe)?{_ARGS}(?:prune(?![\w-])|volume[ \t]++(?:rm|remove)\b|(?:down|rm){_ARGS}(?:-[a-z]*v|--volumes)(?![\w-]))"),
     (DATABASE_REASON,
-     r"\bdrop\s+(?:table|database|schema)\b|\btruncate\s+table\b|\bdelete\s+from\b(?![^;\"']{0,300}?\bwhere\b)"
-     r"|\bdropdb\b|\bmanage\.py[ \t]+(?:flush|reset_db)\b|\bprisma[ \t]+migrate[ \t]+reset\b|\bdb:(?:drop|reset)\b"),
+     r"\bdrop\s+(?:table|database|schema)\b|\bdelete\s+from\b(?!\s+(?:[\w.]+|\\?[\"`\[][\w.]+\\?[\"`\]])[^;\"']{0,300}?\bwhere\b)"
+     r"|\btruncate\s+(?:table\b|[\w.\"]{1,99}(?:\s*,\s*[\w.\"]{1,99}){0,9}\s*(?:[;\"']|cascade\b|restart\b))|\bdropdb\b|\bdropdatabase\(|\bflush(?:all|db)\b"
+     r"|\b(?:manage\.py|django-admin)[ \t]+(?:flush|reset_db)\b|\bprisma[ \t]+migrate[ \t]+reset\b|--force-reset\b|\bmigrate:(?:fresh|reset|refresh)\b|\bdb[ :](?:drop|reset)\b"),
     (DELETE_REASON,  # プログラムの1行で消す（os.remove('a.txt') のような、名前が書いてあるものには当てない）
      rf"\brmtree(?:[ \t]*[(,)]|[ \t]+[\"'$])|\bremove_tree\(|\bremovedirs\(|\bfileutils\.(?:rm|remove)|\bfile\.(?:delete|unlink)[ (]\*|(?:{_START}|/)rimraf(?=[ \t])"
      rf"|\brm(?:dir)?(?:sync)?\((?=[\s\S]{{0,200}}?recursive)|\b(?:os\.(?:remove|unlink)|(?:unlink|rm|rmdir)sync)(?=[ \t]*[(,)])(?!\({_NAME}[,)])"
@@ -340,19 +348,17 @@ DANGER_PATTERNS = [
     ("クリップボードの中身を読みます", r"\b(pbpaste|xclip|xsel|wl-paste|get-clipboard)\b"),
     (SECRET_REASON,  # 一覧の名前のほかに、緩い書き方（.env-old、deploy_id_rsa など）にも当てる
      rf"(?<![\w.-])(?:{_names_in_command(SECRET_NAMES)})(?![\w.-])|\.env(\b|_)|id_(rsa|dsa|ecdsa|ed25519)|\.netrc\b"
-     r"|\.git[/\\](\S*[/\\])?config\b|\.(ssh|aws|gnupg)\b|\bgcloud\b|credentials|\bprintenv\b|\bos\.environ\b|\bsecurity\s+find-\w+-password"
-     r"|(?-i:\$\{?(?i:env:)?[A-Z0-9_]*(KEY|TOKEN|SECRET|PASSWORD)|%[A-Z0-9_]*(KEY|TOKEN|SECRET|PASSWORD)[A-Z0-9_]*%)"),
+     r"|\.git[/\\](\S{0,300}[/\\])?config\b|\.(ssh|aws|gnupg)\b|\bgcloud\b|credentials|\bprintenv\b|\bos\.environ\b|\bsecurity\s+find-\w+-password"
+     r"|(?-i:\$\{?(?i:env:)?[A-Z0-9_]*(KEY|TOKEN|SECRET|PASSWORD)|%[A-Z0-9_]{0,99}(KEY|TOKEN|SECRET|PASSWORD)[A-Z0-9_]{0,99}%)"),
     ("環境変数の一覧を出します（キーが入っていることがあります）",
      rf"{_START}(env(\s+-0)?|set|export(\s+-p)?|(declare|typeset)(\s+-[xp]+)?){_END}|\b(gci|get-childitem|dir|ls)\s+env:"),
     (OUTSIDE_REASON,  # 「..」と「~」、/名前/ のような2段以上の絶対パス（dir /b や 1/2 には当てない）、C:\。>/tmp/x のように、空白がなくても
-     r"(?:^|[\s\"'=(<>{,`;|&/\\:])\.\.(?=[/\\\s\"'`;|&)<>,}]|$)|(?:^|[\s\"'=(<>{`;&:])~[\w.-]*(?=[/\\\s;|&)<>]|$)"
-     r"|(?:^|[\s\"'=(<>;|&])(?:/+(?!dev/null\b)[\w.-]+/|[a-z]:[\\/])"
-     rf"|(?:^|[\s=(<>`;|&])/+{_TOPS}(?=[\s\"'`;|&)<>:,]|$)"  # 1段でも、よく知られた場所（ls /Users）
+     rf"{_UP}|(?:^|[\s\"'=(<>;|&])(?:/+(?!dev/(?:null|std(?:in|out|err)|tty|fd/\d)\b)[\w.-]+/|[a-z]:[\\/])"
+     rf"|{_TOPS}"  # 1段でも、よく知られた場所（ls /Users）
      rf"|{_START}(?:cd|pushd|ls|ll|la|dir|g?find|du|tree|tar|fd|open|cp|mv|ln|rsync)(?:[ \t]++[^\s;|&<>]++){{0,20}}?[ \t]++[\"']?/+[\"']?(?=[\s;|&)<>`]|$)"  # / そのもの
      r"|\b(?:[ef]?grep|rg)\b[^\n;|&]{0,200}?[ \t][\"']?/+[\"']?(?=[ \t]*(?:$|[;|&)>`]|\d>))|[ \t]-C[ \t]+/+(?=\s)"
      r"|(?:^|[\s=,\"'])/+:/|\b(?:source|src)=[\"']?/+(?=[,\s\"']|$)"  # docker run -v /:/x
-     rf"|{_START}cd{_END}"  # 引数のない cd は、ホームへ移る
-     rf"|\$\{{?(?:HOME|TMPDIR)\b|%{_PLACES}%|\$\{{?env:{_PLACES}\b"),
+     rf"|{_START}cd{_END}"),  # 引数のない cd は、ホームへ移る
     ("PC の設定やディスクを変えます",
      r"\bchmod\b[^\n]{0,999}\s-[a-z]*R|\bchown\b|\bmkfs|\bdd\s+if=|\b(shutdown|reboot|halt|diskutil)\b|\bformat\s+[a-z]:"),
     ("プログラムを入れます",
@@ -367,7 +373,7 @@ _JOINS = re.compile(r"[\\^`]\r?\n")  # 行の継ぎ足し（sh は \、cmd は ^
 # 秘密に数えないもの：見本（.env.example）と公開鍵の名前、秘密の入らない決まった環境変数（process.env.PORT）
 _SAMPLES = re.compile(rf"(?<![\w.-])(?:{_names_in_command(NOT_SECRET_NAMES)})(?![\w.-])", re.IGNORECASE)
 _PLAIN_ENV = re.compile(r"(?<![\w.$/\\-])(?:process|import\.meta)\.env\.(?:PORT|HOST|NODE_ENV|MODE|DEV|PROD|BASE_URL)(?![\w.\[(/\\-])")
-# 外に数えないもの：アプリの道の名前（"/api/users/"）の頭。この PC の / の下に、同じ名前のものがないときだけ。書き込み（>/api/x）の先は除かない
+# 外に数えないもの：アプリの道の名前（"/api/users/"）の頭。この PC の / の下に、同じ名前のものがなく、作ることもできないときだけ（root と Windows は作れる）
 _ROUTES = re.compile(r"(?<=[\s\"'=])/(api|v\d+|static|assets|images|img|css|js)/", re.IGNORECASE)
 
 
@@ -375,7 +381,7 @@ def _not_counted(reason: str, text: str) -> str:
     """理由ごとに、危なくないと分かっている書き方を除いた文。"""
     if reason == SECRET_REASON:
         return _PLAIN_ENV.sub("", _SAMPLES.sub("", text))
-    if reason == OUTSIDE_REASON:
+    if reason == OUTSIDE_REASON and not os.access("/", os.W_OK):
         return _ROUTES.sub(lambda m: m.group() if os.path.lexists("/" + m.group(1)) else "", text)
     return text
 
@@ -440,13 +446,15 @@ def refuse_args(args, *, port: int | None) -> str | None:
     secrets = {os.environ.get(name) or "" for name in SECRET_ENV} | SECRET_VALUES
     if any(len(v) >= 8 and v in text for v in secrets):
         return "引数に、Rudinex のキーかトークンが入っています。外のサーバーには送れません。"
-    slashed = [leaf.replace("\\", "/") for leaf in leaves(args)]
+    parts = leaves(args)
+    slashed = [leaf.replace("\\", "/") for leaf in parts]
     if any(re.search(r"\.config/+rudinex\b", t.casefold()) for leaf in slashed for t in (leaf, posixpath.normpath(leaf))):  # /./ と x/../ も
         return "Rudinex の設定の場所は、引数に使えません。"
     # 127.1 や 0x7f.1 のような書き方もあるので、URL なら、ホストを問わずポートで見る。
-    # URL の中のタブと改行は、読む側が取り除く。http:127.1 のように // がなくても、読む側は URL として読む
-    local = rf"(?:://|\b(?:https?|wss?|ftp):/*)[^/\s]*:0*{port}(?!\d)|(127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0):0*{port}(?!\d)"
-    if port and any(re.search(local, t, re.IGNORECASE) for leaf in slashed for t in (leaf, re.sub(r"[\t\r\n]", "", leaf))):
+    # URL の中のタブと改行は、読む側が取り除く。http:127.1 のように // がなくても、読む側は URL として読む。
+    # \ を / と読むソフトと、そのまま読むソフトがあるので、両方で見る（http://a\@127.1:8766/ の行き先は、読み方で変わる）
+    local = rf"(?:://|\b(?:https?|wss?|ftp):/{{0,9}})[^/\s]{{0,300}}:0*{port}(?!\d)|(127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0):0*{port}(?!\d)"
+    if port and any(re.search(local, t, re.IGNORECASE) for leaf in parts + slashed for t in (leaf, re.sub(r"[\t\r\n]", "", leaf))):
         return "Rudinex の画面の場所は、引数に使えません。"
     return None
 
@@ -456,10 +464,10 @@ KEY_REASON = "キーやトークンのような文字が入っています"
 
 def _outside_place(text: str) -> bool:
     """作業フォルダの外のパスか。/ で始まるものは、この PC にある場所のときだけ（/reactjs/react.dev のような、資料の ID もあるため）。"""
-    if re.search(r"(^|[\s\"'=(])(\.\.([/\\]|\s|$)|~([/\\]|\s|$)|[a-z]:[\\/])|\$HOME\b|%USERPROFILE%", text, re.IGNORECASE):
+    rest = re.sub(r"\b(?!file:)[a-z][a-z0-9+.-]{0,30}://[^\s\"']*", "", text, flags=re.IGNORECASE)  # https:// などの URL は、パスではない
+    if re.search(rf"{_UP}|{_TOPS}|(?:^|[\s\"'=(])[a-z]:[\\/]", rest, re.IGNORECASE):
         return True
-    rest = re.sub(r"\b(?!file:)[a-z][a-z0-9+.-]*://[^\s\"']*", "", text, flags=re.IGNORECASE)  # https:// などの URL は、パスではない
-    return any(os.path.lexists("/" + top) for top in re.findall(r"(?:^|[\s\"'=(:：]|//)/*/([\w.-]+)(?=/)", rest))
+    return any(os.path.lexists("/" + top) for top in re.findall(r"(?:^|[\s\"'=(:：]|//)/{0,9}/([\w.-]+)(?=/)", rest))
 
 
 def arg_danger(args) -> list[str]:

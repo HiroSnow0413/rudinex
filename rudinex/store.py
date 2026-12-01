@@ -4,10 +4,16 @@
   set_aside  … 壊れたファイルを、名前を変えて残す（次の保存で、上書きして消さないように）
 """
 
+import contextlib
+import glob
 import json
 import os
+import shutil
 import tempfile
+import time
 from pathlib import Path
+
+STALE = 3600  # これより古い一時ファイルは、書いている途中で止められて残ったもの（秒）
 
 
 def write(path: Path, data, **style) -> None:
@@ -18,24 +24,38 @@ def write(path: Path, data, **style) -> None:
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     path.parent.chmod(0o700)
+    for old in path.parent.glob(glob.escape(path.name) + "*.tmp"):  # トークンが入っていることがあるので、残さない
+        with contextlib.suppress(OSError):
+            if old.stat().st_mtime < time.time() - STALE:
+                old.unlink()
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")  # 初めから 0600
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, **style)
-        os.replace(tmp, path)
+        for wait in (0.02, 0.05, 0.1, 0.2, 0):  # Windows は、ほかのプログラムが読んでいる間の置き換えを断る
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:
+                if not wait:
+                    raise
+                time.sleep(wait)
     except BaseException:
         os.unlink(tmp)
         raise
 
 
 def set_aside(path: Path, mark: str = "broken") -> Path:
-    """<名前>.broken.json に名前を変えて、その場所を返す。前に残したものがあれば、.broken-2.json のように番号を付ける。"""
+    """<名前>.broken.json に名前を変えて、その場所を返す。前に残したものがあれば、.broken-2.json のように番号を付ける。
+
+    名前を変えられなければ、写しを取る（Windows で、ほかのプログラムが開いているとき）。写しも取れなければ、もとの場所を返す。
+    """
     kept, number = path.with_name(f"{path.stem}.{mark}.json"), 1
     while os.path.lexists(kept):
         number += 1
         kept = path.with_name(f"{path.stem}.{mark}-{number}.json")
-    try:
-        os.replace(path, kept)
-    except OSError:  # 名前を変えられない（フォルダに書けない）ときは、次の保存もできないので、上書きの心配はない
-        return path
-    return kept
+    for keep in (os.replace, shutil.copy2):
+        with contextlib.suppress(OSError):
+            keep(path, kept)
+            return kept
+    return path  # フォルダに書けない。次の保存もできないので、上書きの心配はない

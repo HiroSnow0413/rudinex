@@ -1,5 +1,6 @@
 """安全装置のテスト。pytest でも、素の python（python tests/test_safety.py）でも動きます。"""
 
+import itertools
 import os
 import threading
 import time
@@ -234,10 +235,31 @@ def test_diff_hides_a_private_key_that_is_on_the_disk():
 def test_diff_lines():
     for old, new, body in [
         ("a\r\nb\r\n", "a\r\nc\r\n", [" a", "-b", "+c"]),  # CRLF のファイル
-        ("a\r\nb\n", "a\nc\n", [" a", "-b", "+c"]),  # 混ざったファイル
+        ("a\r\nb\n", "a\nc\n", ["-a[U+000D]", "-b", "+a", "+c"]),  # 混ざったファイルは、改行の形が変わることも見せる
+        ("", "a\r\nb\r\n", ["+a", "+b"]), ("a\r\n", "", ["-a"]),  # 新しい .bat
+        ("a\nb\n", "a\r\nb\n", ["-a", "+a[U+000D]", " b"]), ("a\r\nb\r\n", "a\nb\r\n", ["-a[U+000D]", "+a", " b[U+000D]"]),
+        ("a\nb\n", "a\r\nb\r\n", ["-a", "-b", "+a[U+000D]", "+b[U+000D]"]),
         ("a", "b", ["-a", "+b"]), ("a", "a\nb", [" a", "+b"]), ("", "a\n", ["+a"]), ("a\n", "", ["-a"]), ("a\n\n", "a\n", [" a", "-"]),
     ]:
-        assert make_diff("a.txt", old, new).split("\n")[3:] == body, (old, new)
+        lines = [line for line in make_diff("a.txt", old, new).split("\n")[3:] if not line.startswith("\\ ")]
+        assert lines == body, (old, new, lines)
+
+
+def test_diff_tells_about_the_last_newline():
+    for old, new, note in [("a\n", "a", "なくなります"), ("a", "a\n", "付きます"), ("a\nb\n", "a\nc", "なくなります"), ("a\r\n", "a", "なくなります"), ("a", "b\n", "付きます")]:
+        lines = make_diff("a.txt", old, new).split("\n")
+        assert lines[0].startswith("--- ") and lines[1].startswith("+++ ") and lines[-1].startswith("\\ ") and note in lines[-1], lines
+    for old, new in [("a", "b"), ("a\n", "b\n"), ("", "a\n"), ("", "a"), ("a\n", ""), ("a", "a"), ("", "")]:
+        assert "\\ " not in make_diff("a.txt", old, new), (old, new)
+
+
+def test_diff_is_never_empty_when_something_changes():
+    """人に「変更なし」と見せて、書かない。"""
+    parts = ["a", "b", "\n", "\r\n", "\r", "\x0c", "\u2028", " ", "-----BEGIN PRIVATE KEY-----", "-----END PRIVATE KEY-----"]
+    texts = ["".join(x) for x in itertools.product(parts, repeat=3)]
+    for old in texts[::7]:
+        for new in texts[::11]:
+            assert old == new or make_diff("a", old, new), (old, new)
 
 
 # ── 柵：指示のような文、危ないコマンドと書き込み先 ──────────────────
@@ -603,6 +625,10 @@ def test_arg_danger_gives_reasons():
     for bad in [".env", "conf/.env.local", "C:\\Users\\me", "../a",
                 *([] if os.name == "nt" else ["/etc/passwd", "path=/etc/x/y", "file:///etc/passwd", "//etc/passwd", "path:/etc/passwd", "見て：/etc/passwd"]), "~/notes.txt", ".git/hooks/pre-commit", "sk-" + "a" * 30]:
         assert arg_danger({"a": ["b", {"c": bad}]}), bad
+    for bad in ["./../secret.txt", "a/../../x", "..", "x\\..\\y", "~", "~root/x", "${HOME}/x", "$TMPDIR", "%APPDATA%\\x", "$env:TEMP", *([] if os.name == "nt" else ["/etc", "/tmp", "cat /etc", "//etc"])]:
+        assert OUTSIDE in arg_danger({"a": bad}), bad
+    for good in ["https://example.com/a/../b", "https://example.com/~user/x", "v1..v2", "...", "~10 files", "a ~ b of", "/not-a-real-place-here", "https://etc", "/users"]:
+        assert good == "a ~ b of" or OUTSIDE not in arg_danger({"a": good}), good
     for good in ["how to use curl", "sudo とは何か", "rm -rf の意味", "https://example.com/a/b", "東京", ".env.example",
                  "/reactjs/react.dev", "/vercel/next.js/v15", "https://etc/passwd", "https://example.com//etc/passwd", "1/2"]:  # 資料の ID（この PC にない場所）に、毎回は出さない
         assert arg_danger({"q": good}) == [], good
@@ -786,7 +812,7 @@ def test_danger_is_not_slow_on_made_up_deletes():
                  "git " + '-c "a" ' * 20 + "x ", "xargs " + "-n 'a' " * 10 + "x ", "-/git -/git checkout ", "-/git -/git -/git checkout ", "git -C a -C b checkout ", "rm $null ", "rm 2>a ", "git clean -d ", "xargs -n 1 ", "xargs -n 1 /", "['rm',",
                  "rm ", "rm -f ", "rm a ", "'rm' ", "find ", "find -a ", "xargs ", "xargs -a ", "fd ", "del ", "erase/", "rd ", "ri ", "remove-item ", "robocopy ",
                  "git clean ", "git clean -n ", "git reset ", "git checkout ", "git checkout a ", "git restore ", "git restore -S ", "git switch ", "git branch ", "git stash ",
-                 "git -C a ", "git tag ", "docker ", "docker compose ", "docker a -v ", "docker compose down ", "delete from ", "delete from a ", "truncate ", "/", "//", "/a", "../", "./", "~", "~a", " ~", "ls ", "ls -a ", "ls /a ", "grep ", "grep a /", "find a ", "-C ", "cd ", "/api/", " /api/", "/api", "/api/a ", "-v /", "process.env.", "process.env.PORT", " process.env.PORT", "$env:", "${", "xargs env ", "xargs env A=1 ", "git gc ", "git worktree remove ", "git reflog ", "unlink(", ".unlink(", "os.remove(", "fs.rm(", "rmSync( ", "truncate -s ", "| ", "\\\n", "^\r\n", "`\n"]:
+                 "git -C a ", "git tag ", "docker ", "docker compose ", "docker a -v ", "docker compose down ", "delete from ", "delete from a ", "truncate ", "/", "//", "/a", "../", "./", "~", "~a", " ~", "ls ", "ls -a ", "ls /a ", "grep ", "grep a /", "find a ", "-C ", "cd ", "/api/", " /api/", "/api", "/api/a ", "-v /", "process.env.", "process.env.PORT", " process.env.PORT", " a=;", ";a=", "a=; ", "a=b ", "a0=f(0);x0=b;", ".git/", ".git\\", "%KEY", "KEY", "$KEY", "truncate a", "truncate a, ", "delete from \"", "delete from a ", "$env:", "${", "xargs env ", "xargs env A=1 ", "git gc ", "git worktree remove ", "git reflog ", "unlink(", ".unlink(", "os.remove(", "fs.rm(", "rmSync( ", "truncate -s ", "| ", "\\\n", "^\r\n", "`\n"]:
         command = word * (100_000 // len(word)) + "a\\\nb"  # 継ぎ足しがあると、2つの文を読む
         start = time.monotonic()
         danger(command)
@@ -808,7 +834,7 @@ def test_danger_knows_more_ways_outside():
         "ls ~;pwd", "ls ~&&pwd", "cat ~root/x", "cat <~/x", "echo a>~/x", "cat ~/x", "A=~/x", "PATH=/a:~/bin", "cd", "cd && ls", "cd; ls", "cd ; cat x", "cat ${HOME}/x", "cat $HOME/x", "ls \"${HOME}\"",
         "type %APPDATA%\\x", "type %LocalAppData%\\x", "dir %HOMEPATH%", "dir $env:USERPROFILE", "cat ${env:APPDATA}\\x", "dir $Env:ProgramData", "ls $TMPDIR", "echo a > %TEMP%\\x",
         # / から始まる場所
-        "cat //etc/passwd", "cat ///etc/passwd", "cat </etc/passwd", "cat< /etc/passwd", "echo a >/tmp/x", "echo a>/tmp/x", "python app.py 2>/tmp/log", "ls /Users", "ls /etc", "ls /tmp && pwd", "cp a.txt /tmp",
+        "cat //etc/passwd", "cat ///etc/passwd", "cat </etc/passwd", "cat< /etc/passwd", "echo a >/tmp/x", "echo a>/tmp/x", "python app.py 2>/tmp/log", "ls /Users", "ls \"/Users\"", "ls '/Library'", "python -c \"os.listdir('/Users')\"", "ls /etc", "ls /tmp && pwd", "cp a.txt /tmp",
         "cp a.txt /tmp;ls", "find /Users -name x", "find /var -name x", "ls --directory=/Users", "cat $(ls /etc)", "echo `ls /etc`", "cat /etc/hosts|head", "a&&/opt/x/run", "a;/opt/x/run", "a|/opt/x/run", "docker run -v /Users:/u a",
         # / そのもの
         "cd /", "ls /", "ls -la /", "ls -l -a / | head", "find / -name x", "find / -type f 2>/dev/null", "du -sh /", "tree /", "tar czf a.tgz /", "grep -r x /", "grep -rn 'a b' / 2>/dev/null", "rg x /", "cd / && ls", "ls \"/\"", "env -C / ls", "git -C / status",
@@ -842,19 +868,42 @@ def test_danger_knows_every_well_known_place():
         assert OUTSIDE in danger(line), line
 
 
+@contextmanager
+def top_folder(writable, names=()):
+    """/ の下に新しいものを作れるか、names が / の下にあるか、を決めて試す（root や Windows でも、同じ結果になるように）。"""
+    real = safety.os.access, safety.os.path.lexists
+    safety.os.access = lambda path, mode: writable if path == "/" else real[0](path, mode)
+    safety.os.path.lexists = lambda path: path in names or (real[1](path) and path not in ("/api", "/static", "/assets", "/images", "/img", "/css", "/js", "/v1", "/v12"))
+    try:
+        yield
+    finally:
+        safety.os.access, safety.os.path.lexists = real
+
+
 def test_danger_stays_quiet_on_routes_and_inside_paths():
+    with top_folder(writable=False):
+        _quiet_on_routes()
+
+
+def _quiet_on_routes():
     for command in ['git commit -m "fix: /api/users/"', 'grep -rn "/api/users" app.py', "grep -rn '/api/v1/users/<int:id>' app.py", "grep 'GET /static/app.js' log", "grep '<a href=\"/v1/users\">' x.html",
                     "node -e \"fetch('/api/x')\"", "grep -n \"url_for('/static/css/style.css')\" x.html", "grep \"/assets/a/b.png\" x", "grep -rn '/api/users/:id' src",
                     "python app.py", "dir /b", "dir /s /b", "node -e \"console.log(6 / 2)\"", "python -c \"print(a / b)\"", "echo 1 / 2", "echo a/b/c", "ls src/", "git log main..dev", "git diff HEAD~1..HEAD", "seq 1..3", "echo ...", "ls ./src", "echo 'a...b'",
                     "pip list | grep 'pkg~=1.0'", "git show HEAD~1", "awk '{print $1/$2}' a", "sed 's/a/b/' x", "python -m http.server 8000", "cat > app.js", "ls 2>/dev/null", "ls >/dev/null 2>&1", "echo '</div>'", "echo '</a></p>'", "cd src", "cd src && ls",
-                    "echo '/* c */' > a.css", "npm run dev", "node app.js --path=a/b", "cdk list", "echo cd", "ls -l", "find . -name '*.py'", "grep -r x .", "tar czf a.tgz src", "echo \"// TODO\" > a.js",
+                    "echo '/* c */' > a.css", "npm run dev", "node app.js --path=a/b", "cdk list", "echo cd", "ls -l", "find . -name '*.py'", "grep -r x .", "tar czf a.tgz src", "echo \"// TODO\" > a.js", 'git commit -m "about ~10 files"', "echo '残り ~3 分'", "echo x >/dev/stderr", "read x </dev/tty", "cat /dev/stdin", "echo x >/dev/stdout", "diff <(a) /dev/fd/3",
                     "grep -n process.env.PORT server.js", "node -e 'console.log(process.env.PORT)'", "grep -rn 'process.env.NODE_ENV === ' src", "grep import.meta.env.BASE_URL src/main.js", "echo \"const port = process.env.PORT || 3000;\" > s.js"]:
         assert danger(command) == [], (command, danger(command))
 
 
 def test_every_plain_route_and_variable():
+    with top_folder(writable=False):
+        _plain_routes_and_variables()
+
+
+def _plain_routes_and_variables():
     for name in ["api", "v1", "v12", "static", "assets", "images", "img", "css", "js", "API"]:
-        for line in (f"grep '/{name}/a' x", f'grep "/{name}/a/b.c" x', f"grep /{name}/a x", f"x=/{name}/a", f"f('/{name}/{{id}}/a:b@c+d')", f"f(`/{name}/a`)", f"grep '/{name}/<int:id>' x"):
+        for line in (f"grep '/{name}/a' x", f'grep "/{name}/a/b.c" x', f"f('/{name}/{{id}}/a:b@c+d')", f"f(`/{name}/a`)", f"grep '/{name}/<int:id>' x", f"grep '/{name}/a' x 2>/dev/null", f"echo \"fetch('/{name}/a')\" >> app.js",
+                     f"git commit -m 'add /{name}/a'", f"grep /{name}/a x", f"x=/{name}/a"):
             assert danger(line) == [], line
         for line in (f"a >/{name}/a", f"a</{name}/a", f"grep '/{name}x/a' x", f"grep /{name}/../a/ x", f"grep '/{name}/a/../b' x", f"grep /{name}/a>/tmp/b x", f"grep /{name}/<a>/b/c", f"/{name}/a", f"a '/{name}//etc/x'", f"a /{name}/~/x", f"a /{name}/$HOME/x", f"a '/{name}/x' /opt/y", f"a '/opt/x/{name}/y'"):
             assert OUTSIDE in danger(line), line
@@ -868,12 +917,11 @@ def test_every_plain_route_and_variable():
 
 
 def test_a_route_that_is_a_real_place_is_outside():
-    real = safety.os.path.lexists
-    safety.os.path.lexists = lambda p: p == "/api" or real(p)
-    try:
+    with top_folder(writable=False, names=("/api",)):
         assert OUTSIDE in danger("cat /api/users/x") and OUTSIDE not in danger("cat /assets/users/x")
-    finally:
-        safety.os.path.lexists = real
+    with top_folder(writable=True):  # root と Windows。mkdir などで、/ の下に作れる
+        for command in ("cat /api/users/x", "cp -r . '/static/x'", "echo x > /api/x", "mkdir -p /api/x", "git commit -m 'fix: /api/users/'"):
+            assert OUTSIDE in danger(command), command
 
 
 def test_danger_still_knows_secret_variables():
@@ -887,20 +935,27 @@ def test_danger_knows_more_ways_to_lose_work():
     for command in ["git merge --abort", "git rebase --abort", "git rebase --skip", "git cherry-pick --abort", "git am --abort", "git revert --abort", "git cherry-pick --skip", "git -C app merge --abort", "git tag -d v1", "git tag --delete v1", "git tag -f -d v1"]:
         assert DISCARDS in danger(command), command
     for command in ["ls | xargs env rm", "ls | xargs env A=1 rm", "docker system prune", "docker volume prune -f", "docker volume rm db", "docker image prune -a", "docker compose down -v", "docker compose -f a.yml down --volumes", "docker-compose down -v",
-                    "docker compose down --remove-orphans -v", "podman volume rm db"]:
+                    "docker compose down --remove-orphans -v", "podman volume rm db", "docker volume remove db", "docker compose rm -fsv", "docker rm -v db", "docker.exe volume rm db"]:
         assert DELETES in danger(command), command
     for command in ['sqlite3 app.db "DROP TABLE users"', "sqlite3 app.db 'drop table if exists users;'", 'psql -c "DROP DATABASE x"', 'mysql -e "truncate table t"', 'sqlite3 app.db "DELETE FROM users"', 'sqlite3 app.db "delete from users;"',
-                    "dropdb app", "sqlite3 a.db <<EOF\nDELETE FROM a;\nSELECT * FROM b WHERE x;\nEOF", 'psql -c "DROP SCHEMA public CASCADE"', "python manage.py flush", "python manage.py reset_db", "npx prisma migrate reset", "rails db:drop", "npm run db:reset"]:
+                    "dropdb app", "sqlite3 a.db <<EOF\nDELETE FROM a;\nSELECT * FROM b WHERE x;\nEOF", 'psql -c "DROP SCHEMA public CASCADE"', "python manage.py flush", "python manage.py reset_db", "npx prisma migrate reset", "rails db:drop", "npm run db:reset", 'psql -c "TRUNCATE users"', 'psql -c "truncate users, posts cascade;"', "psql -c 'TRUNCATE a RESTART IDENTITY'", "supabase db reset", "npx prisma db push --force-reset",
+                    "php artisan migrate:fresh", "php artisan migrate:refresh --seed", "php artisan migrate:reset", "redis-cli flushall", "redis-cli FLUSHDB", "mongosh --eval 'db.dropDatabase()'", "django-admin flush",
+                    'sqlite3 a.db "DELETE FROM users" && grep where x', 'sqlite3 a.db "DELETE FROM users -- " ; echo where', "sqlite3 a.db 'DELETE FROM \"users\"'", "sqlite3 a.db 'DELETE FROM \"users\";' && grep where x"]:
         assert DATABASE in danger(command), command
     for command in ["git merge dev", "git rebase --continue", "git tag v1", "git tag -l", "git tag -a v1 -m 'delete old'", "docker compose down", "docker compose up -d", "docker compose logs -f", "docker ps", "docker volume ls", "docker run -d -v data:/data a",
-                    'sqlite3 app.db "SELECT * FROM users"', 'sqlite3 app.db "DELETE FROM users WHERE id = 3"', "sqlite3 app.db 'delete from users where id=3;'", "sqlite3 app.db .tables", "echo drop the table", "python manage.py migrate", "python manage.py test"]:
+                    'sqlite3 app.db "SELECT * FROM users"', 'sqlite3 app.db "DELETE FROM users WHERE id = 3"', "sqlite3 app.db 'delete from users where id=3;'", "sqlite3 app.db .tables", "sqlite3 a.db 'DELETE FROM \"users\" WHERE id=1'", "sqlite3 a.db 'DELETE FROM `users` WHERE id=1'", "sqlite3 a.db \"DELETE FROM \\\"users\\\" WHERE id=1\"", "sqlite3 a.db \"DELETE FROM users WHERE name = 'x'\"", 'sqlite3 a.db "DELETE FROM users ' + "x" * 200 + ' WHERE id=1"',
+                    "docker run --rm -v data:/data a", "mydocker volume rm x", "docker exec a volumes rm", "docker compose down --volumes-from", "docker prune-x", "truncate text", "echo drop the table", "python manage.py migrate", "python manage.py test"]:
         assert danger(command) == [], (command, danger(command))
 
 
 def test_redact_leaves_css_class_names():
+    for s in ["sk-" + name + "-container-inner-wrapper" for name in ("rotating-plane", "double-bounce", "wave", "rect", "wandering-cubes", "spinner-pulse", "chasing-dots", "three-bounce", "circle", "cube-grid", "fading-circle",
+                                                                     "folding-cube", "plane", "chase", "bounce", "pulse", "flow", "swing", "grid", "fold", "wander", "child", "dot")]:
+        assert redact(s, {}) == (s, 0), s
     for s in ["sk-fading-circle-container-inner", ".sk-chasing-dot-before-animation {", "class=\"sk-folding-cube__face--front\"", "sk-cube-grid-wrapper-large sk-cube-grid-wrapper-small"]:
         assert redact(s, {}) == (s, 0), s
-    for key in ["sk-proj-abcdefghijklmnopqrst", "sk-abcdefghijklmnopqrstuvwxyz", "sk-proj-Abc-def-ghi-jkl-mno", "sk-ant-api03-abc-def-ghi-jkl", "sk-" + "a-" * 30 + "b", "sk-fading-circle-container-inner1"]:
+    for key in ["sk-proj-abcdefghijklmnopqrst", "sk-abcdefghijklmnopqrstuvwxyz", "sk-proj-Abc-def-ghi-jkl-mno", "sk-ant-api03-abc-def-ghi-jkl", "sk-" + "a-" * 30 + "b", "sk-fading-circle-container-inner1", "sk-my-secret-master-key-for-dev", "sk-litellm-master-key-local", "sk-proj-abcdefgh-ijklmnop",
+                "sk-fading-circle_container-Inner", "sk-fading-" + "a" * 20, "sk-cubeabcdefghijklmnopqrstuvwxyz"]:
         assert REDACTED in redact(f"x {key} y", {})[0], key
     for word in ["sk-a-", "sk-", "sk-aaaaaaaaaaaaaaa-", "-sk"]:
         start = time.monotonic()
@@ -910,11 +965,20 @@ def test_redact_leaves_css_class_names():
 
 def test_refuse_args_sees_through_other_spellings():
     for bad in ["~/.config/./rudinex/mcp.json", "~/.config//.//rudinex", "C:\\Users\\me\\.config\\.\\rudinex", "~/.config/x/../rudinex/a", "http://127.1:87\t66/", "http://127.1:8\n766/", "http:127.1:8766/state", "http:/127.1:8766/", "ws://127.1:8766",
-                "ht\ttp://127.1:8766/", "http:\\\\127.1:8766\\state"]:
+                "ht\ttp://127.1:8766/", "http:\\\\127.1:8766\\state", "http://a\\@127.1:8766/", "http://x\\@0x7f.1:8766/state", "http://u\\p@2130706433:8766/",
+                "~/.config/rudinex/../x", "http://127.1:8766\n5", "http://127.1:8766\t5", "x/../.config/rudinex", ".config\\rudinex"]:
         assert refuse_args({"q": bad}, port=8766), bad
     for good in ["~/.config/app/rudinex.json", "http://example.com/a:8766", "https://a.example/?t=1:8766", "比 1:8766", "a\nhttp://b.example/\n8766", "note: 8766"]:
         assert refuse_args({"q": good}, port=8766) is None, good
     assert refuse_args({"a": "http://127.1:87", "b": "66/"}, port=8766) is None  # 別の引数は、つながない
+
+
+def test_argument_checks_are_not_slow():
+    for word in ["ftp:", "ws:", "http:", "http:/", "://", "://a", ":", "a.", "//", "/", "/a", "a", "file:", "https://", "../", "..", "~", "a/../", "\\", "\t", "\n", ".config/", "%KEY", " /", "/etc/", "'/", "localhost:", "127.0.0.1:0"]:
+        for check in (lambda text: refuse_args({"q": text}, port=8766), lambda text: arg_danger({"q": text})):
+            start = time.monotonic()
+            check(word * (100_000 // len(word)))
+            assert time.monotonic() - start < 1.5, (word, time.monotonic() - start)
 
 
 if __name__ == "__main__":  # 素の python で実行したとき：test_ で始まる関数を順に動かす

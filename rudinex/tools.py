@@ -597,6 +597,8 @@ def edit_file(env: ToolEnv, path: str, old_text: str, new_text: str) -> str:
         count = max(old.count(old_text), 2)
         return f"エラー: old_text が {count} か所以上にあります。前後の行も含めて、1か所に決まるように書いてください。"
     content = old.replace(old_text, new_text, 1)
+    if content.count("\r\n") != (content.count("\n") if crlf else 0):  # CR だけを書き換えると、隣の LF とつながったり、離れたりする
+        return "エラー: 改行に LF と CRLF が混ざるので、書き換えません。行の終わりの CR は、変えないでください。"
     diff = make_diff(path, old, content)
     risky = _write_danger(env, path, target, new_text)
     if env.settings.get("confirm_write", True) or risky:  # 危ない書き込みは、確認を外していても聞く

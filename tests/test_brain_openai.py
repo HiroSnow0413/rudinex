@@ -119,7 +119,7 @@ def test_errors_explained(fake, status, body, expected):
 
 @pytest.mark.parametrize("status, body, expected", [
     (404, {"error": {"message": None}}, "モデルが見つかりません（404）。画面の上の"),
-    (404, b"", "モデルが見つかりません（404）。画面の上の"),
+    (404, b"", "モデルが見つかりません（404）。画面の上の「モデル」か、サブエージェントのモデルを、ほかのものにしてください。"),
     (400, {"error": {"message": None}}, "（400）"),
     (500, b"", "少し待ってから、もう一度送ってください"),
     (503, {"error": {"message": "overloaded"}}, "overloaded"),

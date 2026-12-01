@@ -3,6 +3,7 @@
 import json
 import os
 import threading
+import time
 
 import pytest
 
@@ -61,6 +62,89 @@ def test_a_file_that_cannot_be_renamed_stays(tmp_path):
         assert store.set_aside(path) == path and path.read_text() == "{"
     finally:
         path.parent.chmod(0o700)
+
+
+def test_a_link_to_nowhere_is_not_overwritten(tmp_path):
+    (tmp_path / "a.json").write_text("{")
+    try:
+        (tmp_path / "a.broken.json").symlink_to(tmp_path / "gone")
+    except OSError:
+        pytest.skip("リンクを作れない")
+    assert store.set_aside(tmp_path / "a.json") == tmp_path / "a.broken-2.json"
+
+
+def test_a_file_that_cannot_be_renamed_is_copied(tmp_path, monkeypatch):
+    """Windows で、ほかのプログラムが開いていると、名前を変えられないことがある。次の保存で消えないように、写しを取る。"""
+    path = tmp_path / "a.json"
+    path.write_text("{first")
+    monkeypatch.setattr(store.os, "replace", lambda *a: (_ for _ in ()).throw(PermissionError("使用中")))
+    assert store.set_aside(path) == tmp_path / "a.broken.json"
+    monkeypatch.undo()
+    store.write(path, {})
+    assert (tmp_path / "a.broken.json").read_text() == "{first"
+
+
+def test_write_waits_while_the_file_is_in_use(tmp_path, monkeypatch):
+    """Windows は、ほかのプログラムが読んでいる間の置き換えを断る。少し待って、もう一度。"""
+    path, left, real = tmp_path / "a.json", [3], os.replace
+
+    def busy(a, b):
+        if left[0]:
+            left[0] -= 1
+            raise PermissionError("使用中")
+        real(a, b)
+
+    monkeypatch.setattr(store.os, "replace", busy)
+    store.write(path, {"a": 1})
+    assert json.loads(path.read_text()) == {"a": 1} and os.listdir(tmp_path) == ["a.json"]
+    left[0] = 99
+    with pytest.raises(PermissionError):
+        store.write(path, {"a": 2})
+    assert json.loads(path.read_text()) == {"a": 1} and os.listdir(tmp_path) == ["a.json"]
+
+
+def test_write_uses_the_same_disk_and_utf8(tmp_path, monkeypatch):
+    """別のディスクに書くと、置き換えられない。"""
+    monkeypatch.setattr(store.tempfile, "tempdir", str(tmp_path / "gone"))
+    store.write(tmp_path / "a.json", {"a": "日本語"}, ensure_ascii=False)
+    assert "日本語" in (tmp_path / "a.json").read_bytes().decode("utf-8")
+
+
+def test_an_old_half_written_file_is_cleaned(tmp_path):
+    """書いている途中で止められると、一時ファイルが残る。トークンが入っていることがあるので、次に書くときに消す（いま書いている人のものは消さない）。"""
+    old, now, other = tmp_path / "a.json.x1.tmp", tmp_path / "a.json.x2.tmp", tmp_path / "b.json.x3.tmp"
+    for path in (old, now, other):
+        path.write_text("x")
+    for path in (old, other):
+        os.utime(path, (1, 1))
+    store.write(tmp_path / "a.json", {})
+    assert sorted(os.listdir(tmp_path)) == ["a.json", "a.json.x2.tmp", "b.json.x3.tmp"]
+
+
+@posix
+@pytest.mark.parametrize("change", [lambda: folders.remember(folders.HOME / "two"), lambda: folders.forget("x"), lambda: folders.set_last(folders.HOME, folders.HOME)])
+def test_a_list_that_cannot_be_read_is_not_erased(change):
+    folders.remember(folders.HOME / "one")
+    folders.STORE.chmod(0)
+    try:
+        assert folders.projects() == [] and folders.last(folders.HOME) == ""  # 読むだけなら、空として続ける
+        with pytest.raises(OSError):
+            change()
+    finally:
+        folders.STORE.chmod(0o600)
+    assert [p["path"] for p in folders.projects()] == [str(folders.HOME / "one")]
+
+
+def test_changes_at_the_same_time_are_all_kept(tmp_path, monkeypatch):
+    """読んでから書くまでの間に、ほかのスレッドが書いたものを消さない。"""
+    real = folders._load
+    monkeypatch.setattr(folders, "_load", lambda *a, **k: (lambda data: (time.sleep(0.002), data)[1])(real(*a, **k)))
+    threads = [threading.Thread(target=folders.remember, args=(tmp_path / f"p{n}",)) for n in range(20)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(folders.projects()) == 20
 
 
 @posix

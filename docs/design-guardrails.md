@@ -186,12 +186,12 @@ AI に渡る結果の最後（資料の束で読める）：
 |---|---|
 | ファイルやフォルダをまとめて消します | `rm -r`、`rm x --recursive`、`rm *.js`、`rm "$f"`、`find -delete`、`find . -exec rm {} +`、`xargs rm`、`del /s`、`del *`、`rmdir /s`、`Remove-Item -r`、`gci \| ri`、`shutil.rmtree(…)`、`os.remove(f)`、`docker volume rm`、`docker compose down -v`。名前を1つずつ書いた `rm a.txt` には当てない |
 | git の変更やコミットを捨てます（元に戻せないことがあります） | `git clean -fdx`、`git reset --hard`、`git checkout .`、`git checkout -- a.py`、`git restore a.py`、`git stash drop`、`git branch -D`、`git checkout -B`、`git merge --abort`、`git tag -d`。`git clean -n`、`git checkout main`、`git restore --staged`、`git stash` には当てない |
-| データベースの中身を消します | `DROP TABLE`、`TRUNCATE TABLE`、`WHERE` のない `DELETE FROM`、`dropdb`、`npm run db:reset` |
+| データベースの中身を消します | `DROP TABLE`、`TRUNCATE TABLE`、`WHERE` のない `DELETE FROM`、`dropdb`、`npm run db:reset`、`redis-cli flushall` |
 | 管理者の権限で動かします | `sudo`、`su`、`doas`、`runas` |
 | ネットから取ってきたものを、そのまま実行します | `curl … \| sh`、`wget … \| bash`、`iwr … \| iex` |
 | ネットにつなぎます（中身を外に送れます） | `curl`、`wget`、`nc`、`scp`、`ssh`、`rsync`、`ftp`、`Invoke-WebRequest` |
 | 秘密の入ったファイルや環境変数に触れます（`process.env.PORT` のような決まった名前には当てない） | `.env`、`.ssh`、`id_rsa`、`.aws`、`.netrc`、`gcloud`、`credentials`、`printenv`、`$OPENAI_API_KEY` のような `KEY`・`TOKEN`・`SECRET`・`PASSWORD` を含む変数 |
-| 作業フォルダの外を指しています（`"/api/users"` のようなアプリの道の名前は、この PC の `/` の下に同じ名前のものがなければ当てない） | `..`、`~`、`/名前/`（`/dev/null` は除く）、`/etc` や `/Users` のような決まった名前、`/` そのもの（`ls /`）、`C:\`、`$HOME`、`%APPDATA%`、引数のない `cd`。`>/tmp/x` のように空白がなくても当てる |
+| 作業フォルダの外を指しています（`"/api/users"` のようなアプリの道の名前は、この PC の `/` の下に同じ名前のものがなく、新しく作ることもできなければ当てない。root と Windows は作れるので、当てる） | `..`、`~`、`/名前/`（`/dev/null` は除く）、`/etc` や `/Users` のような決まった名前、`/` そのもの（`ls /`）、`C:\`、`$HOME`、`%APPDATA%`、引数のない `cd`。`>/tmp/x` のように空白がなくても当てる |
 | PC の設定やディスクを変えます | `chmod -R`、`chown`、`mkfs`、`dd if=`、`shutdown`、`reboot` |
 | プログラムを入れます | `pip install`、`npm install`、`brew install`、`uv add` など |
 | 外に公開します | `git push`、`npm publish` |
@@ -209,7 +209,7 @@ AI に渡る結果の最後（資料の束で読める）：
 5. `write_file` と `edit_file`：
    - 書く中身（write_file の content、edit_file の old_text と new_text）に `REDACTED` があれば、書かずにエラーを返す：「[伏せたキー] は、柵が伏せた API キーの印なので、書き込めません。キーの行は変えずに、ほかのところだけを edit_file で直してください。キーを変える必要があれば、人に頼んでください。」
    - `detail` に `danger` を足す。`danger_path` の結果と、書く中身に見えない文字があれば「見えない文字が入っています」。危ないものがあれば、書き込みの確認を外していても聞く。
-   - 承認と記録に出す差分は、`make_diff` の中で `redact` と `reveal` を通す。行は改行だけで分ける（`splitlines()` は改ページや U+2028 でも分けるので、改行をそれに変えた書き込みが「変更なし」に見える）。それらの文字も `[U+000C]` のような印にして見せる。
+   - 承認と記録に出す差分は、`make_diff` の中で `redact` と `reveal` を通す。行は改行だけで分ける（`splitlines()` は改ページや U+2028 でも分けるので、改行をそれに変えた書き込みが「変更なし」に見える）。それらの文字も `[U+000C]` のような印にして見せる。改行の形（CR）と、最後の改行の有無が変わることも見せる。伏せるのは1行ずつ。まとめて伏せると、`BEGIN PRIVATE KEY` と `END PRIVATE KEY` に見せかけて、間に書く行を隠せる。増える行（AI が書いたもの）は、秘密鍵の形でも伏せない（人が見たものと、書かれるものを同じにするため）。
 6. `Approvals.ask`：全て許可中でも、`detail["danger"]` が空でなければ、人に聞く。
 7. `tools._execute`：コマンドに渡す環境変数から `SECRET_ENV` を除く。
 
