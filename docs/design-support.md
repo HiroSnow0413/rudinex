@@ -13,6 +13,7 @@ Rudinex は無料のまま、開発と保守の費用を、気に入った人に
 
 - 受け取るのは株式会社 WONDER CREATE（ユーザーの選択）。リポジトリに書くのは会社名と、会社サイトの[特定商取引法に基づく表記](https://wonder-create.jp/legal/transactions/)へのリンクだけ。住所、電話番号、メールアドレスは書かない。
 - **日本の Stripe では、寄付として受け取れない。** 日本の禁止業種に「個人への寄付」があり、「慈善目的の募金団体」は日本では使えない（[禁止・制限業種](https://stripe.com/ja-jp/legal/restricted-businesses)、2026-12-01 に確認）。受け取れるのは、すでに提供した商品やサービスへのチップ（[チップや寄付の要件](https://support.stripe.com/questions/requirements-for-accepting-tips-or-donations?locale=ja-JP)）。だから、すでに公開している Rudinex への「応援」として受ける。
+  - Stripe のサポートに聞いた答え（2026-12-01）：無料で先に提供するソフトへの任意の応援は、チップの考え方に合う。この条件のチップに、事前承認を求める記載はない。ただし、受け付けてよいかの最後の判断は Stripe の審査で、答えは承認の断言ではない。
   - 画面、README、Sponsor ボタンに「寄付」「募金」「donate」と書かない。コードの名前も `SUPPORT_URL` などにする。
   - Payment Link の `submit_type` に `donate` を使わない（URL が `donate.stripe.com` になる）。
 - 特定商取引法に基づく表記のページがないことも、日本の禁止業種にあたる。リンクを使えるようにする前に、会社サイトのページに Rudinex の欄を足す。
