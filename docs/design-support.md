@@ -35,15 +35,17 @@ Rudinex は無料のまま、開発と保守の費用を、気に入った人に
 
 - リンクが空の間は、押せない［応援する（準備中）］だけを出す（会社の行は出さない。表記のページに Rudinex の欄がまだないため）。
 - リンクは2つとも新しいタブで開く（`rel="noopener noreferrer"`）。
-- README の「応援」は、同じ文と、同じリンク。会社の行は HTML のコメントの中に用意しておき、公開の日に外す。
+- README の「応援」は、同じ文と、同じリンク。会社の行は、公開の日にリンクと一緒に書く（HTML のコメントに用意しておくと、消し残しで後ろの節まで見えなくなる）。
 - GitHub の Sponsor ボタンは `.github/FUNDING.yml` の `custom`。空の間は出ない。
 
-リンクを書く場所は3つ（`index.html` の `SUPPORT_URL`、README、`.github/FUNDING.yml`）。3つが同じか、本番の Stripe のリンクかを、テスト（`tests/test_support.py`）で確かめる。
+リンクを書く場所は3つ（`rudinex/web/index.html` の `SUPPORT_URL`、`README.md` の「応援」、`.github/FUNDING.yml`）。3つが同じか、決めた行のとおりか、本番の Stripe のリンクかを、テスト（`tests/test_support.py`）で確かめる。
 
 ## 4. 公開の日の手順
 
+**本番で、自分のカードを使って試さない。** 本物の支払い方法で本番を試すことは、Stripe の規約で禁止されている（[テスト](https://docs.stripe.com/testing)）。支払いは Stripe のサンドボックスで試し、本番は支払わずに見る。
+
 1. 会社サイトの特定商取引法のページに「Rudinex の応援」の欄を足す（文面は公開の前に確認する）。
-2. Stripe の本番で Payment Link を1本作る：
+2. Stripe のサンドボックスに、次の表のとおり Payment Link を作り、テスト用のカードで支払う。「ひとこと」が届くこと、支払いのあとの画面の文を確かめる。
 
 | 設定 | 値 |
 |---|---|
@@ -55,9 +57,33 @@ Rudinex は無料のまま、開発と保守の費用を、気に入った人に
 | ボタンの種類 | 「支払う」（`donate` にしない） |
 | Managed Payments | オフ（オンだと販売者が Stripe になり、特定商取引法の表記と合わない。あとから変えられない） |
 
-3. リポジトリを公開する。リンクを使えるようにするのは、この日に合わせる（応援は、すでに公開しているものへの支払いとして受けるため）。
-4. リンクを3か所に書き、README の会社の行を表に出して、`uv run pytest tests/test_support.py` で確かめて push する。
-5. 自分のカードで100円を払い、支払いページの文、特定商取引法の表記へのリンク、届いた「ひとこと」を確かめる。
+3. 本番に、同じ設定の Payment Link を1本作る。支払わずに開き、文、金額、特定商取引法の表記へのリンクを見る。
+4. リポジトリを公開する。リンクを使えるようにするのは、この日に合わせる（応援は、すでに公開しているものへの支払いとして受けるため）。
+5. 次の3か所を、この行のとおりに書き換える（`https://buy.stripe.com/xxxx` は本番のリンク。付けてよいのは `?locale=ja` だけ）。書いたら `uv run pytest tests/test_support.py` で確かめて push する。
+
+`rudinex/web/index.html`（`LAW_URL` の行は今のまま）：
+
+```
+let SUPPORT_URL = "https://buy.stripe.com/xxxx";
+const LAW_URL = "https://wonder-create.jp/legal/transactions/";
+```
+
+`README.md` の「応援」（［応援する（準備中）］の行を、次の2行に替える）：
+
+```
+[応援する（Stripe）](https://buy.stripe.com/xxxx)
+
+応援は、株式会社 WONDER CREATE が Stripe で受け付けます（[特定商取引法に基づく表記](https://wonder-create.jp/legal/transactions/)）。
+```
+
+`.github/FUNDING.yml`（`custom:` の行を替える）：
+
+```
+custom: ["https://buy.stripe.com/xxxx"]
+```
+
+6. GitHub のリポジトリの Settings → General → Features で「Sponsorships」を選ぶ。リポジトリのページに Sponsor ボタンが出て、本番のリンクが開くことを見る（支払わない）。
+7. Rudinex を起動し直し、設定の［応援する（Stripe）］と「特定商取引法に基づく表記」が開くことを見る（支払わない）。
 
 ## 5. ほかの方法と、選ばなかった理由
 

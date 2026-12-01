@@ -361,10 +361,6 @@ Rudinex は無料で使えます。応援しなくても、使える機能は変
 
 [応援する（準備中）](#)
 
-<!-- 公開の日に、上の行を［応援する（Stripe）］と本物のリンクにし、次の行をコメントの外に出す（手順は docs/design-support.md §4。食い違いは tests/test_support.py が見つける）
-応援は、株式会社 WONDER CREATE が Stripe で受け付けます（[特定商取引法に基づく表記](https://wonder-create.jp/legal/transactions/)）。
--->
-
 ## ライセンス
 
 [MIT License](LICENSE)
