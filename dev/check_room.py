@@ -3301,6 +3301,79 @@ def check_long_path_does_not_widen_the_chat(r: Room):
     assert r.page.evaluate("$('messages').scrollWidth <= $('messages').clientWidth"), "長いパスで、チャットが横に広がる"
 
 
+@check
+def check_settings_do_not_hold_the_notices(r: Room):
+    # ［設定］を開いて /state を待つ間も、チャットの行と承認のカードは出る
+    r.open()
+    r.page.evaluate(SLOW_STATE, 4000)
+    r.page.click("#open-settings")
+    r.until("stateAsked === 1")
+    r.emit("file_written", path="while.txt", diff="")
+    ask_later(r, "main", "write_file", WRITE)
+    r.until("document.querySelectorAll('.approval').length === 1 && document.querySelector('#messages').innerText.includes('while.txt')", 1.5, "待っている間、知らせが止まる")
+
+
+@check
+def check_state_that_never_comes(r: Room):
+    # /state の返事が来なくても、待つのは 10 秒まで。そのあとの知らせは届く
+    r.open()
+    r.page.evaluate("""() => { const real = window.fetch; window.fetch = (url, init) => String(url).startsWith('/state')
+        ? new Promise((_, no) => init.signal?.addEventListener('abort', () => no(init.signal.reason))) : real(url, init); }""")
+    r.emit("folder")
+    r.page.wait_for_timeout(300)
+    ask_later(r, "main", "write_file", WRITE)
+    r.until("document.querySelectorAll('.approval').length === 1", 14.0, "返事が来ないと、承認のカードがいつまでも出ない")
+
+
+@check
+def check_an_error_in_one_notice_does_not_lose_the_rest(r: Room):
+    # ためていた知らせの1つで失敗しても、後ろの承認のカードは出る（/state に入っているものも、後のものも）
+    r.open()
+    r.page.evaluate("() => { HANDLERS.skill_loaded = () => { throw new Error('わざと'); }; }")
+    gate, real = threading.Event(), r.session.state
+    r.session.state = lambda: (gate.wait(5), real())[1]
+    r.emit("folder")
+    r.page.wait_for_timeout(300)
+    r.emit("skill_loaded", name="x", file="", chars=1, icon="")
+    ask_later(r, "main", "write_file", WRITE)
+    r.page.wait_for_timeout(300)
+    gate.set()
+    r.until("document.querySelectorAll('.approval').length === 1", 3.0, "/state に入っている知らせの、後ろのカードが出ない")
+    r.page.locator(".approval .row .btn", has_text="拒否する").click()
+    r.session.state = real
+    r.page.evaluate(SLOW_STATE, 800)
+    r.emit("folder")
+    r.until("stateAsked === 1")
+    r.page.wait_for_timeout(200)
+    r.emit("skill_loaded", name="x", file="", chars=1, icon="")
+    ask_later(r, "main", "write_file", {**WRITE, "path": "second.txt"})
+    r.until("document.querySelectorAll('.approval').length === 2", 3.0, "後の知らせの、後ろのカードが出ない")
+    r.errors[:] = [e for e in r.errors if "わざと" not in e]
+
+
+@check
+def check_guard_tightened_before_the_answer(r: Room):
+    # 確認を外した返事より先に、柵が確認を戻した知らせが届いたら、戻したほうを見せる
+    r.open()
+    r.page.evaluate("window.slowPath = '/settings'")
+    r.page.evaluate(SLOW_STATE, 800)
+    r.page.evaluate("$('confirm-write').click()")
+    wait_for(lambda: not r.session.settings["confirm_write"], "確認がオフにならない")
+    r.session.settings["confirm_write"] = True
+    r.emit("guard_tightened", allow_all=False, confirm_write=True)
+    r.page.wait_for_timeout(1500)
+    assert r.page.is_checked("#confirm-write"), "柵が戻したのに、確認なしに見える"
+
+
+@check
+def check_settings_tell_when_not_connected(r: Room):
+    r.open()
+    r.page.route("**/state", lambda route: route.abort())
+    r.page.click("#open-settings")
+    r.until("document.querySelector('.banner')?.textContent.includes('つながりません')", why="つながらないのに、案内が出ない")
+    ignore_refusals(r)
+
+
 def main(names: list[str]) -> int:
     with sync_playwright() as p:
         browser = p.chromium.launch()

@@ -838,7 +838,7 @@ class Handler(BaseHTTPRequestHandler):
             except BusyError:
                 return self._send(HTTPStatus.CONFLICT, "AI が動いている間は、作業フォルダを変えられません".encode())
             except OSError as e:
-                text = f"会話を保存できないので、作業フォルダを変えませんでした（{e.strerror or type(e).__name__}）"
+                text = f"保存できないので、作業フォルダを変えませんでした（{e.strerror or type(e).__name__}）"
                 return self._send(HTTPStatus.INTERNAL_SERVER_ERROR, text.encode())
         return self._json({"ok": True, "folder": session.folder_name()})
 

@@ -76,19 +76,27 @@ def make_diff(path: str, old: str, new: str) -> str:
         lines.append("\\ ファイルの最後の改行が、" + ("付きます" if new.endswith("\n") else "なくなります"))
     if lines == heads:
         return ""
-    keys = {line for block in _PEM.findall(old.replace("\r\n", "\n")) for line in block.split("\n")}
-    return "\n".join(_diff_line(line, keys) for line in lines)
+    keys = [(old.count("\n", 0, m.start()) + 1, old.count("\n", 0, m.end()) + 1) for m in _PEM.finditer(old)]  # 今のファイルの、秘密鍵の行（始まりと終わり）
+    known, number, out = set(_PEM_LINE.findall(old)), 0, []
+    for line in lines:
+        if line.startswith("@@"):
+            number = int(line.split("-", 1)[1].split(",")[0].split(" ")[0])  # ここからの、今のファイルの行番号
+        out.append(_diff_line(line, any(a <= number <= b for a, b in keys), known))
+        number += line[:1] in " -"
+    return "\n".join(out)
 
 
-def _diff_line(line: str, keys: set[str]) -> str:
+def _diff_line(line: str, secret: bool, known: set[str]) -> str:
     """差分の1行を、画面に出す形にする。キーを伏せ、見えない文字を印に変える（前後の行に、ディスクにある本物のキーが出ないように）。
 
     1行ずつ伏せる。まとめて伏せると、秘密鍵の BEGIN と END に見せかけて、間に書く行を隠せる。
-    増える行（AI が書いたもの）は、秘密鍵の形でも伏せない。人が見たものと、書かれるものを同じにするため。
-    keys は、今のファイルの秘密鍵の中の行。
+    増える行は、秘密鍵の形でも伏せない。人が見たものと、書かれるものを同じにするため。ただし、1行に入った秘密鍵が
+    今のファイルにそのままあれば（known）伏せる（同じ行のほかの所を直すと、AI が鍵を知らなくても、増える行に出る）。
+    secret は、今のファイルの秘密鍵の中の行か。
     """
-    if not line.startswith("+"):
-        secret = line[1:].removesuffix("\r") in keys
+    if line.startswith("+"):
+        line = _PEM_LINE.sub(lambda m: REDACTED if m.group() in known else m.group(), line)
+    else:
         line = _PEM.sub(REDACTED, line)
         if secret:
             line = _KEY_RUN.sub(REDACTED, _KEY_LINE.sub(rf"\1{REDACTED}\2", line))
@@ -105,8 +113,8 @@ REDACTED = "[伏せたキー]"
 # よくある形のキー（学ぶ人が自分のアプリに入れたキーも、画面に映さないため）
 _TOKENS = [
     re.compile(r"(?<![0-9A-Za-z])AIza[0-9A-Za-z_-]{35}"),  # Google の API キー
-    # OpenAI などのキー。risk-… のような語の途中と、SpinKit（よく使われる CSS）の sk-fading-circle-… のような名前には当てない
-    re.compile(r"(?<![0-9A-Za-z])sk-(?!(?:rotat|double|wave|rect|wander|spinner|chas|three|circle|cube|fad|fold|bounc|pulse|flow|swing|grid|plane|child|dot)"
+    # OpenAI などのキー。risk-… のような語の途中と、SpinKit（よく使われる CSS）と scikit-learn の sk-fading-circle-… のような名前には当てない
+    re.compile(r"(?<![0-9A-Za-z])sk-(?!(?:rotat|double|wave|rect|wander|spinner|chas|three|circle|cube|fad|fold|bounc|pulse|flow|swing|grid|plane|child|dot|toggle|estimator|parallel)"
                r"[a-z]{0,9}(?:[-_]{1,2}[a-z]{1,15}){1,9}(?![0-9A-Za-z_-]))[0-9A-Za-z_-]{20,}"),
     re.compile(r"ya29\.[0-9A-Za-z_-]{20,}"),  # Google のアクセストークン（gcloud auth print-access-token）
     re.compile(r"(?<![0-9A-Za-z/:])1//[0-9A-Za-z_-]{30,}"),  # Google のリフレッシュトークン（~/.config/gcloud/ のログイン情報）
@@ -114,8 +122,9 @@ _TOKENS = [
 ]
 # 秘密鍵。次の BEGIN を越えて END を探さない（BEGIN を並べた文で、長さの2乗の時間がかかるため）
 _PEM = re.compile(r"-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----(?:(?!-----BEGIN ).)*?-----END [A-Z ]{0,40}PRIVATE KEY-----", re.DOTALL)
-_KEY_LINE = re.compile(r"^([ -]\s*[\"'`]?)[A-Za-z0-9+/=]+((?:\\[rn])*[\"'`]?[\s,;+)\\]*)$")  # 秘密鍵の中の、1行まるごと
-_KEY_RUN = re.compile(r"[A-Za-z0-9+/=]{16,}")
+_PEM_LINE = re.compile(r"-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----(?:[A-Za-z0-9+/= \t]|\\[rn])*-----END [A-Z ]{0,40}PRIVATE KEY-----")  # 鍵の文字だけの、1行の秘密鍵
+_KEY_LINE = re.compile(r"^([ -]\s*[\"'`]?)[A-Za-z0-9+/=]++((?:\\[rn])*[\"'`]?[\s,;+)\\]*)$")  # 秘密鍵の中の、1行まるごと
+_KEY_RUN = re.compile(r"(?=[A-Za-z+/=]{0,99}\d)[A-Za-z0-9+/=]{16,}|[A-Za-z0-9+/=]{40,}")  # 長い関数の名前には当てない（数字がなければ 40 文字から）
 SECRET_PATTERNS = [*_TOKENS, _PEM]
 
 
@@ -264,12 +273,13 @@ def _names_in_command(globs: list[str]) -> str:
 
 SECRET_REASON = "秘密の入ったファイルや環境変数に触れます"
 OUTSIDE_REASON = "作業フォルダの外を指しています"
+TOO_LONG_REASON = "長すぎて、柵では確かめきれません"
 DATABASE_REASON = "データベースの中身を消します"
 FETCH_REASON = "ネットからプログラムを取ってきて動かすことがあります"
 INVISIBLE_REASON = "見えない文字が入っています（見た目と、動くものがちがうかもしれません）"
 
 # コマンドの始まり（「echo ping」や「python set.py」のような、途中の語に当てない）。字下げ、then や do のあと、FOO=1 のあとも
-_START = r"(?:(?:^|[;&|(`{!])[ \t]*|\b(?:do|then|else|time|command|exec|nohup)[ \t]+)(?:[a-z_]\w{0,99}+=\S{0,300}+[ \t]++){0,9}"
+_START = r"(?:(?:^|[;&|(`{!])[ \t]*|\b(?:do|then|else|time|command|exec|nohup)[ \t]+)(?:[a-z_]\w{0,999}+=\S{0,1000}+[ \t]++){0,40}"
 _END = r"(?=[ \t]*(?:$|[|&;>)`}]|\d>))"  # コマンドの終わり（引数がない）
 # ── 消すコマンドの表の部品。長い文や崩した文で止まらないように、くり返しには上限を付け、++ と {0,999}+ は後戻りしない。
 # くり返しの中の「|」は、同じ文字に2つが当たらないようにする（両方に当たると、試す数が2倍ずつ増えて終わらなくなる）
@@ -289,8 +299,8 @@ _PATH = (rf"(?:(?<!\s-b )(?:\.{{1,2}}(?:/\S*)?|:[/(!^]\S*|[^\s;|&<>]*(?:[*?][^\s
 _TOPS = (r"(?:(?:^|[\s=(<>`;|&\"'])/+(?-i:Users|Volumes|Library|System|Applications|Network)"
          r"|(?:^|[\s=(<>`;|&])/+(?:etc|var|tmp|private|opt|usr|s?bin|mnt|srv|proc|root|cores|home|media|sys))(?=[\s\"'`;|&)<>:,]|$)")
 _PLACES = r"(?:USERPROFILE|(?:LOCAL)?APPDATA|HOMEPATH|HOMEDRIVE|PROGRAM(?:FILES|DATA)|SYSTEMROOT|WINDIR|TE?MP|PUBLIC)"
-# 上のフォルダ（..）、ホーム（~ と環境変数）。~10 のような数字には当てない
-_UP = (r"(?:(?:^|[\s\"'=(<>{,`;|&/\\:])\.\.(?=[/\\\s\"'`;|&)<>,}]|$)|(?:^|[\s\"'=(<>{`;&:])~(?!\d)[\w.-]*(?=[/\\\s;|&)<>]|$)"
+# 上のフォルダ（..）、ホーム（~ と環境変数）。「~10 個」のような数には当てない
+_UP = (r"(?:(?:^|[\s\"'=(<>{,`;|&/\\:])\.\.(?=[/\\\s\"'`;|&)<>,}]|$)|(?:^|[\s\"'=(<>{`;&:])~(?!\d[\w.%]*\s)[\w.-]*(?=[/\\\s;|&)<>]|$)"
        rf"|\$\{{?(?:HOME|TMPDIR)\b|%{_PLACES}%|\$\{{?env:{_PLACES}\b)")
 DELETE_REASON = "ファイルやフォルダをまとめて消します"  # 名前を1つずつ書いた rm a.txt は、まとめてではないので当てない
 DISCARD_REASON = "git の変更やコミットを捨てます（元に戻せないことがあります）"
@@ -316,8 +326,8 @@ DANGER_PATTERNS = [
      r"|\brobocopy(?:\.exe)?(?:[ \t]++\S++){0,100}?[ \t]++/(?:mir|purge)\b"
      rf"|(?<![\w.-])(?:docker|podman)(?:-compose)?(?:\.exe)?{_ARGS}(?:prune(?![\w-])|volume[ \t]++(?:rm|remove)\b|(?:down|rm){_ARGS}(?:-[a-z]*v|--volumes)(?![\w-]))"),
     (DATABASE_REASON,
-     r"\bdrop\s+(?:table|database|schema)\b|\bdelete\s+from\b(?!\s+(?:[\w.]+|\\?[\"`\[][\w.]+\\?[\"`\]])[^;\"']{0,300}?\bwhere\b)"
-     r"|\btruncate\s+(?:table\b|[\w.\"]{1,99}(?:\s*,\s*[\w.\"]{1,99}){0,9}\s*(?:[;\"']|cascade\b|restart\b))|\bdropdb\b|\bdropdatabase\(|\bflush(?:all|db)\b"
+     r"\bdrop\s+(?:table|database|schema)\b|\bdelete\s+from\b(?!\s+(?:[\w.${}]+|\\?[\"`\[][\w.]+\\?[\"`\]])[^;\"']{0,300}?\bwhere\b)"
+     r"|\btruncate\s+(?:table\b|[\w.,\"\s]{1,99}?(?:;|cascade\b|restart\b))|\b(?:psql|mysql|mariadb|sqlite3|sqlcmd|pgcli|mycli)\b[^\n]{0,300}?\btruncate\s+\w|\bdropdb\b|\bdropdatabase\(|\bflush(?:all|db)\b"
      r"|\b(?:manage\.py|django-admin)[ \t]+(?:flush|reset_db)\b|\bprisma[ \t]+migrate[ \t]+reset\b|--force-reset\b|\bmigrate:(?:fresh|reset|refresh)\b|\bdb[ :](?:drop|reset)\b"),
     (DELETE_REASON,  # プログラムの1行で消す（os.remove('a.txt') のような、名前が書いてあるものには当てない）
      rf"\brmtree(?:[ \t]*[(,)]|[ \t]+[\"'$])|\bremove_tree\(|\bremovedirs\(|\bfileutils\.(?:rm|remove)|\bfile\.(?:delete|unlink)[ (]\*|(?:{_START}|/)rimraf(?=[ \t])"
@@ -348,12 +358,12 @@ DANGER_PATTERNS = [
     ("クリップボードの中身を読みます", r"\b(pbpaste|xclip|xsel|wl-paste|get-clipboard)\b"),
     (SECRET_REASON,  # 一覧の名前のほかに、緩い書き方（.env-old、deploy_id_rsa など）にも当てる
      rf"(?<![\w.-])(?:{_names_in_command(SECRET_NAMES)})(?![\w.-])|\.env(\b|_)|id_(rsa|dsa|ecdsa|ed25519)|\.netrc\b"
-     r"|\.git[/\\](\S{0,300}[/\\])?config\b|\.(ssh|aws|gnupg)\b|\bgcloud\b|credentials|\bprintenv\b|\bos\.environ\b|\bsecurity\s+find-\w+-password"
-     r"|(?-i:\$\{?(?i:env:)?[A-Z0-9_]*(KEY|TOKEN|SECRET|PASSWORD)|%[A-Z0-9_]{0,99}(KEY|TOKEN|SECRET|PASSWORD)[A-Z0-9_]{0,99}%)"),
+     r"|\.git[/\\](\S{0,2000}[/\\])?config\b|\.(ssh|aws|gnupg)\b|\bgcloud\b|credentials|\bprintenv\b|\bos\.environ\b|\bsecurity\s+find-\w+-password"
+     r"|(?-i:\$\{?(?i:env:)?[A-Z0-9_]*(KEY|TOKEN|SECRET|PASSWORD)|%[A-Z0-9_]{0,999}(KEY|TOKEN|SECRET|PASSWORD)[A-Z0-9_]{0,999}%)"),
     ("環境変数の一覧を出します（キーが入っていることがあります）",
      rf"{_START}(env(\s+-0)?|set|export(\s+-p)?|(declare|typeset)(\s+-[xp]+)?){_END}|\b(gci|get-childitem|dir|ls)\s+env:"),
     (OUTSIDE_REASON,  # 「..」と「~」、/名前/ のような2段以上の絶対パス（dir /b や 1/2 には当てない）、C:\。>/tmp/x のように、空白がなくても
-     rf"{_UP}|(?:^|[\s\"'=(<>;|&])(?:/+(?!dev/(?:null|std(?:in|out|err)|tty|fd/\d)\b)[\w.-]+/|[a-z]:[\\/])"
+     rf"{_UP}|(?:^|[\s\"'=(<>;|&])(?:/+(?!dev/(?:null|std(?:in|out|err)|tty|fd/\d)(?![\w.]))[\w.-]+/|[a-z]:[\\/])"
      rf"|{_TOPS}"  # 1段でも、よく知られた場所（ls /Users）
      rf"|{_START}(?:cd|pushd|ls|ll|la|dir|g?find|du|tree|tar|fd|open|cp|mv|ln|rsync)(?:[ \t]++[^\s;|&<>]++){{0,20}}?[ \t]++[\"']?/+[\"']?(?=[\s;|&)<>`]|$)"  # / そのもの
      r"|\b(?:[ef]?grep|rg)\b[^\n;|&]{0,200}?[ \t][\"']?/+[\"']?(?=[ \t]*(?:$|[;|&)>`]|\d>))|[ \t]-C[ \t]+/+(?=\s)"
@@ -361,6 +371,8 @@ DANGER_PATTERNS = [
      rf"|{_START}cd{_END}"),  # 引数のない cd は、ホームへ移る
     ("PC の設定やディスクを変えます",
      r"\bchmod\b[^\n]{0,999}\s-[a-z]*R|\bchown\b|\bmkfs|\bdd\s+if=|\b(shutdown|reboot|halt|diskutil)\b|\bformat\s+[a-z]:"),
+    (TOO_LONG_REASON,  # 上の表のくり返しの上限（終わらなくならないように付けたもの）を超えたら、見ないで通さずに聞く
+     r"(?:^|[ \t;&|(`{!])(?:[a-z_]\w{0,999}+=\S{0,1000}+[ \t]++){40}[a-z_]|(?:^|[;&|(`{!])[ \t]*[a-z_]\w{0,99}+=[^\s;&|]{1000}|\.git[/\\]\S{2000}"),
     ("プログラムを入れます",
      r"\b(pip3?|npm|pnpm|yarn|brew|apt|apt-get|gem|cargo|winget|choco)\s+(install|add|i)\b|\buv\s+(add|pip\s+install|tool\s+install)\b"),
     ("外に公開します", rf"\bgit\s+push\b|{_GIT}push\b|\bnpm\s+publish\b|\btwine\s+upload\b"),
@@ -453,7 +465,7 @@ def refuse_args(args, *, port: int | None) -> str | None:
     # 127.1 や 0x7f.1 のような書き方もあるので、URL なら、ホストを問わずポートで見る。
     # URL の中のタブと改行は、読む側が取り除く。http:127.1 のように // がなくても、読む側は URL として読む。
     # \ を / と読むソフトと、そのまま読むソフトがあるので、両方で見る（http://a\@127.1:8766/ の行き先は、読み方で変わる）
-    local = rf"(?:://|\b(?:https?|wss?|ftp):/{{0,9}})[^/\s]{{0,300}}:0*{port}(?!\d)|(127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0):0*{port}(?!\d)"
+    local = rf"(?:://|\b(?:https?|wss?|ftp):/*+)[^/\s]{{0,1500}}:0*{port}(?!\d)|(127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0):0*{port}(?!\d)"
     if port and any(re.search(local, t, re.IGNORECASE) for leaf in parts + slashed for t in (leaf, re.sub(r"[\t\r\n]", "", leaf))):
         return "Rudinex の画面の場所は、引数に使えません。"
     return None
@@ -464,8 +476,10 @@ KEY_REASON = "キーやトークンのような文字が入っています"
 
 def _outside_place(text: str) -> bool:
     """作業フォルダの外のパスか。/ で始まるものは、この PC にある場所のときだけ（/reactjs/react.dev のような、資料の ID もあるため）。"""
-    rest = re.sub(r"\b(?!file:)[a-z][a-z0-9+.-]{0,30}://[^\s\"']*", "", text, flags=re.IGNORECASE)  # https:// などの URL は、パスではない
-    if re.search(rf"{_UP}|{_TOPS}|(?:^|[\s\"'=(])[a-z]:[\\/]", rest, re.IGNORECASE):
+    rest = re.sub(r"\b(?!file:)[a-z][a-z0-9+.-]{1,30}://[^\s\"']*", "", text, flags=re.IGNORECASE)  # https:// などの URL は、パスではない
+    if re.search(r"(?:^|[\s\"'=(])(?:(?:\.\.|~)(?=[/\\\s]|$)|[a-z]:[\\/])", text, re.IGNORECASE):  # URL を除く前の文で（C://Users は URL に見える）
+        return True
+    if re.search(rf"{_UP}|{_TOPS}", rest, re.IGNORECASE):
         return True
     return any(os.path.lexists("/" + top) for top in re.findall(r"(?:^|[\s\"'=(:：]|//)/{0,9}/([\w.-]+)(?=/)", rest))
 

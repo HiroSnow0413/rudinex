@@ -1522,22 +1522,32 @@ function updatePriceLink() {
 let buffered = null;
 let loading = Promise.resolve();
 let saved = 0;  // 設定を保存した回数（読んでいる間に変わったら、読み直す）
+let loads = 0;  // /state を読み始めた回数と、読み終えた回数の合計
+const STATE_MS = 10000;  // 返事を待つ時間（待っている間は、知らせをためるので）
+// ためた知らせを出す。1つで失敗しても、後ろの承認のカードなどを失わない
+function deliver(list) {
+  for (const m of list) {
+    try { HANDLERS[m.event]?.(m.data); } catch (e) { console.error(e); }
+  }
+}
 // 1つずつ読む（重なると、ためている知らせを取り合って、承認のカードなどが消える）
 const loadState = (render = renderState) => (loading = loading.catch(() => {}).then(() => readState(render)));
 async function readState(render) {
+  loads++;
   buffered = [];
   let seq = -1;
   try {
     let st, before;
     do {
       before = saved;
-      st = await (await fetch("/state", { headers: { "X-Rudinex-Token": token } })).json();
+      st = await (await fetch("/state", { headers: { "X-Rudinex-Token": token }, signal: AbortSignal.timeout(STATE_MS) })).json();
     } while (before !== saved);
     seq = render(st);
   } finally {
     const queued = buffered;
     buffered = null;
-    for (const m of queued) if (m.seq > seq) HANDLERS[m.event]?.(m.data);  // /state に入っていない、後の知らせだけ
+    loads++;
+    deliver(queued.filter((m) => m.seq > seq));  // /state に入っていない、後の知らせだけ
   }
 }
 // チャットを描き直さずに、/state の一部だけを画面に出す（描き直すと、［開く］の行や差分が消える）
@@ -1545,7 +1555,7 @@ const partOfState = (show) => (st) => {
   if (!S.limitsTable.length) return renderState(st);  // まだ1度も描いていない
   const old = buffered.filter((m) => m.seq <= st.seq);  // 描き直さないので、/state に入っている知らせも、先に全部出す
   buffered = buffered.filter((m) => m.seq > st.seq);
-  for (const m of old) HANDLERS[m.event]?.(m.data);
+  deliver(old);
   show(st);
   return st.seq;
 };
@@ -1830,6 +1840,7 @@ const HANDLERS = {
     if (S.selected === "guard") renderInspector();
   },
   guard_tightened(d) {
+    tightened++;
     const done = [];
     if (d.allow_all) { setAllowAll(false); done.push("全て許可をやめました"); }
     if (d.confirm_write) { S.confirmWrite = true; $("confirm-write").checked = true; done.push("書き込みを毎回確認します"); }
@@ -2004,16 +2015,18 @@ $("model").addEventListener("change", (e) => {
   updateModelTag();
   if (S.selected === "model") renderInspector();
 });
+let tightened = 0;  // 柵が守りを戻した回数
 function setConfirmWrite(on) {
   $("confirm-write").checked = S.confirmWrite = on;
   updateGuardTag();
   if (S.selected === "guard") renderInspector();
 }
 $("confirm-write").addEventListener("change", async (e) => {
-  const on = e.target.checked;
+  const on = e.target.checked, before = tightened;
   setConfirmWrite(on);
   const res = await api("/settings", { confirm_write: on });
-  setConfirmWrite(res.ok ? (await res.json()).settings.confirm_write : !on);  // 送れなかったら、画面だけ変わったままにしない
+  const now = res.ok ? (await res.json()).settings.confirm_write : !on;  // 送れなかったら、画面だけ変わったままにしない
+  if (before === tightened) setConfirmWrite(now);  // 待っている間に柵が戻したら、そちらが新しい
 });
 $("open-folder").addEventListener("click", () => api("/open", {}));
 $("allow-all-no").addEventListener("click", () => $("allow-all-dialog").close());
@@ -2598,12 +2611,18 @@ function showSettings(tab = "general") {
   refreshAuth();
 }
 // ログインは、知らないうちに切れることがある（期限切れ、ChatGPT の側で切った）。開くたびに確かめる
-const refreshAuth = () => loadState(partOfState((st) => {
-  S.auth = st.auth;
+// loadState は使わない（待っている間、チャットの行や承認のカードが止まるため）。その間に変わったものがあれば、そちらが新しいので捨てる
+async function refreshAuth() {
+  const before = loads;
+  const res = await ask("/state");
+  if (!res.ok) return;
+  const { auth } = await res.json();
+  if (before !== loads) return;
+  S.auth = auth;
   syncAuth();
   updateModelTag();
   updatePriceLink();
-})).catch(() => {});
+}
 for (const b of TABS) b.addEventListener("click", () => showTab(b.dataset.tab));
 $("settings").querySelector("[role=tablist]").addEventListener("keydown", (e) => {  // 左右の矢印でタブを移る
   const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];

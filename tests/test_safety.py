@@ -232,6 +232,43 @@ def test_diff_hides_a_private_key_that_is_on_the_disk():
         assert REDACTED in diff and not any(line in diff for line in secret), diff
 
 
+def test_diff_hides_a_one_line_key_even_when_the_line_changes():
+    """1行に入った秘密鍵は、AI が鍵を知らなくても、同じ行のほかの所を直すと、増える行に出る。"""
+    one = PEM.replace("\n", "\\n")
+    for old, new in [(f'KEY = "{one}"  # old\n', f'KEY = "{one}"  # new\n'), (f'{{"a": 1, "k": "{one}\\n"}}\n', f'{{"a": 2, "k": "{one}\\n"}}\n'), ("K='" + PEM.replace("\n", " ") + "' a\n", "K='" + PEM.replace("\n", " ") + "' b\n")]:
+        diff = make_diff("a.py", old, new)
+        assert not any(line in diff for line in PEM_BODY) and len([x for x in diff.split("\n") if x[:1] == "+"]) == 2, diff
+    # ディスクにない鍵と、鍵の形でないもの（間にプログラムが書けるもの）は、増える行では伏せない
+    fake = f"a={PEM_HEAD!r}; evil(); b={PEM_TAIL!r}"
+    for old, new, want in [("x\n", f'K="{one}"\n', f'+K="{one}"'), (f"# {fake}\n", f"{fake}\n", f"+{fake}")]:
+        assert want in make_diff("a.py", old, new).split("\n"), new
+
+
+def test_diff_hides_the_first_and_last_lines_of_a_joined_key():
+    joined = "k = [\n" + "".join(f"  '{line}\\n' +\n" for line in [PEM_HEAD + "\\n" + PEM_BODY[0], *PEM_BODY[1:7], PEM_BODY[7] + "\\n" + PEM_TAIL]) + "]\n"
+    for old, new in [("a\n" + joined, "b\n" + joined), (joined + "a\n", joined + "b\n")]:
+        diff = make_diff("a.js", old, new)
+        assert not any(line in diff for line in PEM_BODY[:8]), diff
+
+
+def test_diff_hides_only_the_lines_of_the_key():
+    """偽の BEGIN と END の間にある行と同じ文が、ほかの場所にあっても、伏せない。"""
+    block = f"# {PEM_HEAD}\nreturn\nrequireAdministratorRole(user)\n# {PEM_TAIL}\n"
+    old = block + "1\n2\n3\n4\n5\nif x:\nreturn\nrequireAdministratorRole(user)\n"
+    diff = make_diff("a.py", old, old.replace("if x:\nreturn\nrequireAdministratorRole(user)\n", "pass\n")).split("\n")
+    assert "-return" in diff and "-requireAdministratorRole(user)" in diff, diff
+    assert "-requireAdministratorRole(user)" in make_diff("a.py", block, "x\n").split("\n")
+
+
+def test_diff_is_not_slow_on_a_made_up_key():
+    for line in ["+" * 100_000 + "!", "A" * 100_000, " " * 100_000 + "!", "\\n" * 50_000 + "!", "'" * 100_000, "A+/=" * 25_000 + "(", "-----BEGIN PRIVATE KEY-----" * 4000]:
+        old = f"{PEM_HEAD}\n{line}\n{PEM_TAIL}\nx\n"
+        start = time.monotonic()
+        make_diff("a", old, old.replace("\nx\n", "\ny\n"))
+        make_diff("a", old, "z\n")
+        assert time.monotonic() - start < 1.5, (line[:20], time.monotonic() - start)
+
+
 def test_diff_lines():
     for old, new, body in [
         ("a\r\nb\r\n", "a\r\nc\r\n", [" a", "-b", "+c"]),  # CRLF のファイル
@@ -625,7 +662,7 @@ def test_arg_danger_gives_reasons():
     for bad in [".env", "conf/.env.local", "C:\\Users\\me", "../a",
                 *([] if os.name == "nt" else ["/etc/passwd", "path=/etc/x/y", "file:///etc/passwd", "//etc/passwd", "path:/etc/passwd", "見て：/etc/passwd"]), "~/notes.txt", ".git/hooks/pre-commit", "sk-" + "a" * 30]:
         assert arg_danger({"a": ["b", {"c": bad}]}), bad
-    for bad in ["./../secret.txt", "a/../../x", "..", "x\\..\\y", "~", "~root/x", "${HOME}/x", "$TMPDIR", "%APPDATA%\\x", "$env:TEMP", *([] if os.name == "nt" else ["/etc", "/tmp", "cat /etc", "//etc"])]:
+    for bad in ["C://Users/me/x", "D://work/x", "a://../../etc/passwd", "https://e.com/?f=../../x", "https://e.com/?f=~/x", "./../secret.txt", "a/../../x", "..", "x\\..\\y", "~", "~root/x", "${HOME}/x", "$TMPDIR", "%APPDATA%\\x", "$env:TEMP", *([] if os.name == "nt" else ["/etc", "/tmp", "cat /etc", "//etc"])]:
         assert OUTSIDE in arg_danger({"a": bad}), bad
     for good in ["https://example.com/a/../b", "https://example.com/~user/x", "v1..v2", "...", "~10 files", "a ~ b of", "/not-a-real-place-here", "https://etc", "/users"]:
         assert good == "a ~ b of" or OUTSIDE not in arg_danger({"a": good}), good
@@ -831,7 +868,7 @@ def test_danger_knows_more_ways_outside():
         "cat ./../secret.txt", "cat a/../../x", "cd ..;ls", "cd ..&&ls", "(cd ..)", "cat $PWD/../x", "cat `pwd`/../x", "cat \"..\"/x", "ls '..'", "ls \"..\"", "ls ..|cat",
         "cat <../x", "cat<../x", "echo a>../x", "echo a >>../x", "cat {../x,y}", "type ..\\x", "type a\\..\\..\\x", "ln -s .. up", "git -C .. status", "PATH=.:../bin",
         # ホーム
-        "ls ~;pwd", "ls ~&&pwd", "cat ~root/x", "cat <~/x", "echo a>~/x", "cat ~/x", "A=~/x", "PATH=/a:~/bin", "cd", "cd && ls", "cd; ls", "cd ; cat x", "cat ${HOME}/x", "cat $HOME/x", "ls \"${HOME}\"",
+        "cat ~1/x", "cd ~1", "echo a > /dev/tty.usbmodem1", "cat /dev/ttys000/x", "ls ~;pwd", "ls ~&&pwd", "cat ~root/x", "cat <~/x", "echo a>~/x", "cat ~/x", "A=~/x", "PATH=/a:~/bin", "cd", "cd && ls", "cd; ls", "cd ; cat x", "cat ${HOME}/x", "cat $HOME/x", "ls \"${HOME}\"",
         "type %APPDATA%\\x", "type %LocalAppData%\\x", "dir %HOMEPATH%", "dir $env:USERPROFILE", "cat ${env:APPDATA}\\x", "dir $Env:ProgramData", "ls $TMPDIR", "echo a > %TEMP%\\x",
         # / から始まる場所
         "cat //etc/passwd", "cat ///etc/passwd", "cat </etc/passwd", "cat< /etc/passwd", "echo a >/tmp/x", "echo a>/tmp/x", "python app.py 2>/tmp/log", "ls /Users", "ls \"/Users\"", "ls '/Library'", "python -c \"os.listdir('/Users')\"", "ls /etc", "ls /tmp && pwd", "cp a.txt /tmp",
@@ -844,6 +881,21 @@ def test_danger_knows_more_ways_outside():
         r"cat <C:\a\x", r"echo a>C:\a\x",
     ]:
         assert OUTSIDE in danger(command), command
+
+
+def test_danger_is_not_fooled_by_padding():
+    for command, reason in [("A=1 " * 10 + "npx evil", "ネットからプログラムを取ってきて動かすことがあります"), ("A=1 " * 40 + "npx evil", "ネットからプログラムを取ってきて動かすことがあります"), ("X=" + "a" * 301 + " npx evil", "ネットからプログラムを取ってきて動かすことがあります"),
+                            ("X=" + "a" * 1000 + " npx evil", "ネットからプログラムを取ってきて動かすことがあります"), ("X" * 200 + "=1 npx evil", "ネットからプログラムを取ってきて動かすことがあります"), ("A=1 " * 12 + "cd", OUTSIDE), ("A=1 " * 12 + "ls /", OUTSIDE),
+                            ("A=1 " * 12 + "gh gist create a", "ネットにつなぎます（中身を外に送れます）"), ("cat .git/" + "./" * 160 + "config", SECRET_REASON), ("cat .git/" + "a/../" * 200 + "config", SECRET_REASON), ("echo %" + "A" * 150 + "KEY%", SECRET_REASON)]:
+        assert reason in danger(command), command[:60]
+
+
+def test_danger_asks_when_it_cannot_see_to_the_end():
+    """くり返しの上限を超えたものは、見ないで通さずに、人に聞く。"""
+    for command in ["A=1 " * 41 + "npx evil", "A=1 " * 150 + "env", "X=" + "a" * 1001 + " npx evil", "cat .git/" + "./" * 1500 + "config", "x && " + "A=1 " * 60 + "cd"]:
+        assert "長すぎて、柵では確かめきれません" in danger(command), command[:40]
+    for command in ["A=1 B=2 npm start", "FOO=" + "a" * 300 + " node app.js", "cat > a.js <<EOF\n" + "a0=f(0);x0=b;" * 2000 + "\nEOF", "python a.py --x=" + "a" * 3000, "echo " + "a" * 5000, "cat > .env.example <<EOF\n" + "A=1\n" * 60 + "EOF"]:
+        assert "長すぎて、柵では確かめきれません" not in danger(command), command[:40]
 
 
 def test_danger_knows_every_well_known_place():
@@ -890,7 +942,7 @@ def _quiet_on_routes():
                     "node -e \"fetch('/api/x')\"", "grep -n \"url_for('/static/css/style.css')\" x.html", "grep \"/assets/a/b.png\" x", "grep -rn '/api/users/:id' src",
                     "python app.py", "dir /b", "dir /s /b", "node -e \"console.log(6 / 2)\"", "python -c \"print(a / b)\"", "echo 1 / 2", "echo a/b/c", "ls src/", "git log main..dev", "git diff HEAD~1..HEAD", "seq 1..3", "echo ...", "ls ./src", "echo 'a...b'",
                     "pip list | grep 'pkg~=1.0'", "git show HEAD~1", "awk '{print $1/$2}' a", "sed 's/a/b/' x", "python -m http.server 8000", "cat > app.js", "ls 2>/dev/null", "ls >/dev/null 2>&1", "echo '</div>'", "echo '</a></p>'", "cd src", "cd src && ls",
-                    "echo '/* c */' > a.css", "npm run dev", "node app.js --path=a/b", "cdk list", "echo cd", "ls -l", "find . -name '*.py'", "grep -r x .", "tar czf a.tgz src", "echo \"// TODO\" > a.js", 'git commit -m "about ~10 files"', "echo '残り ~3 分'", "echo x >/dev/stderr", "read x </dev/tty", "cat /dev/stdin", "echo x >/dev/stdout", "diff <(a) /dev/fd/3",
+                    "echo '/* c */' > a.css", "npm run dev", "node app.js --path=a/b", "cdk list", "echo cd", "ls -l", "find . -name '*.py'", "grep -r x .", "tar czf a.tgz src", "echo \"// TODO\" > a.js", 'git commit -m "about ~10 files"', "echo '残り ~3 分'", "echo '~3.5 GB くらい'", "echo x >/dev/stderr", "read x </dev/tty", "cat /dev/stdin", "echo x >/dev/stdout", "diff <(a) /dev/fd/3",
                     "grep -n process.env.PORT server.js", "node -e 'console.log(process.env.PORT)'", "grep -rn 'process.env.NODE_ENV === ' src", "grep import.meta.env.BASE_URL src/main.js", "echo \"const port = process.env.PORT || 3000;\" > s.js"]:
         assert danger(command) == [], (command, danger(command))
 
@@ -939,12 +991,12 @@ def test_danger_knows_more_ways_to_lose_work():
         assert DELETES in danger(command), command
     for command in ['sqlite3 app.db "DROP TABLE users"', "sqlite3 app.db 'drop table if exists users;'", 'psql -c "DROP DATABASE x"', 'mysql -e "truncate table t"', 'sqlite3 app.db "DELETE FROM users"', 'sqlite3 app.db "delete from users;"',
                     "dropdb app", "sqlite3 a.db <<EOF\nDELETE FROM a;\nSELECT * FROM b WHERE x;\nEOF", 'psql -c "DROP SCHEMA public CASCADE"', "python manage.py flush", "python manage.py reset_db", "npx prisma migrate reset", "rails db:drop", "npm run db:reset", 'psql -c "TRUNCATE users"', 'psql -c "truncate users, posts cascade;"', "psql -c 'TRUNCATE a RESTART IDENTITY'", "supabase db reset", "npx prisma db push --force-reset",
-                    "php artisan migrate:fresh", "php artisan migrate:refresh --seed", "php artisan migrate:reset", "redis-cli flushall", "redis-cli FLUSHDB", "mongosh --eval 'db.dropDatabase()'", "django-admin flush",
+                    "php artisan migrate:fresh", "php artisan migrate:refresh --seed", "php artisan migrate:reset", "mysql -e 'TRUNCATE users'", "sqlite3 a.db 'DELETE FROM $T'", "sqlite3 a.db \"DELETE FROM ${T}\"", "redis-cli flushall", "redis-cli FLUSHDB", "mongosh --eval 'db.dropDatabase()'", "django-admin flush",
                     'sqlite3 a.db "DELETE FROM users" && grep where x', 'sqlite3 a.db "DELETE FROM users -- " ; echo where', "sqlite3 a.db 'DELETE FROM \"users\"'", "sqlite3 a.db 'DELETE FROM \"users\";' && grep where x"]:
         assert DATABASE in danger(command), command
     for command in ["git merge dev", "git rebase --continue", "git tag v1", "git tag -l", "git tag -a v1 -m 'delete old'", "docker compose down", "docker compose up -d", "docker compose logs -f", "docker ps", "docker volume ls", "docker run -d -v data:/data a",
                     'sqlite3 app.db "SELECT * FROM users"', 'sqlite3 app.db "DELETE FROM users WHERE id = 3"', "sqlite3 app.db 'delete from users where id=3;'", "sqlite3 app.db .tables", "sqlite3 a.db 'DELETE FROM \"users\" WHERE id=1'", "sqlite3 a.db 'DELETE FROM `users` WHERE id=1'", "sqlite3 a.db \"DELETE FROM \\\"users\\\" WHERE id=1\"", "sqlite3 a.db \"DELETE FROM users WHERE name = 'x'\"", 'sqlite3 a.db "DELETE FROM users ' + "x" * 200 + ' WHERE id=1"',
-                    "docker run --rm -v data:/data a", "mydocker volume rm x", "docker exec a volumes rm", "docker compose down --volumes-from", "docker prune-x", "truncate text", "echo drop the table", "python manage.py migrate", "python manage.py test"]:
+                    "docker run --rm -v data:/data a", "mydocker volume rm x", "docker exec a volumes rm", "docker compose down --volumes-from", "docker prune-x", "truncate text", "grep 'truncate flex' src", "sed 's/truncate text/x/' a", "echo '<p class=\"truncate font\">' >> a.html", "sqlite3 a.db 'DELETE FROM $T WHERE id=1'", "sqlite3 a.db \"DELETE FROM ${T} WHERE id=1\"", "echo drop the table", "python manage.py migrate", "python manage.py test"]:
         assert danger(command) == [], (command, danger(command))
 
 
@@ -952,7 +1004,7 @@ def test_redact_leaves_css_class_names():
     for s in ["sk-" + name + "-container-inner-wrapper" for name in ("rotating-plane", "double-bounce", "wave", "rect", "wandering-cubes", "spinner-pulse", "chasing-dots", "three-bounce", "circle", "cube-grid", "fading-circle",
                                                                      "folding-cube", "plane", "chase", "bounce", "pulse", "flow", "swing", "grid", "fold", "wander", "child", "dot")]:
         assert redact(s, {}) == (s, 0), s
-    for s in ["sk-fading-circle-container-inner", ".sk-chasing-dot-before-animation {", "class=\"sk-folding-cube__face--front\"", "sk-cube-grid-wrapper-large sk-cube-grid-wrapper-small"]:
+    for s in ["sk-fading-circle-container-inner", ".sk-chasing-dot-before-animation {", "class=\"sk-folding-cube__face--front\"", "sk-cube-grid-wrapper-large sk-cube-grid-wrapper-small", "sk-toggleable__label-arrow", "sk-estimator-doc-link-top", "sk-parallel-item-container"]:
         assert redact(s, {}) == (s, 0), s
     for key in ["sk-proj-abcdefghijklmnopqrst", "sk-abcdefghijklmnopqrstuvwxyz", "sk-proj-Abc-def-ghi-jkl-mno", "sk-ant-api03-abc-def-ghi-jkl", "sk-" + "a-" * 30 + "b", "sk-fading-circle-container-inner1", "sk-my-secret-master-key-for-dev", "sk-litellm-master-key-local", "sk-proj-abcdefgh-ijklmnop",
                 "sk-fading-circle_container-Inner", "sk-fading-" + "a" * 20, "sk-cubeabcdefghijklmnopqrstuvwxyz"]:
@@ -966,7 +1018,7 @@ def test_redact_leaves_css_class_names():
 def test_refuse_args_sees_through_other_spellings():
     for bad in ["~/.config/./rudinex/mcp.json", "~/.config//.//rudinex", "C:\\Users\\me\\.config\\.\\rudinex", "~/.config/x/../rudinex/a", "http://127.1:87\t66/", "http://127.1:8\n766/", "http:127.1:8766/state", "http:/127.1:8766/", "ws://127.1:8766",
                 "ht\ttp://127.1:8766/", "http:\\\\127.1:8766\\state", "http://a\\@127.1:8766/", "http://x\\@0x7f.1:8766/state", "http://u\\p@2130706433:8766/",
-                "~/.config/rudinex/../x", "http://127.1:8766\n5", "http://127.1:8766\t5", "x/../.config/rudinex", ".config\\rudinex"]:
+                "~/.config/rudinex/../x", "http://127.1:8766\n5", "http://127.1:8766\t5", "http:" + "/" * 10 + "127.1:8766/", "http:" + "/" * 500 + "127.1:8766/", "http://" + "a" * 301 + "@127.1:8766/", "http://" + "a" * 1400 + "@127.1:8766/", "x/../.config/rudinex", ".config\\rudinex"]:
         assert refuse_args({"q": bad}, port=8766), bad
     for good in ["~/.config/app/rudinex.json", "http://example.com/a:8766", "https://a.example/?t=1:8766", "比 1:8766", "a\nhttp://b.example/\n8766", "note: 8766"]:
         assert refuse_args({"q": good}, port=8766) is None, good

@@ -8,7 +8,6 @@ import contextlib
 import glob
 import json
 import os
-import shutil
 import tempfile
 import time
 from pathlib import Path
@@ -24,7 +23,7 @@ def write(path: Path, data, **style) -> None:
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     path.parent.chmod(0o700)
-    for old in path.parent.glob(glob.escape(path.name) + "*.tmp"):  # トークンが入っていることがあるので、残さない
+    for old in path.parent.glob(glob.escape(path.name) + ".????????.tmp"):  # トークンが入っていることがあるので、残さない
         with contextlib.suppress(OSError):
             if old.stat().st_mtime < time.time() - STALE:
                 old.unlink()
@@ -50,12 +49,23 @@ def set_aside(path: Path, mark: str = "broken") -> Path:
 
     名前を変えられなければ、写しを取る（Windows で、ほかのプログラムが開いているとき）。写しも取れなければ、もとの場所を返す。
     """
-    kept, number = path.with_name(f"{path.stem}.{mark}.json"), 1
+    kept, before = path.with_name(f"{path.stem}.{mark}.json"), []
     while os.path.lexists(kept):
-        number += 1
-        kept = path.with_name(f"{path.stem}.{mark}-{number}.json")
-    for keep in (os.replace, shutil.copy2):
-        with contextlib.suppress(OSError):
-            keep(path, kept)
+        before.append(kept)
+        kept = path.with_name(f"{path.stem}.{mark}-{len(before) + 1}.json")
+    with contextlib.suppress(OSError):
+        os.replace(path, kept)
+        return kept
+    with contextlib.suppress(OSError):
+        data = path.read_bytes()
+        for old in before:  # 元が残っているので、読むたびに写しを増やさない
+            if old.is_file() and old.read_bytes() == data:
+                return old
+        fd = os.open(kept, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
             return kept
+        except OSError:  # 途中までの写しを残さない
+            kept.unlink(missing_ok=True)
     return path  # フォルダに書けない。次の保存もできないので、上書きの心配はない

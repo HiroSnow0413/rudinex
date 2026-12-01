@@ -84,6 +84,39 @@ def test_a_file_that_cannot_be_renamed_is_copied(tmp_path, monkeypatch):
     assert (tmp_path / "a.broken.json").read_text() == "{first"
 
 
+@pytest.mark.parametrize("times", [2, 30])
+def test_a_copy_is_made_only_once(tmp_path, monkeypatch, times):
+    path = tmp_path / "a.json"
+    path.write_text("{first")
+    monkeypatch.setattr(store.os, "replace", lambda *a: (_ for _ in ()).throw(PermissionError("使用中")))
+    assert {store.set_aside(path) for _ in range(times)} == {tmp_path / "a.broken.json"}
+    path.write_text("{second")
+    assert {store.set_aside(path) for _ in range(times)} == {tmp_path / "a.broken-2.json"}
+    path.write_text("{first")
+    assert store.set_aside(path) == tmp_path / "a.broken.json" and sorted(os.listdir(tmp_path)) == ["a.broken-2.json", "a.broken.json", "a.json"]
+
+
+@posix
+def test_a_copy_is_private_and_whole(tmp_path, monkeypatch):
+    path = tmp_path / "a.json"
+    path.write_text("{first")
+    path.chmod(0o644)
+    monkeypatch.setattr(store.os, "replace", lambda *a: (_ for _ in ()).throw(PermissionError("使用中")))
+    assert store.set_aside(path).stat().st_mode & 0o777 == 0o600
+    path.write_text("{second")
+    real = os.open
+
+    def full(p, *a, **k):
+        fd = real(p, *a, **k)
+        if "broken" in str(p):
+            os.close(fd)
+            return real(tmp_path / "a.json", os.O_RDONLY)  # 書き込めない（ディスクがいっぱい）
+        return fd
+
+    monkeypatch.setattr(store.os, "open", full)
+    assert store.set_aside(path) == path and "a.broken-2.json" not in os.listdir(tmp_path), os.listdir(tmp_path)
+
+
 def test_write_waits_while_the_file_is_in_use(tmp_path, monkeypatch):
     """Windows は、ほかのプログラムが読んでいる間の置き換えを断る。少し待って、もう一度。"""
     path, left, real = tmp_path / "a.json", [3], os.replace
@@ -112,13 +145,14 @@ def test_write_uses_the_same_disk_and_utf8(tmp_path, monkeypatch):
 
 def test_an_old_half_written_file_is_cleaned(tmp_path):
     """書いている途中で止められると、一時ファイルが残る。トークンが入っていることがあるので、次に書くときに消す（いま書いている人のものは消さない）。"""
-    old, now, other = tmp_path / "a.json.x1.tmp", tmp_path / "a.json.x2.tmp", tmp_path / "b.json.x3.tmp"
-    for path in (old, now, other):
+    old, now, other = tmp_path / "a.json.abcd_123.tmp", tmp_path / "a.json.efgh4567.tmp", tmp_path / "b.json.abcd1234.tmp"
+    mine = [tmp_path / n for n in ("a.json.tmp", "a.json.bak.tmp", "a.json-old.tmp", "a.jsonx.tmp", "a.json.x1y2z3w4v5.tmp", "a.json.abcd1234.txt")]  # 人が置いたもの
+    for path in (old, now, other, *mine):
         path.write_text("x")
-    for path in (old, other):
+    for path in (old, other, *mine):
         os.utime(path, (1, 1))
     store.write(tmp_path / "a.json", {})
-    assert sorted(os.listdir(tmp_path)) == ["a.json", "a.json.x2.tmp", "b.json.x3.tmp"]
+    assert sorted(os.listdir(tmp_path)) == sorted(["a.json", now.name, other.name, *(p.name for p in mine)])
 
 
 @posix
