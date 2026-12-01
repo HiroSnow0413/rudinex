@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import parse_qsl, unquote, urlsplit
 
-from rudinex import folders, mcp
+from rudinex import folders, mcp, store
 from rudinex.parts import valid_name
 from rudinex.safety import FETCH_REASON, OUTSIDE_REASON, SECRET_PATTERNS, SECRET_VALUES, Seen, arg_danger, danger, inspect, leaves, redact, refuse_args, reveal
 
@@ -421,24 +421,12 @@ def load() -> tuple[dict, str | None]:
     except (OSError, ValueError, RecursionError):
         data = None
     if not isinstance(data, dict) or not isinstance(data.get("servers"), dict):
-        broken = STORE.with_name("mcp.broken.json")
-        try:
-            os.replace(STORE, broken)
-        except OSError:  # 名前を変えられなくても、起動は止めない
-            broken = STORE
-        return {}, str(broken)
+        return {}, str(store.set_aside(STORE))
     return {k: {**v, "last": v.get("last") is True, "tools": v.get("tools", {})} for k, v in data["servers"].items() if _valid(k, v)}, None
 
 
 def save(servers: dict) -> None:
-    STORE.parent.mkdir(parents=True, exist_ok=True)
-    STORE.parent.chmod(0o700)
-    tmp = STORE.with_name(STORE.name + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump({"servers": servers}, f, ensure_ascii=True, indent=1)
-    os.replace(tmp, STORE)
-    STORE.chmod(0o600)
+    store.write(STORE, {"servers": servers}, ensure_ascii=True, indent=1)
 
 
 # ── AI に渡す説明書 ─────────────────────────────────────

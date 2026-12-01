@@ -18,6 +18,8 @@ import re
 from datetime import datetime
 from pathlib import Path
 
+from rudinex import store
+
 DIR = Path.home() / ".config" / "rudinex" / "conversations"
 VERSION = 1
 
@@ -48,7 +50,7 @@ def trim(item: dict) -> dict:
 
 
 def save(root: Path, *, folder: Path, earlier: list[dict], history: list[dict], context: dict | None) -> None:
-    """本人だけが読める形で書く。一時ファイルに書いてから置き換える（書いている途中で落ちても、壊れたファイルを残さない）。"""
+    """本人だけが読める形で書く（store.py）。"""
     path = path_for(root, folder)
     data = {
         "version": VERSION,
@@ -58,14 +60,7 @@ def save(root: Path, *, folder: Path, earlier: list[dict], history: list[dict], 
         "history": [{k: v for k, v in h.items() if k != "raw"} for h in history],
         "context": context,
     }
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.parent.chmod(0o700)
-    tmp = path.with_name(path.name + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1, default=str)
-    os.replace(tmp, path)
-    path.chmod(0o600)
+    store.write(path, data, ensure_ascii=False, indent=1, default=str)
 
 
 def _valid_item(h) -> bool:
@@ -126,7 +121,10 @@ def migrate(root: Path, folders: list[str]) -> Path | None:
     if not name or name not in folders:
         return None
     target = path_for(root, root / name)
-    os.replace(path, path.with_name(path.stem + ".old.json") if target.exists() else target)
+    if target.exists():
+        store.set_aside(path, "old")
+    else:
+        os.replace(path, target)
     return root / name
 
 
@@ -144,12 +142,7 @@ def load(root: Path, folder: Path | None = None) -> dict:
     except (OSError, ValueError, RecursionError):  # 読めない、JSON でない、UTF-8 でない、入れ子が深すぎる
         data = None
     if not _valid(data):
-        broken = path.with_name(path.stem + ".broken.json")
-        try:
-            os.replace(path, broken)
-        except OSError:  # 名前を変えられない（フォルダに書けない）ときは、次の保存もできないので、上書きの心配はない
-            broken = path
-        return {**empty, "broken": str(broken)}
+        return {**empty, "broken": str(store.set_aside(path))}
     return {
         "folder": data.get("folder", ""),
         "earlier": data.get("earlier", []),

@@ -100,6 +100,27 @@ def test_accepts(home, path):
     assert check(home, f"~/{path}") == home / path
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows は、名前の終わりの空白を無視する")
+@pytest.mark.parametrize("name", ["my-app ", " my-app", "my-app\u3000"])
+def test_a_name_with_a_space_at_the_end_is_not_its_neighbor(home, name):
+    """前後の空白は、貼りまちがいなら取り、本当の名前なら取らない。"""
+    (home / "projects" / name).mkdir()
+    assert check(home, home / "projects" / name) == home / "projects" / name
+    assert check(home, f"~/projects/{name}") == home / "projects" / name
+    assert check(home, f"\n{home / 'projects' / name}\n") == home / "projects" / name
+    (home / "projects" / name).rmdir()
+    if name != " my-app":
+        assert check(home, home / "projects" / name) == home / "projects/my-app"
+
+
+@pytest.mark.parametrize("name, why", [("my.key", "鍵"), ("cert.pem", "鍵"), (".hidden", "「.」で始まる"), (".ssh", "「.」で始まる")])
+def test_the_reason_fits_the_name(home, name, why):
+    (home / "projects" / name).mkdir(parents=True, exist_ok=True)
+    with pytest.raises(FolderError, match=why) as e:
+        check(home, home / "projects" / name)
+    assert ("「.」で始まる" in str(e.value)) == name.startswith(".")
+
+
 def test_link_inside_home_becomes_the_real_place(home):
     (home / "projects/link").symlink_to(home / "projects/my-app")
     assert check(home, home / "projects/link") == home / "projects/my-app"
@@ -262,6 +283,12 @@ def test_pick_returns_path(monkeypatch):
     assert folders.pick() == Path("/a/日本語")
     assert calls[0][1]["timeout"] == 300
     assert not set(folders.SECRET_ENV) & set(calls[0][1]["env"])
+
+
+@pytest.mark.parametrize("name", ["b ", "b\n", "b\r"])
+def test_pick_does_not_change_the_name(monkeypatch, name):
+    fake_run(monkeypatch, out=f"/a/{name}\n")
+    assert folders.pick() == Path(f"/a/{name}")
 
 
 def test_pick_cancelled_or_timed_out(monkeypatch):

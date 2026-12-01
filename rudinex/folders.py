@@ -9,22 +9,25 @@
 中身が変わったら（SHA-256 が変わったら）、もう一度決めてもらいます。
 """
 
+import contextlib
 import hashlib
 import json
 import os
 import stat
 import subprocess
 import sys
+import threading
 import unicodedata
 from pathlib import Path
 
-from rudinex import chatgpt, conversation
+from rudinex import chatgpt, conversation, store
 from rudinex.safety import SECRET_ENV, SandboxError, inspect, redact, resolve_in_workspace, reveal, secret_file
 
 HOME = Path.home()
 DEFAULT_STORE = HOME / ".config" / "rudinex" / "folders.json"
 STORE = DEFAULT_STORE
 VERSION = 1
+_lock = threading.Lock()
 RULES_MAX = 100_000  # AGENTS.md の大きさの上限（バイト）。毎回 AI に送るので、大きすぎるものは入れない
 PICK_SECONDS = 300
 
@@ -107,9 +110,13 @@ def _place(path: Path) -> list[str] | None:
 
 def check(path: str, *, root: Path) -> Path:
     """作業フォルダに選んでよければ、本当の場所を返す。だめなら FolderError（文は画面に出す）。root は workspace。"""
-    text = path.strip()
-    if text == "~" or text.startswith(("~/", "~\\")):
-        text = str(HOME) + text[1:]
+    def full(text: str) -> str:
+        return str(HOME) + text[1:] if text == "~" or text.startswith(("~/", "~\\")) else text
+
+    # 前後の空白は、貼りまちがいなら取る。書いてあるとおりのフォルダがあれば、名前の一部なので取らない（隣のフォルダを選ばないように）。
+    # Windows は、名前の終わりの空白を無視するので、いつも取る
+    texts = [full(t) for t in ((path, path.strip("\r\n"), path.strip()) if os.name != "nt" else (path.strip(),))]
+    text = next((t for t in texts if Path(t).is_absolute() and os.path.isdir(t)), texts[-1])
     if not text or "\0" in text or not Path(text).is_absolute():
         raise FolderError("フォルダの場所を、/ や C:\\ から始まる形（絶対パス）で書いてください。")
     try:
@@ -128,8 +135,10 @@ def check(path: str, *, root: Path) -> Path:
     parts = _place(folder)
     if parts is None:
         raise FolderError("選べるのは、ホームフォルダの中か、外付けのディスクの中のフォルダです（ホームフォルダそのものは選べません）。")
-    if any(p.startswith(".") for p in parts) or any(secret_file(p) for p in parts):
+    if any(p.startswith(".") for p in parts):
         raise FolderError("「.」で始まるフォルダと、その中は選べません（鍵や設定の置き場所のため）。")
+    if any(secret_file(p) for p in parts):
+        raise FolderError("鍵や .env のような名前のフォルダと、その中は選べません（AI に触らせないもののため）。")
     if any(p.casefold().endswith(BUNDLES) for p in parts):
         raise FolderError("アプリなどのフォルダと、その中は選べません（開くと動いてしまうため）。")
     if not all(_readable(p) for p in folder.parts):
@@ -185,10 +194,7 @@ def _load() -> dict:
         data = None
     if not (isinstance(data, dict) and data.get("version") == VERSION and isinstance(data.get("projects", []), list)
             and isinstance(data.get("last", {}), dict)):
-        try:
-            os.replace(STORE, STORE.with_name("folders.broken.json"))
-        except OSError:  # 名前を変えられなくても、起動は止めない
-            pass
+        store.set_aside(STORE)
         data = {}
     items = [p for p in data.get("projects", []) if isinstance(p, dict) and isinstance(p.get("path"), str)]
     return {
@@ -203,14 +209,16 @@ def _valid_decision(d) -> bool:
 
 
 def _save(data: dict) -> None:
-    """本人だけが読める形で書く。一時ファイルに書いてから置き換える（conversation.py と同じ）。"""
-    STORE.parent.mkdir(parents=True, exist_ok=True)
-    STORE.parent.chmod(0o700)
-    tmp = STORE.with_name(STORE.name + ".tmp")
-    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, STORE)
-    STORE.chmod(0o600)
+    store.write(STORE, data, ensure_ascii=False, indent=1)
+
+
+@contextlib.contextmanager
+def _changing():
+    """覚えているものを読み、書き換えて、書く。その間に、ほかのスレッドが書いたものを消さないように、1つずつ。"""
+    with _lock:
+        data = _load()
+        yield data
+        _save(data)
 
 
 def projects() -> list[dict]:
@@ -219,25 +227,22 @@ def projects() -> list[dict]:
 
 
 def remember(path: Path) -> None:
-    data = _load()
-    old = [p for p in data["projects"] if p["path"] == str(path)]
-    data["projects"] = (old or [{"path": str(path), "agents_md": None}]) + [p for p in data["projects"] if p["path"] != str(path)]
-    _save(data)
+    with _changing() as data:
+        old = [p for p in data["projects"] if p["path"] == str(path)]
+        data["projects"] = (old or [{"path": str(path), "agents_md": None}]) + [p for p in data["projects"] if p["path"] != str(path)]
 
 
 def forget(path: str) -> None:
-    data = _load()
-    data["projects"] = [p for p in data["projects"] if p["path"] != path]
-    _save(data)
+    with _changing() as data:
+        data["projects"] = [p for p in data["projects"] if p["path"] != path]
 
 
 def decide(path: Path, sha256: str, use: bool) -> None:
     """この中身の AGENTS.md に、AI を従わせるか。"""
-    data = _load()
-    for p in data["projects"]:
-        if p["path"] == str(path):
-            p["agents_md"] = {"sha256": sha256, "use": use}
-    _save(data)
+    with _changing() as data:
+        for p in data["projects"]:
+            if p["path"] == str(path):
+                p["agents_md"] = {"sha256": sha256, "use": use}
 
 
 def last(root: Path) -> str:
@@ -246,9 +251,8 @@ def last(root: Path) -> str:
 
 
 def set_last(root: Path, path: Path) -> None:
-    data = _load()
-    data["last"][str(root.resolve())] = str(path)
-    _save(data)
+    with _changing() as data:
+        data["last"][str(root.resolve())] = str(path)
 
 
 # ── AGENTS.md ────────────────────────────────────────────
@@ -326,5 +330,5 @@ def pick() -> Path | None:
         raise PickUnavailable from e
     if done.returncode:
         raise PickUnavailable
-    text = done.stdout.strip("\r\n")
+    text = done.stdout.removesuffix("\n")  # 名前の終わりの改行は取らない（隣のフォルダにならないように。check が断る）
     return Path(text) if text else None

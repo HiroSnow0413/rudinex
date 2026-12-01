@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from rudinex import mcp, mcp_servers, safety
+from rudinex import mcp, mcp_servers, safety, store
 from rudinex.mcp_servers import Servers, SetupError, look, parse, place, secrets
 
 FAKE = str(Path(__file__).parent / "mcp_fake.py")
@@ -301,7 +301,7 @@ def test_a_wrong_server_in_the_file_is_skipped(bad):
 
 def test_save_does_not_break_the_old_file(monkeypatch):
     mcp_servers.save(ONE)
-    monkeypatch.setattr(mcp_servers.os, "replace", lambda *a: (_ for _ in ()).throw(OSError("disk full")))
+    monkeypatch.setattr(store.os, "replace", lambda *a: (_ for _ in ()).throw(OSError("disk full")))
     with pytest.raises(OSError):
         mcp_servers.save({})
     assert mcp_servers.load() == (ONE, None)

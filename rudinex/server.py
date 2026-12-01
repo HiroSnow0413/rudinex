@@ -377,7 +377,7 @@ class Session:
         self.history.clear()
         self.earlier.clear()
         self.last_context = None
-        self.restored = None
+        self.restored = self.broken = None
         self.seen.clear()
         self.save()  # 保存した会話も空にする
         self.emit("reset", {"agent": "main"})

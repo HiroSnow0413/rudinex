@@ -21,7 +21,6 @@ import hashlib
 import hmac
 import http.client
 import json
-import os
 import secrets
 import threading
 import time
@@ -31,7 +30,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-from rudinex import safety
+from rudinex import safety, store
 
 AUTH_BASE = "https://auth.openai.com"  # ログインの行き先
 ISSUER = "https://auth.openai.com"  # トークンを出した人（ID トークンの iss）
@@ -90,15 +89,8 @@ def load() -> dict:
 
 
 def save(data: dict) -> None:
-    """本人だけが読める形で書く。一時ファイルに書いてから置き換える（書いている途中で落ちても、壊れたファイルを残さない）。"""
-    STORE.parent.mkdir(parents=True, exist_ok=True)
-    STORE.parent.chmod(0o700)
-    tmp = STORE.with_name(STORE.name + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(data, f)
-    os.replace(tmp, STORE)
-    STORE.chmod(0o600)
+    """本人だけが読める形で書く（store.py）。"""
+    store.write(STORE, data)
     _hide(data)
 
 

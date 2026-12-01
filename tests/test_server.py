@@ -785,6 +785,16 @@ def test_broken_file_is_reported(tmp_path, second):
     assert st["broken"] == str(path.with_name(path.stem + ".broken.json")) and st["history"] == [] and st["restored"] is None
 
 
+def test_reset_clears_the_broken_file_note(tmp_path, second):
+    path = conversation.path_for(tmp_path)
+    path.parent.mkdir(parents=True)
+    path.write_text("{", encoding="utf-8")
+    s = second()
+    assert state_of(s)["broken"]
+    assert request(s, "POST", "/reset", {}).status == 200
+    assert state_of(s)["broken"] is None and path.with_name(path.stem + ".broken.json").exists()
+
+
 def test_reset_empties_saved_conversation(srv, tmp_path, second):
     srv.session.history.append({"role": "user", "text": "作って"})
     srv.session.earlier.append({"role": "user", "text": "前"})
