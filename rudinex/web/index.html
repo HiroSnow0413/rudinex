@@ -461,7 +461,7 @@
       <fieldset>
         <legend>Rudinex を応援する</legend>
         <p>Rudinex は無料で使えます。開発と保守にはお金がかかります。気に入ったら、Stripe から応援してもらえるとうれしいです。</p>
-        <div id="donate-box"></div>
+        <div id="support-box"></div>
       </fieldset>
       </div>
       <div role="tabpanel" id="tab-connect" aria-labelledby="tabbtn-connect">
@@ -2458,12 +2458,13 @@ async function saveSetting(body, done) {
   $("openai-key").value = "";
   await loadState();  // つなぎ方が変わった（AI が止まっているときだけ受け付ける）。リンク先も描き直す
 }
-// 応援（寄付）のリンク。Stripe の Payment Link を作ったら、ここと README の「応援」に書く。空のあいだは押せない
-let DONATE_URL = "";
-function renderDonate() {
-  $("donate-box").replaceChildren(DONATE_URL
-    ? h("a", { class: "btn primary", id: "donate", href: DONATE_URL, target: "_blank", rel: "noopener noreferrer" }, "応援する（Stripe）")
-    : h("button", { class: "btn", id: "donate", type: "button", disabled: "" }, "応援する（準備中）"));
+// 応援のリンク（Stripe の Payment Link）。空のあいだは押せない。書く場所は、ここと README の「応援」、.github/FUNDING.yml の3つ（docs/design-support.md §4）
+let SUPPORT_URL = "";
+const LAW_URL = "https://wonder-create.jp/legal/transactions/";  // 特定商取引法に基づく表記
+function renderSupport() {
+  $("support-box").replaceChildren(SUPPORT_URL
+    ? h("a", { class: "btn primary", id: "support", href: SUPPORT_URL, target: "_blank", rel: "noopener noreferrer" }, "応援する（Stripe）")
+    : h("button", { class: "btn", id: "support", type: "button", disabled: "" }, "応援する（準備中）"));
 }
 // 設定のタブ（general：全般、connect：AI へのつなぎ方、limits：上限）
 const TABS = [...document.querySelectorAll("#settings [role=tab]")];
@@ -2478,7 +2479,7 @@ function showTab(tab) {
 function showSettings(tab = "general") {
   closePart();
   $("settings-msg").textContent = "";
-  renderDonate();
+  renderSupport();
   showTab(tab);
   if (!$("settings").open) $("settings").showModal();
 }

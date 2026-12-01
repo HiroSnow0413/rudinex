@@ -87,7 +87,7 @@ rudinex/
 ├── pyproject.toml          # rudinex コマンドを登録。ビルドには hatchling を使う。rudinex/ 直下に置く構成（src/ を挟まない）
 ├── .env.example            # 認証の2方式をコメント付きで載せる
 ├── .gitignore              # .env、.venv、workspace の生成物を除外する
-├── README.md / LICENSE     # MIT ライセンス。README は初心者向けのセットアップ手順と、Stripe 寄付リンクを置く場所を含む
+├── README.md / LICENSE     # MIT ライセンス。README は初心者向けのセットアップ手順と、応援（Stripe）のリンクを置く場所を含む
 ├── docs/design.md          # この文書
 ├── rudinex/
 │   ├── __init__.py

@@ -1426,7 +1426,7 @@ def check_settings_tabs(r: Room):
     r.open()
     r.page.click("#open-settings")
     r.until(SELECTED_TAB + " === 'general'", why="最初に開くタブが全般でない")
-    for sel in ("#lang", "#confirm-write", "#donate"):
+    for sel in ("#lang", "#confirm-write", "#support"):
         assert r.page.is_visible(sel), f"全般のタブに {sel} がない"
     assert not r.page.is_visible("#api-key"), "全般のタブに API キーの欄が見えている"
     bar = r.page.locator("#settings [role=tablist]").bounding_box()
@@ -1449,18 +1449,18 @@ def check_settings_tabs(r: Room):
 
 
 @check
-def check_donate(r: Room):
+def check_support(r: Room):
     r.open()
     r.page.click("#open-settings")
     assert "Rudinex は無料で使えます" in r.page.text_content("#tab-general")
-    assert r.page.evaluate("document.querySelector('#donate').tagName") == "BUTTON" and r.page.is_disabled("#donate"), "準備中なのに押せる"
-    assert r.page.text_content("#donate").strip() == "応援する（準備中）"
+    assert r.page.evaluate("document.querySelector('#support').tagName") == "BUTTON" and r.page.is_disabled("#support"), "準備中なのに押せる"
+    assert r.page.text_content("#support").strip() == "応援する（準備中）"
     r.page.click("#settings button[value=close]")
-    r.page.evaluate("DONATE_URL = 'https://example.com/donate'")
+    r.page.evaluate("SUPPORT_URL = 'https://example.com/support'")
     r.page.click("#open-settings")
-    assert r.page.evaluate("document.querySelector('#donate').tagName") == "A", "URL があるのにリンクにならない"
-    assert r.attr("#donate", "href") == "https://example.com/donate" and r.attr("#donate", "target") == "_blank"
-    assert "noopener" in (r.attr("#donate", "rel") or "") and r.page.text_content("#donate").strip() == "応援する（Stripe）"
+    assert r.page.evaluate("document.querySelector('#support').tagName") == "A", "URL があるのにリンクにならない"
+    assert r.attr("#support", "href") == "https://example.com/support" and r.attr("#support", "target") == "_blank"
+    assert "noopener" in (r.attr("#support", "rel") or "") and r.page.text_content("#support").strip() == "応援する（Stripe）"
     r.shot()
 
 

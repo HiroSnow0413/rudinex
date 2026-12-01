@@ -387,7 +387,7 @@ def test_events_need_query_token(srv): assert get(srv, "/events?token=wrong").st
   - 授業での使い方
   - 安全について（run_command の限界）
   - 改造のヒント（Memory と Evaluator を足す）
-  - 寄付（Stripe のリンクを入れる場所）
+  - 応援（Stripe のリンクを入れる場所）
   - ライセンス
   - 書き終えたら、stop-ai-slop-jp スキルでチェックする。
 - [ ] **Step 3:** ユーザーに ADC のログインをしてもらい、`.env` を用意する。`uv run rudinex` で「天気アプリを作って」と頼み、次の5点を確かめる。
