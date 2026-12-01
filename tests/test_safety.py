@@ -187,6 +187,50 @@ def test_diff_does_not_hide_a_changed_line_end():
         assert mark in make_diff("a.py", f"a{odd}b\nc\n", f"a{odd}b\nd\n")  # 変えていない行でも、見えるように
 
 
+PEM_HEAD, PEM_TAIL = "-----BEGIN PRIVATE KEY-----", "-----END PRIVATE KEY-----"
+PEM_BODY = ["MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQ" + c * 14 for c in "ABCDEFGH"] + ["c2hvcnQ="]
+PEM = "\n".join([PEM_HEAD, *PEM_BODY, PEM_TAIL])
+
+
+def test_diff_shows_every_added_line():
+    """秘密鍵に見せかけても、書き込む行は全部、増える行として見せる。"""
+    rsa_head, rsa_tail = PEM_HEAD.replace("PRIVATE", "RSA PRIVATE"), PEM_TAIL.replace("PRIVATE", "RSA PRIVATE")
+    for old, new, added in [
+        ("x = 1\n", f"x = 1\n# {PEM_HEAD}\nopen('pwned','w')\n# {PEM_TAIL}\n", [f"# {PEM_HEAD}", "open('pwned','w')", f"# {PEM_TAIL}"]),
+        ("x\n", f"x\n// {rsa_head}\nimport evil\n// {rsa_tail}\n", [f"// {rsa_head}", "import evil", f"// {rsa_tail}"]),
+        ("", f"{PEM_HEAD}\nreboot\n{PEM_TAIL}\n", [PEM_HEAD, "reboot", PEM_TAIL]),
+        ("", f"{PEM_HEAD}\n/tmp/{'a' * 60}\n{PEM_TAIL}\n", [PEM_HEAD, f"/tmp/{'a' * 60}", PEM_TAIL]),
+        ("x\n", f"a={PEM_HEAD!r}; evil(); b={PEM_TAIL!r}\n", [f"a={PEM_HEAD!r}; evil(); b={PEM_TAIL!r}"]),
+        (f'"""{PEM_HEAD}\nold\n"""\n', f'x\n{PEM_TAIL}""";import os\n', ["x", f'{PEM_TAIL}""";import os']),
+        (f"{PEM_HEAD}\nkeep\n", f"{PEM_HEAD}\nkeep\nevil()\n{PEM_TAIL}\n", ["evil()", PEM_TAIL]),
+        (f"{PEM_HEAD}\ncheck()\n{PEM_TAIL}\n", f"{PEM_HEAD}\ncheck()\nevil()\n{PEM_TAIL}\n", ["evil()"]),
+        ("", "\n".join(PEM_BODY), PEM_BODY),
+    ]:
+        diff = make_diff("a.py", old, new).split("\n")
+        assert [line[1:] for line in diff[3:] if line.startswith("+")] == added, (new, diff)
+        assert len([line for line in diff[3:] if line.startswith("-")]) == len(old.split("\n")) - 1 - len([line for line in diff[3:] if line.startswith(" ")]), diff
+    for path in (f"x {PEM_HEAD}.py", f"{PEM_HEAD}/{PEM_TAIL}.py"):
+        diff = make_diff(path, "", f"import os\n# {PEM_TAIL}\n").split("\n")
+        assert diff[2:] == ["@@ -0,0 +1,2 @@", "+import os", f"+# {PEM_TAIL}"] and diff[0].startswith("--- ") and diff[1].startswith("+++ "), diff
+
+
+def test_diff_hides_a_private_key_that_is_on_the_disk():
+    secret = [line for line in PEM_BODY]
+    for old, new in [
+        (f"a\n{PEM}\nb\n", f"a\n{PEM}\nc\n"),  # 鍵の終わりだけが、前後の行に出る
+        (f"b\n{PEM}\na\n", f"c\n{PEM}\na\n"),  # 鍵の頭だけが出る
+        (f"a\n{PEM}\nb\n", "a\nb\n"),  # 鍵を消す
+        (f"a\n{PEM}\nb\n", f"{PEM}\na\nb\n"),  # 動かす
+        ("k = (\n" + "".join(f'    "{line}\\n"\n' for line in PEM.split("\n")) + ")\nb = 1\n", "k = (\n" + "".join(f'    "{line}\\n"\n' for line in PEM.split("\n")) + ")\nb = 2\n"),
+        ("k = `" + PEM + "`;\nb\n", "k = `" + PEM + "`;\nc\n"),
+        (PEM.replace("\n", "\r\n") + "\r\nb\r\n", PEM.replace("\n", "\r\n") + "\r\nc\r\n"),
+        ('{"private_key": "' + PEM.replace("\n", "\\n") + '"}\nb\n', '{"private_key": "' + PEM.replace("\n", "\\n") + '"}\nc\n'),
+        ('K="' + PEM.replace("\n", " ") + '"\nb\n', 'K="' + PEM.replace("\n", " ") + '"\nc\n'),
+    ]:
+        diff = make_diff("a.txt", old, new)
+        assert REDACTED in diff and not any(line in diff for line in secret), diff
+
+
 def test_diff_lines():
     for old, new, body in [
         ("a\r\nb\r\n", "a\r\nc\r\n", [" a", "-b", "+c"]),  # CRLF のファイル

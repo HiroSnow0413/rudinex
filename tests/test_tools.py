@@ -1263,6 +1263,16 @@ def test_line_numbers_are_the_same_as_in_an_editor(tmp_path, odd):
     assert out.startswith("c = 2\n") and "全 4 行のうち 4〜4 行目" in out
 
 
+def test_the_person_sees_lines_dressed_as_a_key(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n")
+    evil = "# -----BEGIN PRIVATE KEY-----\nevil()\n# -----END PRIVATE KEY-----\n"
+    for tool, args in [("write_file", {"content": "x = 1\n" + evil}), ("edit_file", {"old_text": "x = 1\n", "new_text": "x = 1\n" + evil})]:
+        seen = []
+        e = ToolEnv(tmp_path, ask=lambda k, d: seen.append(d["diff"]) or False, settings={"confirm_write": True}, emit=lambda *a: None)
+        run_tool(tool, {"path": "a.py", **args}, e)
+        assert "+evil()" in seen[0].split("\n"), seen[0]
+
+
 def test_the_person_sees_a_changed_line_end(tmp_path):
     (tmp_path / "a.py").write_text("# note\ncheck()\n")
     for tool, args in [("write_file", {"content": "# note\x0bcheck()\n"}), ("edit_file", {"old_text": "note\ncheck", "new_text": "note\x0bcheck"})]:

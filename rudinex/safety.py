@@ -73,9 +73,24 @@ def make_diff(path: str, old: str, new: str) -> str:
         tofile=f"{path}（書き込み後）",
         lineterm="",
     )
-    # 差分は画面に出すので、キーを伏せ、見えない文字を印に変える（前後の行に、ディスクにある本物のキーが出ないように）
-    text = _ODD_ENDS.sub(lambda m: f"[U+{ord(m.group()):04X}]", "\n".join(lines))
-    return redact(reveal(text)[0])[0]
+    keys = {line for block in _PEM.findall(old.replace("\r\n", "\n")) for line in block.split("\n")}
+    return "\n".join(_diff_line(line, keys) for line in lines)
+
+
+def _diff_line(line: str, keys: set[str]) -> str:
+    """差分の1行を、画面に出す形にする。キーを伏せ、見えない文字を印に変える（前後の行に、ディスクにある本物のキーが出ないように）。
+
+    1行ずつ伏せる。まとめて伏せると、秘密鍵の BEGIN と END に見せかけて、間に書く行を隠せる。
+    増える行（AI が書いたもの）は、秘密鍵の形でも伏せない。人が見たものと、書かれるものを同じにするため。
+    keys は、今のファイルの秘密鍵の中の行。
+    """
+    if not line.startswith("+"):
+        secret = line[1:] in keys
+        line = _PEM.sub(REDACTED, line)
+        if secret:
+            line = _KEY_RUN.sub(REDACTED, _KEY_LINE.sub(rf"\1{REDACTED}\2", line))
+    line = _ODD_ENDS.sub(lambda m: f"[U+{ord(m.group()):04X}]", line)
+    return redact(reveal(line)[0], patterns=_TOKENS)[0]
 
 
 # ── キーを伏せる ────────────────────────────────────────
@@ -85,19 +100,22 @@ SECRET_VALUES: set[str] = set()  # 環境変数にない秘密（ChatGPT のト�
 REDACTED = "[伏せたキー]"
 
 # よくある形のキー（学ぶ人が自分のアプリに入れたキーも、画面に映さないため）
-SECRET_PATTERNS = [
+_TOKENS = [
     re.compile(r"(?<![0-9A-Za-z])AIza[0-9A-Za-z_-]{35}"),  # Google の API キー
     # OpenAI などのキー（risk-… のような語の途中と、sk-fading-circle-container のような、英小文字の語だけの名前には当てない）
     re.compile(r"(?<![0-9A-Za-z])sk-(?!(?:[a-z]{1,15}[-_]{1,2}){1,9}[a-z]{1,15}(?![0-9A-Za-z_-]))[0-9A-Za-z_-]{20,}"),
-    # 秘密鍵。次の BEGIN を越えて END を探さない（BEGIN を並べた文で、長さの2乗の時間がかかるため）
-    re.compile(r"-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----(?:(?!-----BEGIN ).)*?-----END [A-Z ]{0,40}PRIVATE KEY-----", re.DOTALL),
     re.compile(r"ya29\.[0-9A-Za-z_-]{20,}"),  # Google のアクセストークン（gcloud auth print-access-token）
     re.compile(r"(?<![0-9A-Za-z/:])1//[0-9A-Za-z_-]{30,}"),  # Google のリフレッシュトークン（~/.config/gcloud/ のログイン情報）
     re.compile(r"(?<![0-9A-Za-z_-])eyJ[0-9A-Za-z_-]{8,}\.eyJ[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]*"),  # JWT（ログインのトークン）
 ]
+# 秘密鍵。次の BEGIN を越えて END を探さない（BEGIN を並べた文で、長さの2乗の時間がかかるため）
+_PEM = re.compile(r"-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----(?:(?!-----BEGIN ).)*?-----END [A-Z ]{0,40}PRIVATE KEY-----", re.DOTALL)
+_KEY_LINE = re.compile(r"^([ -]\s*[\"'`]?)[A-Za-z0-9+/=]+((?:\\[rn])*[\"'`]?[\s,;+)\\]*)$")  # 秘密鍵の中の、1行まるごと
+_KEY_RUN = re.compile(r"[A-Za-z0-9+/=]{16,}")
+SECRET_PATTERNS = [*_TOKENS, _PEM]
 
 
-def redact(text: str, environ: Mapping[str, str] = os.environ, values: set[str] = SECRET_VALUES) -> tuple[str, int]:
+def redact(text: str, environ: Mapping[str, str] = os.environ, values: set[str] = SECRET_VALUES, patterns=SECRET_PATTERNS) -> tuple[str, int]:
     """text の中の API キーを REDACTED に変える。変えた文と、変えた数を返す。"""
     count = 0
     secrets = {environ.get(name) or "" for name in SECRET_ENV} | values
@@ -105,7 +123,7 @@ def redact(text: str, environ: Mapping[str, str] = os.environ, values: set[str] 
         if len(value) >= 8 and value in text:  # 短すぎる値は、ふつうの文まで伏せてしまうので探さない
             count += text.count(value)
             text = text.replace(value, REDACTED)
-    for pattern in SECRET_PATTERNS:
+    for pattern in patterns:
         text, n = pattern.subn(REDACTED, text)
         count += n
     return text, count
