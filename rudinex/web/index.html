@@ -318,7 +318,7 @@
   .msg { max-width: 92%; padding: 6px 10px; white-space: pre-wrap; word-break: break-word; }
   .msg.user { align-self: flex-end; background: var(--blue); color: #fff; border: 2px solid var(--ink); }
   .msg.ai { align-self: flex-start; background: #fff; border: 2px solid var(--ink); }
-  .note { align-self: stretch; font-size: 13px; color: var(--ink-soft); border-left: 3px solid var(--wall-deep); padding: 1px 8px; }
+  .note { align-self: stretch; font-size: 13px; color: var(--ink-soft); border-left: 3px solid var(--wall-deep); padding: 1px 8px; overflow-wrap: anywhere; }
   .note.warn { color: #8a3a12; border-color: var(--orange); }
   .note .btn { margin-left: 6px; padding: 0 8px; font-size: 12px; box-shadow: 1px 1px 0 var(--ink); }
   .note.err { color: #9b1c14; border-color: var(--red); background: #fdeceb; padding: 6px 8px; }
@@ -417,7 +417,7 @@
     *, *::before, *::after { animation: none !important; transition: none !important; }
     /* 点滅や揺れの代わりに、止まった印を出す */
     #stop-sign.blink, #guard.shake { filter: brightness(1.2) drop-shadow(0 0 3px rgb(255 77 64)) drop-shadow(0 0 5px rgb(255 77 64)); }
-    #mcp.work, #mcp.hop { filter: brightness(1.15) drop-shadow(0 0 3px var(--yellow)) drop-shadow(0 0 5px var(--yellow)); }
+    #mcp.work { filter: brightness(1.15) drop-shadow(0 0 3px var(--yellow)) drop-shadow(0 0 5px var(--yellow)); }
   }
 </style>
 </head>
@@ -956,7 +956,11 @@ const anim = {
   flush() {  // 待たずに、並んでいる動きを最後まで進める
     clearTimeout(this.timer);
     this.flushing = true;  // 工具を、いっぺんに飛ばさない
-    for (const it of this.queue.splice(0)) it.run(it);
+    try {
+      for (const it of this.queue.splice(0)) it.run(it);
+    } catch (e) {
+      console.warn(e);  // 動きの失敗で、承認のカードを出せなくならないように
+    }
     this.flushing = false;
     this.current = null;
   },
@@ -1470,6 +1474,7 @@ async function ask(path, init = {}) {
 async function api(path, body, quiet = false) {
   const res = await ask(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
   if (res.status === 0) return { ...res, message: LOST };
+  if (res.ok && path === "/settings") saved++;
   if (!res.ok) res.message = await res.text();
   if (res.status === 403) showBanner(res.message);
   else if (!res.ok && !quiet) note(res.message, "warn");
@@ -1515,17 +1520,35 @@ function updatePriceLink() {
 }
 // /state を読み込んでいる間に届いた知らせは、ここにためておき、描き直したあとで足し込む
 let buffered = null;
-async function loadState(render = renderState) {
+let loading = Promise.resolve();
+let saved = 0;  // 設定を保存した回数（読んでいる間に変わったら、読み直す）
+// 1つずつ読む（重なると、ためている知らせを取り合って、承認のカードなどが消える）
+const loadState = (render = renderState) => (loading = loading.catch(() => {}).then(() => readState(render)));
+async function readState(render) {
   buffered = [];
   let seq = -1;
   try {
-    seq = render(await (await fetch("/state", { headers: { "X-Rudinex-Token": token } })).json());
+    let st, before;
+    do {
+      before = saved;
+      st = await (await fetch("/state", { headers: { "X-Rudinex-Token": token } })).json();
+    } while (before !== saved);
+    seq = render(st);
   } finally {
     const queued = buffered;
     buffered = null;
     for (const m of queued) if (m.seq > seq) HANDLERS[m.event]?.(m.data);  // /state に入っていない、後の知らせだけ
   }
 }
+// チャットを描き直さずに、/state の一部だけを画面に出す（描き直すと、［開く］の行や差分が消える）
+const partOfState = (show) => (st) => {
+  if (!S.limitsTable.length) return renderState(st);  // まだ1度も描いていない
+  const old = buffered.filter((m) => m.seq <= st.seq);  // 描き直さないので、/state に入っている知らせも、先に全部出す
+  buffered = buffered.filter((m) => m.seq > st.seq);
+  for (const m of old) HANDLERS[m.event]?.(m.data);
+  show(st);
+  return st.seq;
+};
 function renderState(st) {
   // 部屋の古い状態を捨てる（つなぎ直したときに、答え済みの吹き出しが残らないように）
   Object.assign(room, { thinking: false, sub: st.sub, asking: null, tool: null, mcp: null });
@@ -1723,18 +1746,20 @@ const HANDLERS = {
     note(`柵が止めました：作業フォルダの外か、使えないパスです（${d.path}）`, "warn");
   },
   async folder() {  // 作業フォルダか、手元のプロジェクトの一覧が変わった（別のタブで変えたときも届く）
-    const before = folderValue();
+    let moved = false;
     await loadState((st) => {
-      if (placeOf(st) !== before) return renderState(st);
-      takePlace(st);  // フォルダは同じ（AGENTS.md を決め直した、一覧から外した）。チャットは描き直さない（［開く］の行や差分が消えるため）
-      renderFolders();
-      setConfirmWrite(st.settings.confirm_write);
-      setAllowAll(st.allow_all);
-      renderInspector();
-      return -1;  // 待っている間に届いた知らせは、全部足し込む
+      moved = placeOf(st) !== folderValue();
+      if (moved) return renderState(st);
+      return partOfState(() => {  // フォルダは同じ（AGENTS.md を決め直した、一覧から外した）
+        takePlace(st);
+        renderFolders();
+        setConfirmWrite(st.settings.confirm_write);
+        setAllowAll(st.allow_all);
+        renderInspector();
+      })(st);
     });
     if ($("project-dialog").open) renderProjectList();
-    if (folderValue() === before) return;
+    if (!moved) return;
     $("project-dialog").close();
     const plate = document.querySelector('.tag[data-part="folder"]');
     plate.classList.remove("hop"); void plate.offsetWidth; plate.classList.add("hop");  // 続けて変えても、もう一度はねる
@@ -1988,7 +2013,7 @@ $("confirm-write").addEventListener("change", async (e) => {
   const on = e.target.checked;
   setConfirmWrite(on);
   const res = await api("/settings", { confirm_write: on });
-  if (!res.ok) setConfirmWrite(!on);  // 送れなかったら、画面だけ変わったままにしない
+  setConfirmWrite(res.ok ? (await res.json()).settings.confirm_write : !on);  // 送れなかったら、画面だけ変わったままにしない
 });
 $("open-folder").addEventListener("click", () => api("/open", {}));
 $("allow-all-no").addEventListener("click", () => $("allow-all-dialog").close());
@@ -2027,21 +2052,23 @@ function renderProjectList() {
   $("project-list").replaceChildren(...S.projects.map((p) => h("li", {}, h("span", { title: p.path }, p.label + (p.missing ? "（見つかりません）" : "")),
     h("button", { class: "btn", type: "button", "aria-label": `${p.label} を一覧から外す`, onclick: () => forgetProject(p.path) }, "外す"))));
 }
-// 断られた理由。ダイアログが開いていればその中に、開いていなければチャットに出す
-function tellProject(text) {
-  if (projectDialog.open) return projectMsg(text);
+// 断られた理由。ダイアログが開いていればその中に、開いていなければチャットに出す（0 と 403 は、上の案内が出ている）
+function tellProject(res) {
+  if (projectDialog.open) return projectMsg(res.message);
   closePart();
-  note(text, "warn");
+  if (res.status && res.status !== 403) note(res.message, "warn");
 }
 async function forgetProject(path) {
+  projectMsg("");
   const res = await api("/folder/forget", { project: path }, true);
-  if (!res.ok) tellProject(res.message);
+  if (!res.ok) tellProject(res);
+  else if (projectDialog.open) $("project-path").focus();  // 押したボタンは消えるので
 }
 // 中身を見せてもらう。断られたら、理由を出して null
 async function lookAt(path) {
   const res = await api("/folder/look", { path }, true);
   if (res.ok) return await res.json();
-  tellProject(res.message);
+  tellProject(res);
   return null;
 }
 async function confirmProject(path, purpose = "start") {
@@ -2571,12 +2598,12 @@ function showSettings(tab = "general") {
   refreshAuth();
 }
 // ログインは、知らないうちに切れることがある（期限切れ、ChatGPT の側で切った）。開くたびに確かめる
-async function refreshAuth() {
-  const res = await ask("/state");
-  if (!res.ok) return;
-  S.auth = (await res.json()).auth;
+const refreshAuth = () => loadState(partOfState((st) => {
+  S.auth = st.auth;
   syncAuth();
-}
+  updateModelTag();
+  updatePriceLink();
+})).catch(() => {});
 for (const b of TABS) b.addEventListener("click", () => showTab(b.dataset.tab));
 $("settings").querySelector("[role=tablist]").addEventListener("keydown", (e) => {  // 左右の矢印でタブを移る
   const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];

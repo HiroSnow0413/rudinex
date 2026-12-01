@@ -2997,6 +2997,7 @@ def check_text_fields_are_named_and_not_covered(r: Room):
         gap = r.page.evaluate("""(id) => { const a = document.getElementById(id), b = a.parentElement.querySelector('.grow');
             return b.getBoundingClientRect().left - (a.getBoundingClientRect().left + a.clientLeft + a.clientWidth - parseFloat(getComputedStyle(a).paddingRight)); }""", field)
         assert gap >= 0, f"{field} の文字に、ボタンが {-gap:.0f}px かぶる"
+        assert not kind or r.page.evaluate("(id) => !!document.getElementById(document.getElementById(id).getAttribute('aria-describedby'))", field), f"{field} に、説明がつながっていない"
         if kind:
             r.page.click("#ed-close")
             r.until("!document.querySelector('#editor').open")
@@ -3057,6 +3058,247 @@ def check_dangerous_write_says_why_it_asks(r: Room):
     ask_later(r, "main", "write_file", {**WRITE, "danger": ["git やエディタが自動で動かすファイルです"]})
     r.until("document.querySelector('.approval') !== null")
     assert "書き込みを確認なしにしていても、危ないものは確かめます" in r.page.inner_text(".approval")
+
+
+# /state（slowPath を決めれば、その道）の返事の到着を遅らせる（fast() で戻す）。stateAsked は頼んだ回数。slowLeft を決めると、その回数だけ遅らせる
+SLOW_STATE = """(ms) => { const real = window.fetch; window.stateAsked = 0; window.fast = () => { window.fetch = real; };
+    window.fetch = async (url, init) => { const asked = String(url).startsWith(window.slowPath || '/state'); if (asked) window.stateAsked++;
+        const slow = asked && (window.slowLeft === undefined || window.slowLeft-- > 0);
+        const res = await real(url, init); if (slow) { const text = await res.text(); await new Promise((ok) => setTimeout(ok, ms));
+        return new Response(text, { status: res.status, headers: res.headers }); } return res; }; }"""
+
+
+@check
+def check_folder_notices_do_not_lose_a_card(r: Room):
+    # フォルダの知らせが続けて来ても、読んでいる間に届いた承認のカードは消えない
+    app = make_app(r)
+    folders.remember(app)
+    r.open()
+    r.page.evaluate(SLOW_STATE, 300)
+    for _ in range(3):
+        r.emit("folder")
+    r.page.wait_for_timeout(400)
+    r.session.switch(app)
+    ask_later(r, "main", "write_file", WRITE)
+    r.page.wait_for_timeout(2500)
+    assert r.page.locator(".approval").count() == 1 and r.page.evaluate(BUBBLE_SHOWN), "承認のカードか吹き出しが消えた"
+    assert r.page.evaluate(f"{PLATE}.textContent") == "my-app（手元）" and r.page.inner_text("#messages").count("作業フォルダを my-app（手元） にしました") == 1, r.page.inner_text("#messages")
+
+
+@check
+def check_notices_while_the_folder_is_read(r: Room):
+    # チャットを描き直さないときも、読んでいる間に届いた知らせを、1回ずつ全部出す
+    r.open()
+    r.page.evaluate(SLOW_STATE, 800)
+    r.emit("folder")
+    r.until("stateAsked === 1")
+    r.page.wait_for_timeout(200)
+    r.emit("file_written", path="after.txt", diff="")
+    r.until("document.querySelector('#messages').innerText.includes('after.txt')", 3.0, "読んでいる間に届いた行が出ない")
+    r.page.evaluate("fast()")
+    gate = threading.Event()  # /state より前に送った知らせが、画面には、読んでいる間に届く
+    real = r.session.state
+    r.session.state = lambda: (gate.wait(5), real())[1]
+    r.emit("folder")
+    r.page.wait_for_timeout(300)
+    r.emit("file_written", path="before.txt", diff="")
+    r.page.wait_for_timeout(300)
+    gate.set()
+    r.until("document.querySelector('#messages').innerText.includes('before.txt')", 3.0, "/state に入っている知らせの行が出ない")
+    r.page.wait_for_timeout(300)
+    text = r.page.inner_text("#messages")
+    assert text.count("after.txt") == 1 and text.count("before.txt") == 1, text
+
+
+@check
+def check_guard_label_is_the_newest(r: Room):
+    # 読んでいる間に守りが変わっても、札は、サーバーの今の状態に合わせる（ゆるいのに、きびしく見せない）
+    r.session.settings["confirm_write"] = False
+    r.open()
+    gate, real = threading.Event(), r.session.state
+    r.session.state = lambda: (gate.wait(5), real())[1]
+    r.emit("folder")
+    r.page.wait_for_timeout(300)
+    r.session.settings["confirm_write"] = True
+    r.emit("guard_tightened", allow_all=False, confirm_write=True)
+    r.session.settings["confirm_write"] = False  # 別のタブが、もう一度外した
+    r.page.wait_for_timeout(200)
+    gate.set()
+    r.page.wait_for_timeout(600)
+    r.session.state = real
+    assert r.page.evaluate(f"{GUARD_TAG}.textContent") == "Guardrails（書き込みは確認なし）" and not r.page.is_checked("#confirm-write"), "ゆるいのに、きびしく見える（古い知らせ）"
+    r.page.evaluate("$('confirm-write').click()")
+    wait_for(lambda: r.session.settings["confirm_write"], "確認がオンにならない")
+    r.page.evaluate(SLOW_STATE, 800)
+    r.emit("folder")
+    r.until("stateAsked === 1")
+    r.page.wait_for_timeout(200)
+    r.page.evaluate("$('confirm-write').click()")
+    wait_for(lambda: not r.session.settings["confirm_write"], "確認がオフにならない")
+    r.page.wait_for_timeout(2500)
+    assert not r.page.is_checked("#confirm-write") and r.page.evaluate(f"{GUARD_TAG}.textContent") == "Guardrails（書き込みは確認なし）", "ゆるいのに、きびしく見える（外している間に読んだ）"
+    r.page.evaluate("fast()")
+    r.page.evaluate("$('confirm-write').click()")
+    wait_for(lambda: r.session.settings["confirm_write"], "確認がオンにならない")
+    r.page.wait_for_timeout(300)
+    r.session.state = lambda: {**real(), "settings": {**r.session.settings, "confirm_write": True}}  # 外す前に読んだもの
+    r.page.evaluate("window.slowPath = '/settings'")
+    r.page.evaluate(SLOW_STATE, 800)
+    r.page.evaluate("$('confirm-write').click()")
+    wait_for(lambda: not r.session.settings["confirm_write"], "確認がオフにならない")
+    r.emit("folder")  # 保存の返事より先に、外す前の状態が届く
+    r.page.wait_for_timeout(300)
+    r.session.state = real
+    r.page.wait_for_timeout(1200)
+    assert not r.page.is_checked("#confirm-write"), "ゆるいのに、きびしく見える（保存の返事より先に読んだ）"
+
+
+@check
+def check_settings_do_not_go_back(r: Room):
+    # ［設定］を開いたときに読み始めた古い状態で、そのあとに変えたものを戻さない
+    chatgpt.save({"access_token": "tok-test-0000", "scope": chatgpt.PLAN_SCOPE, "email": "a@example.com"})
+    os.environ["GEMINI_API_KEY"] = "AIza" + "x" * 35
+    r.open()
+    chatgpt.forget_tokens()
+    r.page.evaluate(SLOW_STATE, 1500)
+    r.page.evaluate("window.slowLeft = 1")  # 遅れるのは、［設定］を開いたときのものだけ
+    r.page.click("#open-settings")
+    r.until("stateAsked === 1")
+    r.page.wait_for_timeout(200)
+    r.page.evaluate("document.querySelector('input[name=auth][value=api_key]').click()")
+    wait_for(lambda: os.environ.get("GOOGLE_GENAI_USE_VERTEXAI") == "false", "つなぎ方が変わらない")
+    chatgpt.save({"access_token": "tok-test-0001", "scope": chatgpt.PLAN_SCOPE, "email": "a@example.com"})
+    r.emit("chatgpt_login", ok=True, plan=False, message="ログインしました")
+    r.page.wait_for_timeout(3000)
+    assert r.page.evaluate("S.auth.method") == "api_key" and r.page.evaluate("document.querySelector('input[name=auth]:checked').value") == "api_key", "つなぎ方が、古い値に戻った"
+    assert "ログイン中" in r.page.evaluate("$('chatgpt-status').textContent"), "ログインしたのに、戻った"
+
+
+@check
+def check_settings_keep_what_is_being_typed(r: Room):
+    r.open()
+    r.page.evaluate(SLOW_STATE, 500)
+    r.page.click("#open-settings")
+    r.page.click("#settings [data-tab=limits]")
+    r.page.fill("#limit-max_steps", "7")
+    r.page.wait_for_timeout(1200)
+    assert r.page.input_value("#limit-max_steps") == "7", "入力の途中の値が、元に戻った"
+
+
+@check
+def check_settings_open_updates_the_labels(r: Room):
+    # 別のタブでつなぎ方が変わっていたら、［設定］を開いたときに、部屋の札とリンクも合わせる
+    os.environ["OPENAI_API_KEY"] = "sk-test-0000"
+    chatgpt.save({"access_token": "tok-test-0000", "scope": chatgpt.PLAN_SCOPE, "email": "a@example.com"})
+    os.environ["RUDINEX_OPENAI_AUTH"] = "api_key"
+    r.session.settings["model"] = next(m for m in brain.available_models() if brain.maker(m) == "openai")
+    r.open()
+    tag = "document.querySelector('.tag[data-part=\"model\"]').textContent"
+    assert r.page.evaluate(tag) == "モデル：OpenAI" and r.page.inner_text("#price-link") == "推定"
+    os.environ["RUDINEX_OPENAI_AUTH"] = "chatgpt"
+    r.page.click("#open-settings")
+    r.until(f"{tag} === 'モデル：ChatGPT プラン' && $('price-link').textContent === 'Manage usage'", why="札かリンクが古いまま")
+
+
+@check
+def check_first_state_failed_then_folder(r: Room):
+    # 最初の /state が読めなくても、フォルダの知らせで、画面の全部を描く
+    r.page.route("**/state", lambda route: route.abort())
+    r.open()
+    r.page.unroute("**/state")
+    r.emit("folder")
+    r.until("$('model').options.length > 0 && S.limitsTable.length > 0", why="モデルの欄が空のまま")
+    ignore_refusals(r)
+
+
+@check
+def check_reduced_motion_mcp_is_calm(r: Room):
+    # 動きを減らす設定で、つながったあとも、差し込み口が光ったままにならない。使っている間は、止まった印を出す
+    r.page.emulate_media(reduced_motion="reduce")
+    r.open()
+    plain = r.page.evaluate("getComputedStyle($('mcp')).filter")
+    emit_mcp(r, mcp_row(status="connecting"))
+    emit_mcp(r, mcp_row())
+    r.until("$('mcp').src.endsWith('mcp_on.png')")
+    r.page.wait_for_timeout(1500)
+    assert r.page.evaluate("getComputedStyle($('mcp')).filter") == plain, "つながっただけで、光ったまま"
+    r.emit("tool_start", name="mcp__learn__x", args={}, icon="plug", mcp={"server": "learn", "tool": "x"})
+    r.until(f"getComputedStyle($('mcp')).filter !== '{plain}'", why="使っている間の印がない")
+
+
+@check
+def check_forget_tells_once_and_keeps_focus(r: Room):
+    app, other = make_app(r), r.home / "projects" / "other"
+    other.mkdir(parents=True)
+    folders.remember(app)
+    r.session.switch(app)
+    folders.remember(other)  # 一覧の先頭。ダイアログでは、こちらを外す
+    r.open()
+    # ドアの説明から：説明を閉じて、チャットに理由を出す
+    r.page.evaluate("openPart('folder')")
+    r.page.route("**/folder/forget", lambda route: route.fulfill(status=409, body="いまは外せません"))
+    r.page.click("#inspector .forget-project")
+    r.until("!partDialog.open && document.querySelector('#messages').innerText.includes('いまは外せません')", why="ドアから外せなかった理由が見えない")
+    # つながらないときは、上の案内だけ（チャットに同じ文を出さない）
+    r.page.unroute("**/folder/forget")
+    r.page.route("**/folder/forget", lambda route: route.abort())
+    r.page.evaluate("openPart('folder')")
+    r.page.click("#inspector .forget-project")
+    r.until("!partDialog.open && document.querySelector('.banner') !== null", why="つながらない案内が見えない")
+    assert "つながりません" not in r.page.inner_text("#messages"), "同じ案内が、チャットにも出た"
+    r.page.unroute("**/folder/forget")
+    # ダイアログから：前の断りを消し、フォーカスを失わない
+    r.page.route("**/folder/forget", lambda route: route.fulfill(status=409, body="いまは外せません"))
+    r.page.evaluate("openProject()")
+    r.page.click("#project-list button")
+    r.until("$('project-msg').textContent === 'いまは外せません'")
+    r.page.unroute("**/folder/forget")
+    r.page.click("#project-list button")
+    r.until("$('project-list').children.length === 1", why="外れない")
+    r.page.wait_for_timeout(300)
+    assert r.page.evaluate("$('project-msg').textContent") == "", "前の断りが残った"
+    assert r.page.evaluate("document.activeElement !== document.body"), "フォーカスの場所を失った"
+    ignore_refusals(r)
+
+
+@check
+def check_an_error_in_one_motion_does_not_stop_the_rest(r: Room):
+    # 動きの1つが失敗しても、承認のカードは出る。飛ばす設定も残らない
+    r.open()
+    r.page.evaluate("anim.push(null, () => {}, 5000); anim.push(null, () => { throw new Error('わざと'); })")
+    ask_later(r, "main", "write_file", WRITE)
+    r.until(BUBBLE_SHOWN, 2.0, "承認の吹き出しが出ない")
+    assert r.page.locator(".approval").count() == 1 and r.page.evaluate("anim.flushing") is False
+    r.errors[:] = [e for e in r.errors if "わざと" not in e]
+
+
+@check
+def check_reasons_on_the_card(r: Room):
+    # 聞く理由の行は、当てはまるときだけ出す
+    line = "書き込みを確認なしにしていても"
+    r.open()
+    for confirm, kind, detail, want in [(False, "write_file", {**WRITE, "danger": ["x"]}, True), (True, "write_file", {**WRITE, "danger": ["x"]}, False),
+                                        (False, "run_command", {"command": "ls ..", "danger": ["x"]}, False), (False, "write_file", WRITE, False),
+                                        (False, "mcp_call", {"server": "s", "tool": "t", "place": "p", "args": "{}", "danger": ["x"]}, False)]:
+        r.page.evaluate("(on) => setConfirmWrite(on)", confirm)
+        ask_later(r, "main", kind, detail)
+        r.until(BUBBLE_SHOWN, 2.0, "承認の吹き出しが出ない")
+        assert (line in r.page.locator(".approval").last.inner_text()) == want, (confirm, kind, detail)
+        r.page.locator(".approval").last.locator(".row .btn", has_text="拒否する").click()
+        r.until(f"!({BUBBLE_SHOWN})")
+    r.page.evaluate("setConfirmWrite(false); setAllowAll(true)")
+    ask_later(r, "main", "write_file", {**WRITE, "danger": ["x"]})
+    r.until(BUBBLE_SHOWN, 2.0, "承認の吹き出しが出ない")
+    text = r.page.locator(".approval").last.inner_text()
+    assert line not in text and "全て許可の間でも" in text, text
+
+
+@check
+def check_long_path_does_not_widen_the_chat(r: Room):
+    r.page.set_viewport_size({"width": 400, "height": 900})
+    r.session.broken = "/Users/someone/.config/rudinex/conversations/" + "a" * 60 + ".broken.json"
+    r.open()
+    assert r.page.evaluate("$('messages').scrollWidth <= $('messages').clientWidth"), "長いパスで、チャットが横に広がる"
 
 
 def main(names: list[str]) -> int:
