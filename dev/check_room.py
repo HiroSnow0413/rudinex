@@ -451,11 +451,13 @@ def check_price_chip(r: Room):
     r.shot()
     r.page.evaluate("document.querySelector('#price-link').classList.remove('chip')")
     assert r.page.evaluate(HEADER) == with_chip, "札にしたことで、上の帯の高さが変わっている"
+    r.page.evaluate("S.pricePages = {}; updatePriceLink()")  # 料金表が分からないモデル（金額は「料金未設定」になる）
+    assert r.page.is_hidden("#price-link"), "料金表がないのに、押せない札が出ている"
 
 
 @check
 def check_cost_table(r: Room):
-    # 料金の表に、キャッシュに書き込んだ分も出す（金額の計算をたどれるように）。前に保存した会話の行には、その数がない
+    # 料金の表に、キャッシュに書き込んだ分も出す（金額の計算をたどれるように）。Gemini の行には、その数がない
     r.open()
     r.emit("usage", step=1, model="gpt-6-luna", input=12_000, cached=4_000, written=7_000, output=10, thoughts=0, cost_usd=0.1, cost_jpy=15.0)
     r.emit("usage", step=2, model="gemini-3.8-flash", input=1_000, cached=0, output=10, thoughts=0, cost_usd=0.1, cost_jpy=15.0)
@@ -1786,6 +1788,21 @@ def check_plan_cost(r: Room):
     r.page.select_option("#model", "gpt-6-luna")
     r.until("!document.querySelector('#price-link').classList.contains('chip')", why="プランに戻したのに、札のまま")
     wait_for(lambda: r.session.settings["model"] == "gpt-6-luna", "プランのモデルに戻せない")
+    # プランに替えても、その前に API で使った円が合計に残っていれば、推定の札を出す（ChatGPT の使用量の金額に見えないように）
+    assert r.page.is_hidden("#estimate"), "円を使っていないのに、プランで推定の札が出ている"
+    r.emit("totals", input=1000, cached=0, output=10, thoughts=0, cost_usd=0.1, cost_jpy=15.0)
+    r.until("document.querySelector('#tot-cost').textContent === '¥15.0'", why="円の合計が出ない")
+    assert r.page.is_visible("#estimate"), "プランに替えると、円の合計から推定の札が消える"
+    assert r.page.text_content("#estimate") == "推定" and "chip" in r.attr("#estimate", "class").split()
+    assert r.page.text_content("#price-link") == "Manage usage", "Manage usage が消えた"
+    r.shot("_estimate")
+    r.page.select_option("#model", "gemini-3.8-flash")
+    r.until("document.querySelector('#price-link').textContent === '推定'", why="Gemini に替わらない")
+    assert r.page.is_hidden("#estimate"), "推定の札が2つ並んでいる"
+    r.page.select_option("#model", "gpt-6-luna")
+    wait_for(lambda: r.session.settings["model"] == "gpt-6-luna", "プランのモデルに戻せない")
+    r.emit("totals", input=0, cached=0, output=0, thoughts=0, cost_usd=0.0, cost_jpy=0.0)
+    r.until("document.querySelector('#estimate').hidden", why="円が 0 に戻っても、推定の札が残る")
     r.session.turn = 1  # 1つ目の指示の中のステップとして流す
     r.emit("usage", step=1, model="gpt-6-luna", input=100, cached=0, output=10, thoughts=5, cost_usd=0.0, cost_jpy=0.0, plan=True)
     r.page.evaluate("select('model')")

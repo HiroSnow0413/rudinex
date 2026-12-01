@@ -64,7 +64,7 @@
     grid-column: 1 / -1;
     display: flex;
     align-items: center;
-    gap: 14px 10px;  /* 横を詰めて、幅 1440px で1段に収める */
+    gap: 14px 10px;  /* 横を詰めて、起動したときに、幅 1440px で1段に収める */
     flex-wrap: wrap;
   }
   .logo { font-size: 22px; font-weight: 700; letter-spacing: .02em; margin-right: 4px; }
@@ -74,7 +74,7 @@
   .meter b { font-size: 18px; }
   .meter span { color: var(--ink-soft); font-size: 13px; }
   .meter a { font-size: 13px; color: var(--blue); }
-  .meter a.chip { padding: 0 10px; border: 2px solid var(--ink); border-radius: 999px; background: var(--yellow); color: var(--ink); font-weight: 700; line-height: 18px; text-decoration: none; }  /* 請求額ではなく推定だと、ひと目で分かるように */
+  .meter .chip { font-size: 13px; padding: 0 10px; border: 2px solid var(--ink); border-radius: 999px; background: var(--yellow); color: var(--ink); font-weight: 700; line-height: 18px; text-decoration: none; }  /* 請求額ではなく推定だと、ひと目で分かるように */
   .meter a.chip[href]:hover { background: var(--paper); }
 
   /* ── 設定 ── */
@@ -423,7 +423,7 @@
     </label>
     <div class="meter win" title="この起動からの合計。料金は有料枠の単価で計算した推定です">
       <span>合計</span><b id="tot-tokens">0</b><span>トークン</span>
-      <b id="tot-cost">¥0</b><a id="price-link" class="chip" target="_blank" rel="noopener noreferrer" title="請求額ではなく、推定です。公式の料金表を開きます">推定</a>
+      <b id="tot-cost">¥0</b><span id="estimate" class="chip" title="請求額ではなく、推定です" hidden>推定</span><a id="price-link" class="chip" target="_blank" rel="noopener noreferrer" title="請求額ではなく、推定です。公式の料金表を開きます">推定</a>
     </div>
     <div class="spacer"></div>
     <button class="btn" id="reset" title="会話を消して、最初からにします。保存した会話も消えます">会話をリセット</button>
@@ -1068,7 +1068,7 @@ function renderInspector() {
           h("td", {}, fmt(u.cached)), h("td", {}, fmt(u.written)), h("td", {}, fmt(u.output)), h("td", {}, fmt(u.thoughts)), h("td", {}, stepCost(u))));
       }
       el.append(h("div", { class: "scroll-x" }, t), h("p", { class: "hint" }, "思考トークンは、答えを出す前にモデルが考えた分です。出力と同じ単価で課金されます。"),
-        h("p", { class: "hint" }, "「うちキャッシュ」は、前に送った分を使い回した入力で、安くなります。「うち書き込み」は、次に使い回すためにしまった入力で、ふつうの入力の 1.25 倍です（数を返すのは OpenAI だけ）。"));
+        h("p", { class: "hint" }, "「うちキャッシュ」は、前に送った分を使い回した入力で、安くなります。「うち書き込み」は、次に使い回せるように、とっておいた入力で、ふつうの入力の 1.25 倍です（数を返すのは OpenAI だけ）。"));
     }
   } else if (id === "prompt") {
     el.append(S.lastPrompt ? h("pre", {}, S.lastPrompt) : h("p", { class: "hint" }, "まだ指示を送っていません。"));
@@ -1470,6 +1470,11 @@ function setTotals(t) {
     $("tot-tokens").textContent = fmt(n);
     $("tot-cost").textContent = t.cost_jpy == null ? "料金未設定" : money(t.cost_jpy * r, t.cost_usd * r);
   });
+  showEstimate();
+}
+// プランでは「推定」の札が Manage usage に替わる。前に API で使った円が合計に残っているときは、札を別に出す
+function showEstimate() {
+  $("estimate").hidden = !(planModel() && S.totals.cost_jpy > 0);
 }
 // 「推定」のリンク先は、モデルとつなぎ方で変わる（Vertex AI、Gemini API、OpenAI の料金表）
 function updatePriceLink() {
@@ -1479,6 +1484,8 @@ function updatePriceLink() {
   a.textContent = planModel() ? "Manage usage" : "推定";  // プランなら、料金表ではなく ChatGPT の使用量の画面
   a.title = planModel() ? "ChatGPT の使用量の画面を開きます" : "請求額ではなく、推定です。公式の料金表を開きます";
   a.classList.toggle("chip", !planModel());
+  a.hidden = !url;  // 料金表が分からないモデル（金額は「料金未設定」）
+  showEstimate();
 }
 // /state を読み込んでいる間に届いた知らせは、ここにためておき、描き直したあとで足し込む
 let buffered = null;

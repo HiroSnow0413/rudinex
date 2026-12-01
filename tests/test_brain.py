@@ -40,8 +40,9 @@ def test_cost_uses_cache_rate(monkeypatch):
     assert cost_usd(usage, "unknown-model") is None
 
 
-def test_cost_of_cache_writes():
+def test_cost_of_cache_writes(monkeypatch):
     """書き込んだ入力は、ふつうの入力の代わりに 1.25 倍（公式の例：12,000 のうち、キャッシュ 4,000、書き込み 7,000、ふつう 1,000）。"""
+    monkeypatch.setitem(PRICES, "gpt-6.1-sol", (2.00, 0.10, 10.00))  # 単価を直しても、計算の確かめは変わらない
     usage = {"input": 12_000, "cached": 4_000, "written": 7_000, "output": 0, "thoughts": 0}
     assert cost_usd(usage, "gpt-6.1-sol") == pytest.approx((1_000 * 2.00 + 4_000 * 0.10 + 7_000 * 2.50) / 1_000_000)
     assert cost_usd({**usage, "written": 0}, "gpt-6.1-sol") == pytest.approx((8_000 * 2.00 + 4_000 * 0.10) / 1_000_000)
