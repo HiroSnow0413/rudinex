@@ -34,7 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from dotenv import load_dotenv, set_key
+from dotenv import dotenv_values, load_dotenv, set_key
 
 from rudinex import __version__, chatgpt, conversation, folders, limits, mcp, mcp_servers
 from rudinex.agent import UNSEEN_TOOLS, can_compact, compact, conversation_tokens, run_agent, sub_tools
@@ -46,7 +46,7 @@ from rudinex.parts import (
     map_tools, save_agent, save_builtin, save_custom_tool, save_skill,
 )
 from rudinex.safety import Approvals, SandboxError, Seen, resolve_in_workspace
-from rudinex.tools import BUILTIN_ICONS, DECLARATIONS, DEFAULT_TOOL_ICON, MCP_ICON, custom_declaration, custom_tools
+from rudinex.tools import BUILTIN_ICONS, DECLARATIONS, DEFAULT_TOOL_ICON, MCP_ICON, custom_declaration, custom_tools, stop_commands
 
 WEB = Path(__file__).parent / "web"
 FORBIDDEN_TEXT = (
@@ -81,6 +81,20 @@ def save_env(path: Path | None, **values: str) -> None:
         os.environ[key] = value
         if path is not None:
             set_key(path, key, value, quote_mode="never")
+
+
+# ［設定］が .env に書くキーとつなぎ方。シェルの環境変数より .env を優先する（起動し直すたびに、別のキーに戻らないように）
+ENV_FIRST = ("GEMINI_API_KEY", "OPENAI_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "RUDINEX_OPENAI_AUTH")
+
+
+def load_env(path: Path) -> None:
+    """rudinex フォルダの .env を読む（画面の［設定］も、ここに書き込む）。"""
+    try:
+        values = dotenv_values(path)
+        load_dotenv(path)
+    except UnicodeDecodeError:
+        raise SystemExit(f"{path} を読めません。文字コードを UTF-8 にして、保存し直してください。")
+    os.environ.update({name: values[name] for name in ENV_FIRST if values.get(name)})
 
 
 def icon_names() -> list[str]:
@@ -990,11 +1004,16 @@ class Handler(BaseHTTPRequestHandler):
         self._send(HTTPStatus.NOT_FOUND)
 
 
+WINDOWS = os.name == "nt"
+
+
 class RudinexServer(ThreadingHTTPServer):
     request_queue_size = 128  # つながるのを待つ列の長さ。既定の 5 だと、画面が絵をまとめて読むときにあふれて、絵が欠ける
     daemon_threads = True  # 終了するときに、SSE のスレッドを待たない
 
     def __init__(self, port: int, workspace: Path, token: str, env_path: Path | None = None):
+        # 起動し直したとき、すぐに同じポートを使うための設定。Windows では、動いている Rudinex と同じポートにも重ねて入れてしまうので、使わない
+        self.allow_reuse_address = not WINDOWS
         super().__init__(("127.0.0.1", port), Handler)
         self.token = token
         self.pick_lock = threading.Lock()  # フォルダを選ぶ窓を、2つ開かない
@@ -1006,8 +1025,10 @@ class RudinexServer(ThreadingHTTPServer):
 
 
     def server_close(self) -> None:
-        """終わるとき。外のサーバーのプログラムも止める（ポートが使えなかったときは、まだ session がない）。"""
+        """終わるとき。動いているコマンドと、外のサーバーのプログラムも止める（ポートが使えなかったときは、まだ session がない）。"""
         if session := getattr(self, "session", None):
+            session.stop.set()  # 次のコマンドを始めないように、先に合図する
+            stop_commands()
             session.mcp.close()
         super().server_close()
 
@@ -1019,13 +1040,18 @@ def make_server(port: int, workspace: Path, token: str, env_path: Path | None = 
 def main(argv: list[str] | None = None) -> None:
     home = home_dir()
     env_path = home / ".env"
-    load_dotenv(env_path)  # rudinex フォルダの .env を読む（画面の［設定］も、ここに書き込む）
+    load_env(env_path)
 
     parser = argparse.ArgumentParser(prog="rudinex", description="教育用 AI コーディングエージェント Rudinex")
-    parser.add_argument("--port", type=int, default=int(os.getenv("RUDINEX_PORT") or 8765),
+    port = (os.getenv("RUDINEX_PORT") or "8765").strip()
+    if not (port.isascii() and port.isdigit() and int(port) <= 65535):
+        raise SystemExit(f".env の RUDINEX_PORT（今は {port}）を、8766 のような 65535 までの数に直してください。")
+    parser.add_argument("--port", type=int, default=int(port),
                         help="待ち受けるポート（既定は .env の RUDINEX_PORT。なければ 8765）")
     parser.add_argument("--no-browser", action="store_true", help="ブラウザを自動で開かない")
     args = parser.parse_args(argv)
+    if not 0 <= args.port <= 65535:
+        raise SystemExit(f"ポート {args.port} は使えません。--port 8766 のように、65535 までの数にしてください。")
     workspace = home / "workspace"
     workspace.mkdir(exist_ok=True)
     token = secrets.token_urlsafe(16)

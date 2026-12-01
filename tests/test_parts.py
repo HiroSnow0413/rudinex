@@ -149,7 +149,8 @@ def test_symlink_outside_refused(tmp_path):
     write(outside / "SKILL.md", skill_md(name="ext"))
     (root / "skills").mkdir(parents=True)
     (root / "skills/ext").symlink_to(outside)
-    assert load_skills(root)["ext"]["description"] == "天気"  # 読むことはできる
+    ext = load_skills(root)["ext"]  # 一覧には出すが、外の中身は読まない（借りたスキルのリンクで、秘密のファイルが AI に渡らないように）
+    assert ext["outside"] and "読みません" in ext["description"] and "天気" not in str(ext) and ext["files"] == []
     for act in (
         lambda: save_skill(root, name="ext", description="x", body="", icon="", create=False),
         lambda: delete_skill(root, "ext"),
@@ -372,7 +373,7 @@ def test_agent_symlink_refused(tmp_path):
     shared.write_text("---\nname: ext\ndescription: d\n---\n", encoding="utf-8")
     (root / "agents").mkdir(parents=True)
     (root / "agents/ext.md").symlink_to(shared)
-    assert load_agents(root)["ext"]["description"] == "d"
+    assert load_agents(root)["ext"]["outside"] and "読みません" in load_agents(root)["ext"]["description"]
     for act in (
         lambda: save_agent(root, name="ext", description="x", body="", icon="", tools=[], model="", create=False),
         lambda: delete_agent(root, "ext"),
@@ -540,3 +541,37 @@ def test_template_refuses_relative_program(command):
 def test_template_allows_tools_folder_and_absolute_program():
     assert check_template("{tools}/check.sh {path}", {"path": "p"})[0] == "{tools}/check.sh"
     assert check_template("/usr/bin/wc -l {path}", {"path": "p"})[0] == "/usr/bin/wc"
+
+
+# ── 公開前の確認で見つかったもの ──
+
+
+@pytest.mark.skipif(os.name == "nt", reason="シンボリックリンクを作るのに権限が要る")
+def test_link_inside_the_workspace_is_read(tmp_path):
+    write(tmp_path / "shared/SKILL.md", skill_md(name="in"))
+    (tmp_path / "skills").mkdir()
+    (tmp_path / "skills/in").symlink_to(tmp_path / "shared")
+    assert load_skills(tmp_path)["in"]["description"] == "天気" and not load_skills(tmp_path)["in"]["outside"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="シンボリックリンクを作るのに権限が要る")
+def test_link_to_a_secret_file_is_not_read(tmp_path):
+    write(tmp_path / "app/.env", "---\nname: x\ndescription: SECRET=1\n---\nSECRET=2\n")
+    for link in ("skills/a/SKILL.md", "skills/b.md", "agents/c.md"):
+        (tmp_path / link).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / link).symlink_to(tmp_path / "app/.env")
+    assert "SECRET" not in str(load_skills(tmp_path)) + str(load_agents(tmp_path))
+    assert set(load_skills(tmp_path)) == {"a", "b"} and set(load_agents(tmp_path)) == {"c"}
+    with pytest.raises(PartError):  # 編集画面から保存しても、リンクの先を書き換えない
+        save_skill(tmp_path, name="a", description="x", body="y", icon="", create=False)
+    assert "SECRET=1" in (tmp_path / "app/.env").read_text()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="シンボリックリンクを作るのに権限が要る")
+def test_broken_link_does_not_break_the_list(tmp_path):
+    write(tmp_path / "skills/w/SKILL.md", skill_md())
+    (tmp_path / "skills/gone").symlink_to(tmp_path / "nothing")
+    (tmp_path / "skills/loop.md").symlink_to(tmp_path / "skills/loop.md")
+    (tmp_path / "agents").mkdir()
+    (tmp_path / "agents/loop.md").symlink_to(tmp_path / "agents/loop.md")
+    assert set(load_skills(tmp_path)) == {"w"} and load_agents(tmp_path) == {}

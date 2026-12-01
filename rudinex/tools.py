@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Callable
 
 from rudinex import limits
-from rudinex.parts import check_template, load_builtin, load_custom_tools, load_skills
+from rudinex.parts import NOT_READ, check_template, load_builtin, load_custom_tools, load_skills
 from rudinex.safety import (
     INVISIBLE_REASON, MARK, REDACTED, SECRET_ENV, SandboxError, SecretFileError, Seen, danger, danger_path, make_diff, redact,
     resolve_in_workspace, reveal, secret_file,
@@ -37,6 +37,8 @@ from rudinex.safety import (
 SKIP_NAMES = {"node_modules", "__pycache__", "venv"}  # 一覧と検索で飛ばすフォルダ（. で始まるものも飛ばす）
 MAX_WALK = 20_000  # 一覧と検索で見るファイルの数。大きいプロジェクトで、終わらなくならないように
 WALK_STOPPED = "（ファイルが多いので、途中で止めました。path で絞ってください）"
+MAX_OUTPUT = 2_000_000  # コマンドの出力（バイト）。無限に print するプログラムで、メモリを使い切らないように
+STOP_WAIT = 2  # コマンドを止めたあと、残りの出力を待つ秒数
 
 
 def _params(properties: dict, required: list[str]) -> dict:
@@ -383,6 +385,10 @@ def search_files(env: ToolEnv, pattern: str, path: str = ".", glob: str = "") ->
     return "\n".join(lines)
 
 
+NOT_UTF8_NOTE = "（UTF-8 ではないファイルなので、読めない文字を � にしました。write_file と edit_file では書けません）"
+NOT_UTF8_ERROR = "エラー: {path} は UTF-8 で読めないので、書き換えません（書き戻すと文字化けで壊れるため）。"
+
+
 def read_file(env: ToolEnv, path: str, start_line=None, end_line=None) -> str:
     target = _open_path(env.workspace, path)
     if _refused_rules(env, target):
@@ -394,7 +400,12 @@ def read_file(env: ToolEnv, path: str, start_line=None, end_line=None) -> str:
         return f"エラー: {e}"
     if target.is_file() and not _is_text(target):
         return f"エラー: 画像などの、文字でないファイルです: {path}"
-    text = redact(target.read_text(encoding="utf-8", errors="replace"))[0]  # 行の途中で切る前に、キーを伏せる
+    broken = ""
+    try:
+        text = target.read_text(encoding="utf-8-sig")  # -sig：先頭の BOM を読み飛ばす（write_file が、書くときに戻す）
+    except UnicodeDecodeError:
+        text, broken = target.read_text(encoding="utf-8", errors="replace"), NOT_UTF8_NOTE
+    text = redact(text)[0]  # 行の途中で切る前に、キーを伏せる
     env.touched.append((path, target))
     lines = text.splitlines(keepends=True)
     total = len(lines)
@@ -404,7 +415,7 @@ def read_file(env: ToolEnv, path: str, start_line=None, end_line=None) -> str:
     if end is not None and first > end:
         return "エラー: start_line が end_line より大きいです。"
     last = min(end or total, total)
-    budget = limits.get(env.settings, "result_chars") - 100 - len(path)  # 書き置きのぶんを残しておく
+    budget = limits.get(env.settings, "result_chars") - 100 - len(path) - len(broken)  # 書き置きのぶんを残しておく
     out, size, shown, cut = [], 0, first - 1, False
     for line in lines[first - 1:last]:  # 上限を超える手前の、行の切れ目で止める
         if size + len(line) > budget:
@@ -416,14 +427,14 @@ def read_file(env: ToolEnv, path: str, start_line=None, end_line=None) -> str:
         shown += 1
     text = "".join(out)
     if start is None and end is None and shown == total and not cut:
-        return text  # 全体を読み切ったときは、中身だけ
+        return text + (f"\n{broken}" if broken else "")  # 全体を読み切ったときは、中身だけ
     if cut:
         note = f"（{path}：{shown} 行目が長いので、{budget} 文字で途中で止めました。全 {total} 行）"
     elif shown < last:
         note = f"（{path}：全 {total} 行のうち {first}〜{shown} 行目まで。続きは start_line={shown + 1} で読めます）"
     else:
         note = f"（{path}：全 {total} 行のうち {first}〜{shown} 行目）"
-    return text + ("" if text.endswith("\n") or not text else "\n") + note
+    return text + ("" if text.endswith("\n") or not text else "\n") + note + broken
 
 
 def _in_tools_folder(env: ToolEnv, target: Path) -> bool:
@@ -468,9 +479,24 @@ def _refuse_marks(*texts: str) -> str | None:
     return None
 
 
+# AI が「人の決まり」として読むファイルと、その置き場所。AI に書き換えさせると、仕込まれた文が次の指示からも効き続ける
+HANDBOOKS = {"agents.md", "claude.md", "gemini.md", ".cursorrules", ".mcp.json"}
+HANDBOOK_REASON = "AI への手順書や設定です（次からの AI の動きが変わります）"
+
+
+def _handbook(env: ToolEnv, path: str, target: Path) -> bool:
+    """AI への手順書か。名前で決めるものと、workspace の skills/ と agents/ の中。"""
+    root = (env.rules or env.workspace).resolve()
+    inside = target.relative_to(root).parts if target.is_relative_to(root) else ()
+    return (bool({target.name.casefold(), Path(path).name.casefold()} & HANDBOOKS)
+            or (len(inside) > 1 and inside[0].casefold() in ("skills", "agents")))
+
+
 def _write_danger(env: ToolEnv, path: str, target: Path, text: str) -> list[str]:
-    """危ない書き込みの理由。git やエディタが自動で動かすファイル（リンクをたどった先でも見る）と、見えない文字。"""
-    return (danger_path(path) or danger_path(target.relative_to(env.workspace.resolve()).as_posix())) + ([INVISIBLE_REASON] if reveal(text)[1] else [])
+    """危ない書き込みの理由。git やエディタが自動で動かすファイル（リンクをたどった先でも見る）、AI への手順書、見えない文字。"""
+    return ((danger_path(path) or danger_path(target.relative_to(env.workspace.resolve()).as_posix()))
+            + ([HANDBOOK_REASON] if _handbook(env, path, target) else [])
+            + ([INVISIBLE_REASON] if reveal(text)[1] else []))
 
 
 def _written(env: ToolEnv, target: Path, diff: str) -> None:
@@ -482,22 +508,41 @@ def _written(env: ToolEnv, target: Path, diff: str) -> None:
 CHANGED_WHILE_ASKING = "エラー: 承認を待つあいだに {path} が変わりました。書き込みをやめました。read_file で今の中身を読み直してください。"
 
 
+def _read_raw(target: Path, errors: str = "strict") -> str:
+    with open(target, encoding="utf-8", newline="", errors=errors) as f:  # newline="" で、改行の形（LF か CRLF）をそのまま読む
+        return f.read()
+
+
+def _write_raw(target: Path, content: str) -> None:
+    with open(target, "w", encoding="utf-8", newline="") as f:  # 改行の形を変えずに書く（Windows で、LF が CRLF にならないように）
+        f.write(content)
+
+
 def write_file(env: ToolEnv, path: str, content: str) -> str:
     if refused := _refuse_marks(content):
         return refused
     target = _writable(env, path)
-    old = target.read_text(encoding="utf-8", errors="replace") if target.exists() else ""
+    chars = len(content)
+    try:
+        old = _read_raw(target) if target.exists() else ""
+    except UnicodeDecodeError:
+        return NOT_UTF8_ERROR.format(path=path)
+    # AI には LF で、BOM なしで見せている。今のファイルの形に戻してから書く（改行が混ざっているファイルは、渡された中身のまま）
+    if "\r\n" in old and old.count("\n") == old.count("\r\n"):
+        content = content.replace("\r\n", "\n").replace("\n", "\r\n")
+    if old.startswith("\ufeff") and not content.startswith("\ufeff"):
+        content = "\ufeff" + content
     diff = make_diff(path, old, content)
     risky = _write_danger(env, path, target, content)
     if env.settings.get("confirm_write", True) or risky:  # 危ない書き込みは、確認を外していても聞く
         if not env.ask("write_file", {"path": path, "diff": diff, "new_file": not target.exists(), "danger": risky}):
             return "ユーザーが書き込みを拒否しました。"
-        if (target.read_text(encoding="utf-8", errors="replace") if target.exists() else "") != old:
+        if (_read_raw(target, errors="replace") if target.exists() else "") != old:
             return CHANGED_WHILE_ASKING.format(path=path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(content, encoding="utf-8")
+    _write_raw(target, content)
     _written(env, target, diff)
-    return f"{path} に書き込みました（{len(content)} 文字）。"
+    return f"{path} に書き込みました（{chars} 文字）。"
 
 
 def edit_file(env: ToolEnv, path: str, old_text: str, new_text: str) -> str:
@@ -512,10 +557,9 @@ def edit_file(env: ToolEnv, path: str, old_text: str, new_text: str) -> str:
     if not target.is_file():
         return f"エラー: ファイルがありません: {path}（新しいファイルは write_file で作ってください）"
     try:
-        with open(target, encoding="utf-8", newline="") as f:  # newline="" で、改行の形（LF か CRLF）をそのまま読む
-            old = f.read()
+        old = _read_raw(target)
     except UnicodeDecodeError:
-        return f"エラー: {path} は UTF-8 で読めないので、書き換えません（書き戻すと文字化けで壊れるため）。"
+        return NOT_UTF8_ERROR.format(path=path)
     crlf = old.count("\r\n")
     if crlf and old.count("\n") > crlf:
         return f"エラー: {path} は改行に LF と CRLF が混ざっているので、書き換えません。write_file で全体を書き直してください。"
@@ -533,11 +577,9 @@ def edit_file(env: ToolEnv, path: str, old_text: str, new_text: str) -> str:
     if env.settings.get("confirm_write", True) or risky:  # 危ない書き込みは、確認を外していても聞く
         if not env.ask("write_file", {"path": path, "diff": diff, "new_file": False, "tool": "edit_file", "danger": risky}):
             return "ユーザーが書き込みを拒否しました。"
-        with open(target, encoding="utf-8", newline="", errors="replace") as f:
-            if f.read() != old:
-                return CHANGED_WHILE_ASKING.format(path=path)
-    with open(target, "w", encoding="utf-8", newline="") as f:  # 改行の形を変えずに書き戻す
-        f.write(content)
+        if _read_raw(target, errors="replace") != old:
+            return CHANGED_WHILE_ASKING.format(path=path)
+    _write_raw(target, content)
     _written(env, target, diff)
     body = diff.splitlines()[2:]  # 頭の2行（--- と +++）は、ファイルの名前
     removed = sum(line.startswith("-") for line in body)
@@ -552,7 +594,9 @@ def _decode(data: bytes, fallback: str | None = None) -> str:
     """
     try:
         return data.decode("utf-8")
-    except UnicodeDecodeError:
+    except UnicodeDecodeError as e:
+        if e.reason == "unexpected end of data":  # 止めたところで、最後の1文字が途中で切れただけ
+            return data[:e.start].decode("utf-8")
         encoding = fallback or ("oem" if os.name == "nt" else locale.getpreferredencoding(False))
         return data.decode(encoding, errors="replace")
 
@@ -564,8 +608,27 @@ def _kill_tree(proc: subprocess.Popen) -> None:
     else:
         try:
             os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass  # ちょうど終わったところだった
+        except OSError:
+            pass  # ちょうど終わったところだった（macOS は、先に終わったグループに EPERM を返すことがある）
+
+
+_running: set[subprocess.Popen] = set()  # いま動いているコマンド
+
+
+def stop_commands() -> None:
+    """Rudinex が終わるとき。動いているコマンドを残さない（別のセッションで動かしているので、Ctrl+C は届かない）。"""
+    for proc in list(_running):
+        _kill_tree(proc)
+
+
+def _drain(stream, data: bytearray, both: tuple[bytearray, bytearray], full: threading.Event) -> None:
+    """コマンドの出力を data にためる。2つ合わせて MAX_OUTPUT を超えたら full を立て、あとは捨てる。"""
+    with stream:
+        while chunk := stream.read(65536):
+            if not full.is_set():
+                data += chunk
+                if sum(map(len, both)) > MAX_OUTPUT:
+                    full.set()
 
 
 def run_command(env: ToolEnv, command: str) -> str:
@@ -617,39 +680,58 @@ def _execute(env: ToolEnv, command: str | list[str], shell: bool) -> str:
     """コマンドを作業フォルダで動かし、出力を返す。上限の時間（既定は 60 秒）で打ち切り、停止ボタンで止まる。"""
     # 新しいプロセスグループで起動しておくと、時間切れのときに子プロセスまでまとめて止められる
     group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
-    with subprocess.Popen(
+    proc = subprocess.Popen(
         command,
         shell=shell,
         cwd=env.workspace,
         stdin=subprocess.DEVNULL,  # 入力待ちで止まらないように、入力は渡さない
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
+        bufsize=0,
         # Rudinex の API キーは渡さない。中で動く Python には UTF-8 で出力させる
         env={**{k: v for k, v in os.environ.items() if k not in SECRET_ENV}, "PYTHONUTF8": "1",
              # Windows で、作業フォルダの git.bat などを、本物の git の代わりに動かさない
              "NoDefaultCurrentDirectoryInExePath": "1"},
         **group,
-    ) as proc:
-        # 少しずつ待ちながら、停止ボタンと時間切れを確かめる
-        seconds = limits.get(env.settings, "command_seconds")
-        deadline = time.monotonic() + seconds
-        while True:
+    )
+    _running.add(proc)
+    out, err, full = bytearray(), bytearray(), threading.Event()
+    # 出力は別のスレッドが読む（パイプを閉じるのもそのスレッド）。止められなかった孫がパイプを持っていても、こちらは戻れる
+    readers = [threading.Thread(target=_drain, args=(stream, data, (out, err), full), daemon=True)
+               for stream, data in ((proc.stdout, out), (proc.stderr, err))]
+    for r in readers:
+        r.start()
+    # 少しずつ待ちながら、停止ボタンと、時間切れと、出力の多すぎを確かめる
+    seconds = limits.get(env.settings, "command_seconds")
+    deadline = time.monotonic() + seconds
+    reason = ""
+    try:
+        while not reason and (proc.poll() is None or any(r.is_alive() for r in readers)):
+            full.wait(0.02)
+            if full.is_set():
+                reason = (f"エラー: 出力が多すぎる（{MAX_OUTPUT:,} バイトを超えた）ので、コマンドを止めました。"
+                          "終わらないくり返しがないかを見るか、出力を減らしてください。")
+            elif env.stop is not None and env.stop.is_set():
+                reason = "停止ボタンが押されたので、コマンドを止めました。"
+            elif time.monotonic() > deadline:
+                reason = (f"エラー: {seconds} 秒たっても終わらないので止めました。"
+                          "サーバーのように動き続けるプログラムは、人に実行を任せてください。")
+        if reason:
+            _kill_tree(proc)
+            end = time.monotonic() + STOP_WAIT  # 止めるまでに出ていた出力は受け取る
+            for r in readers:
+                r.join(max(0, end - time.monotonic()))
+            if any(r.is_alive() for r in readers):
+                reason += "（止められなかったプログラムが、まだ残っているかもしれません）"
             try:
-                out, err = proc.communicate(timeout=0.2)
-                break
+                proc.wait(STOP_WAIT)
             except subprocess.TimeoutExpired:
-                stopped = env.stop is not None and env.stop.is_set()
-                if stopped or time.monotonic() > deadline:
-                    _kill_tree(proc)
-                    out, err = proc.communicate()  # 止めるまでに出ていた出力は受け取る
-                    reason = (
-                        "停止ボタンが押されたので、コマンドを止めました。"
-                        if stopped
-                        else f"エラー: {seconds} 秒たっても終わらないので止めました。"
-                        "サーバーのように動き続けるプログラムは、人に実行を任せてください。"
-                    )
-                    return f"{reason}\n--- 止めるまでの出力 ---\n{_decode(out)}\n--- エラー出力 ---\n{_decode(err)}"
-    return f"終了コード: {proc.returncode}\n--- 出力 ---\n{_decode(out)}\n--- エラー出力 ---\n{_decode(err)}"
+                pass
+    finally:
+        _running.discard(proc)
+    if not reason:
+        return f"終了コード: {proc.returncode}\n--- 出力 ---\n{_decode(bytes(out))}\n--- エラー出力 ---\n{_decode(bytes(err))}"
+    return f"{reason}\n--- 止めるまでの出力 ---\n{_decode(bytes(out))}\n--- エラー出力 ---\n{_decode(bytes(err))}"
 
 
 def use_skill(env: ToolEnv, name: str, file: str = "") -> str:
@@ -657,6 +739,8 @@ def use_skill(env: ToolEnv, name: str, file: str = "") -> str:
     if name not in skills:
         return f"エラー: {name} というスキルはありません。あるのは: {', '.join(skills) or 'なし'}"
     skill = skills[name]
+    if skill["outside"]:
+        return f"エラー: {name} は読めません{NOT_READ}"
     if file:
         if skill["dir"] is None:
             return f"エラー: {name} は1つのファイルだけのスキルなので、ほかの資料はありません。"

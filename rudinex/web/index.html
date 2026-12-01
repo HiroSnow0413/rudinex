@@ -1441,14 +1441,21 @@ function answerApproval(id, ok) {
 // サーバーとのやりとり
 // ─────────────────────────────────────────────
 // 合言葉が古い（Rudinex を起動し直した）ときなどに、画面の上に案内を出す
-function showBanner(text) {
+function showBanner(text, cls = "") {
   document.querySelector(".banner")?.remove();
-  document.querySelector(".app").prepend(h("div", { class: "banner win" }, text));
+  document.querySelector(".app").prepend(h("div", { class: "banner win " + cls }, text));
   $("send").disabled = true;
 }
+const LOST = "Rudinex とつながりません。ターミナルで Rudinex が動いているか確かめ、ターミナルに出た URL から開き直してください。";
 // quiet：失敗の案内をチャットに出さない（設定の画面は、自分の中に出すため）
 async function api(path, body, quiet = false) {
-  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Rudinex-Token": token }, body: JSON.stringify(body || {}) });
+  let res;
+  try {
+    res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Rudinex-Token": token }, body: JSON.stringify(body || {}) });
+  } catch {  // サーバーが止まっている
+    showBanner(LOST, "lost");
+    return { ok: false, status: 0, message: LOST };
+  }
   if (!res.ok) res.message = await res.text();
   if (res.status === 403) showBanner(res.message);
   else if (!res.ok && !quiet) note(res.message, "warn");
@@ -1586,6 +1593,7 @@ function toolWhat(name, a) {
 // 知らせ（SSE）を受け取ったときの動き
 const HANDLERS = {
   step(d) {
+    if (!S.running) setRunning(true);  // 別のタブで送った指示
     if (d.agent === "main") { S.step = `Step ${d.step} / ${d.max_steps}`; $("loop-label").textContent = S.step; }
     else {  // 並べて出す（すぐ出すと、前の「引き受けました」や道具の吹き出しが見えないうちに消える）
       const who = room.sub;
@@ -1872,10 +1880,17 @@ const HANDLERS = {
 };
 function connect() {
   const es = new EventSource(`/events?token=${encodeURIComponent(token)}`);
-  es.onopen = () => loadState().catch(() => {});  // つながり直したら、今の状態を描き直す
+  let waiting = null;  // 切れたあと、つながり直すのを待っているタイマー
+  es.onopen = () => {
+    clearTimeout(waiting);
+    waiting = null;
+    document.querySelector(".banner.lost")?.remove();
+    loadState().catch(() => {});  // つながり直したら、今の状態を描き直す
+  };
   es.onerror = () => {
     // サーバーが合言葉を受け付けないと、EventSource はつなぎ直しをやめて CLOSED になる
-    if (es.readyState === EventSource.CLOSED) showBanner("Rudinex とつながりません。ターミナルで Rudinex が動いているか確かめ、ターミナルに出た URL から開き直してください。");
+    if (es.readyState === EventSource.CLOSED) showBanner(LOST);
+    else waiting ??= setTimeout(() => showBanner(LOST, "lost"), 5000);  // 一瞬切れただけなら、出さない
   };
   es.onmessage = (e) => {
     const m = JSON.parse(e.data);
@@ -1891,12 +1906,16 @@ async function send() {
   const text = $("input").value.trim();
   if (!text || S.running) return;
   S.lastPrompt = text;
-  addMsg(h("div", { class: "msg user" }, text));
+  const bubble = h("div", { class: "msg user" }, text);
+  addMsg(bubble);
   say("prompt", text.length > 18 ? text.slice(0, 18) + "…" : text, { ms: 2500 });
   $("input").value = "";
   setRunning(true);
   const res = await api("/chat", { text });
-  if (!res.ok) setRunning(false);
+  if (res.ok) return;
+  setRunning(false);
+  bubble.remove();  // 送れなかったので、書いた文を欄に戻す（待っている間に書いたものは、その後ろに残す）
+  $("input").value = [text, $("input").value].filter(Boolean).join("\n");
 }
 $("composer").addEventListener("submit", (e) => { e.preventDefault(); send(); });
 $("input").addEventListener("keydown", (e) => {
@@ -1920,7 +1939,12 @@ function addGrow(area) {
   wrap.append(area, btn);
 }
 for (const id of ["input", "ed-desc", "ed-params", "ed-body"]) addGrow($(id));
-$("stop").addEventListener("click", () => api("/stop"));
+$("stop").addEventListener("click", async () => {
+  $("stop").disabled = true;  // 押せたことが分かるように（すぐには止まらない）
+  note("止めています。AI の返事か、動いているコマンドが終わるのを待っています。");
+  const res = await api("/stop");
+  if (!res.ok) $("stop").disabled = !S.running;
+});
 $("reset").addEventListener("click", () => {
   if (messages.querySelector(".msg") && !confirm("会話をリセットすると、保存した会話も消えます。よいですか？")) return;
   api("/reset");

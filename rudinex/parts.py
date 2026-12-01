@@ -28,7 +28,7 @@ import shlex
 import shutil
 from pathlib import Path
 
-from rudinex.safety import SandboxError, resolve_in_workspace
+from rudinex.safety import SandboxError, resolve_in_workspace, secret_file
 
 # 名前は Agent Skills の決まり（英小文字と数字とハイフン。ハイフンは最初と最後に置けず、2つ続けられない）。
 # 名前からフォルダの場所を作るので、ほかの文字は受け付けない
@@ -39,6 +39,7 @@ MAX_FILES = 200  # ponytail: スキルのフォルダの中のファイルは 20
 RULE = "英小文字（a〜z）と数字とハイフン（-）で 64 文字まで。ハイフンは最初と最後に置けず、2つ続けられません"
 YAML_WORDS = {"y", "n", "yes", "no", "on", "off", "true", "false", "null"}  # 引用符なしで書くと、文字でなくなる言葉
 LINKED = "workspace の外（リンクの先）にあるので、ここでは書き換えも削除もできません。"
+NOT_READ = "（workspace の外か、秘密の入ったファイルを指すリンクなので、読みません）"
 AGENT_KEYS = ("name", "description", "tools", "model", "icon")  # サブエージェントで Rudinex が読み書きする項目
 # Claude Code の道具の名前 → Rudinex の道具の名前（Claude Code から持ち込んだサブエージェントのため）
 CLAUDE_TOOLS = {"Read": "read_file", "Write": "write_file", "Edit": "edit_file", "MultiEdit": "edit_file",
@@ -182,9 +183,25 @@ def _files(folder: Path) -> list[str]:
     return sorted(found)
 
 
-def _read_skill(file: Path, folder: Path | None) -> dict:
+def read_part(root: Path, file: Path) -> str | None:
+    """AI に渡す部品（スキル、サブエージェント、AGENTS.md）の中身。root の外か秘密のファイルを指すリンクなら、読まずに None。
+
+    git はリンクをそのまま運ぶ。取り込んだスキルの SKILL.md が ~/.aws/credentials へのリンクだと、承認なしで AI に渡ってしまう。
+    """
+    try:
+        target = resolve_in_workspace(root, file.relative_to(root).as_posix())
+    except SandboxError:
+        return None
+    if secret_file(target.relative_to(root.resolve()).as_posix()):
+        return None
     # -sig：先頭の BOM を読み飛ばす。UTF-8 でない文字は「�」にする（1つのファイルで一覧ごと読めなくならないように）
-    meta, raw, body = split_frontmatter(file.read_text(encoding="utf-8-sig", errors="replace"))
+    return target.read_text(encoding="utf-8-sig", errors="replace")
+
+
+def _read_skill(root: Path, file: Path, folder: Path | None) -> dict:
+    text = read_part(root, file)
+    outside = text is None
+    meta, raw, body = ({"description": NOT_READ}, [], NOT_READ) if outside else split_frontmatter(text)
     metadata = meta.get("metadata", {})
     icon = metadata.get("icon", "")
     return {
@@ -193,7 +210,8 @@ def _read_skill(file: Path, folder: Path | None) -> dict:
         "description": meta.get("description", ""),
         "body": body,
         "icon": icon if valid_name(icon) else "",  # 画面が絵の場所を作るので、名前の形でないものは使わない
-        "files": _files(folder) if folder else [],
+        "files": _files(folder) if folder and not outside else [],
+        "outside": outside,  # 読まなかった（外を指すリンク）
         "legacy": folder is None,
         "dir": folder,
         "path": file,
@@ -211,9 +229,9 @@ def load_skills(root: Path) -> dict[str, dict]:
         if path.name.startswith("."):  # macOS が作る「._名前」のファイルなどは、スキルではない
             continue
         if path.is_dir() and (path / "SKILL.md").is_file():
-            skills[path.name] = _read_skill(path / "SKILL.md", path)  # 同じ名前の古い形があっても、こちらを使う
+            skills[path.name] = _read_skill(root, path / "SKILL.md", path)  # 同じ名前の古い形があっても、こちらを使う
         elif path.is_file() and path.suffix == ".md":
-            skill = _read_skill(path, None)
+            skill = _read_skill(root, path, None)
             skills.setdefault(skill["name"], skill)
     return dict(sorted(skills.items()))
 
@@ -245,7 +263,7 @@ def save_skill(root: Path, *, name: str, description: str, body: str, icon: str,
     """スキルを root/skills/<name>/SKILL.md に書く。create なら新しく作り、そうでなければ書き換える。"""
     old = load_skills(root).get(name) if valid_name(name) else None
     description = _check("スキル", name, description, create, old)
-    if old and (old["dir"] or old["path"]).is_symlink():
+    if old and (old["outside"] or (old["dir"] or old["path"]).is_symlink()):
         raise PartError(400, LINKED)  # 書くと、リンクの先と別のスキルになってしまう
     folder = root / "skills" / name
     if (old is None or old["legacy"]) and (folder.exists() or folder.is_symlink()):
@@ -314,11 +332,13 @@ def load_agents(root: Path) -> dict[str, dict]:
     for path in sorted(folder.glob("*.md")):
         if not path.is_file() or path.name.startswith("."):  # macOS が作る「._名前」のファイルなどは、サブエージェントではない
             continue
-        meta, raw, body = split_frontmatter(path.read_text(encoding="utf-8-sig", errors="replace"), AGENT_KEYS)
+        text = read_part(root, path)
+        meta, raw, body = ({"description": NOT_READ}, [], NOT_READ) if text is None else split_frontmatter(text, AGENT_KEYS)
         icon = meta.get("icon", "")
         agents[path.stem] = {
             "description": meta.get("description", ""),
             "body": body,
+            "outside": text is None,
             "tools": _names(meta.get("tools", "")),
             "model": meta.get("model", ""),
             "icon": icon if valid_name(icon) else "",

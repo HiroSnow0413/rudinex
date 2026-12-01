@@ -49,6 +49,13 @@ def screen_url() -> str | None:
     return found.group(1) if found else None
 
 
+def open_log():
+    """ログを空にして開く。画面の合言葉（?token=）が入るので、自分だけが読めるようにする。"""
+    log = LOG_FILE.open("w", encoding="utf-8")
+    LOG_FILE.chmod(0o600)
+    return log
+
+
 def start() -> None:
     if pid := running_pid():
         print(f"もう動いています（PID {pid}）。画面: {screen_url()}")
@@ -56,7 +63,7 @@ def start() -> None:
     if port_in_use():
         sys.exit(f"ポート {PORT} はほかのプログラムが使っています。ターミナルで起動した Rudinex なら、そのターミナルで Ctrl+C を押してください。")
     OUT.mkdir(exist_ok=True)
-    with LOG_FILE.open("w", encoding="utf-8") as log:
+    with open_log() as log:
         proc = subprocess.Popen(
             [sys.executable, "-m", "rudinex", "--port", str(PORT)],
             cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,

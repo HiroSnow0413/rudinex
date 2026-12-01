@@ -1102,3 +1102,156 @@ def test_tools_stop_when_the_project_became_a_link(tmp_path, name, args):
 
 def test_declarations_say_working_folder():
     assert "workspace" not in json.dumps([d for d in DECLARATIONS if d["name"] != "use_skill"], ensure_ascii=False)
+
+
+# ── 公開前の確認で見つかったもの：コマンド ──
+
+posix = pytest.mark.skipif(os.name == "nt", reason="POSIX のシェルで確認")
+
+
+def python(code):
+    return f"{shlex.quote(sys.executable)} -c {shlex.quote(code)}"
+
+
+@posix
+def test_too_much_output_stops_the_command(tmp_path):
+    # 無限に print するプログラムの出力を全部ためると、メモリを使い切り、上限の時間を過ぎても戻らない
+    start = time.time()
+    out = run_tool("run_command", {"command": python("while True: print('x' * 80)")}, env(tmp_path, limits={"command_seconds": 4}))
+    assert "出力が多すぎる" in out and "xxxx" in out
+    assert time.time() - start < 4
+
+
+@posix
+def test_output_just_under_the_cap_is_not_stopped(tmp_path):
+    out = run_tool("run_command", {"command": python(f"print('x' * {tools.MAX_OUTPUT - 1000})")}, env(tmp_path))
+    assert out.startswith("終了コード: 0")
+
+
+def test_decode_drops_a_character_cut_at_the_end():
+    # 止めたときに文字の途中で切れても、全体を OS の文字コードで読み直さない（Windows で全部が文字化けするため）
+    assert tools._decode("あああ".encode() + "い".encode()[:2], fallback="cp932") == "あああ"
+
+
+@posix
+def test_command_comes_back_even_if_a_grandchild_holds_the_output(tmp_path):
+    # グループを抜けた孫は止められず、出力のパイプを持ったままになる。それを待ち続けない
+    (tmp_path / "d.py").write_text("import os, sys, time\nprint('first', flush=True)\nif os.fork(): sys.exit()\nos.setsid()\ntime.sleep(15)\n")
+    start = time.time()
+    out = run_tool("run_command", {"command": f"{shlex.quote(sys.executable)} d.py; sleep 10"}, env(tmp_path, limits={"command_seconds": 1}))
+    assert time.time() - start < 6
+    assert "1 秒たっても終わらない" in out and "first" in out and "残っている" in out
+
+
+@posix
+def test_permission_error_while_stopping_keeps_the_output(tmp_path, monkeypatch):
+    real = os.killpg
+
+    def refuse(pid, sig):  # macOS は、先に終わったグループを止めようとすると EPERM を返すことがある
+        real(pid, sig)
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(tools.os, "killpg", refuse)
+    out = run_tool("run_command", {"command": "echo partial; sleep 5"}, env(tmp_path, limits={"command_seconds": 1}))
+    assert "1 秒たっても終わらない" in out and "partial" in out
+
+
+@posix
+def test_stop_commands_stops_what_is_running(tmp_path):
+    out = []
+    t = threading.Thread(target=lambda: out.append(run_tool("run_command", {"command": "echo started > s; sleep 20"}, env(tmp_path))), daemon=True)
+    t.start()
+    end = time.time() + 5
+    while not (tmp_path / "s").exists() and time.time() < end:
+        time.sleep(0.02)
+    tools.stop_commands()
+    t.join(5)
+    assert not t.is_alive() and out
+
+
+# ── 公開前の確認で見つかったもの：ファイル ──
+
+SJIS = "名前,点数\r\n田中,80\r\n".encode("cp932")
+
+
+def test_write_file_refuses_a_file_that_is_not_utf8(tmp_path):
+    # read_file の中身は「�」に変わっている。それを書き戻すと、日本語が全部壊れる（差分にも出ない）
+    (tmp_path / "a.csv").write_bytes(SJIS)
+    asked = []
+    e = ToolEnv(tmp_path, ask=lambda k, d: asked.append(d) or True, settings={"confirm_write": True}, emit=lambda n, d: None)
+    out = run_tool("write_file", {"path": "a.csv", "content": "x"}, e)
+    assert out.startswith("エラー:") and "UTF-8" in out and not asked
+    assert (tmp_path / "a.csv").read_bytes() == SJIS
+
+
+def test_read_file_says_when_it_is_not_utf8(tmp_path):
+    (tmp_path / "a.csv").write_bytes(SJIS)
+    out = run_tool("read_file", {"path": "a.csv"}, env(tmp_path))
+    assert "80" in out and "UTF-8 ではない" in out
+    (tmp_path / "b.csv").write_text("名前,点数\n", encoding="utf-8")
+    assert run_tool("read_file", {"path": "b.csv"}, env(tmp_path)) == "名前,点数\n"
+
+
+@pytest.mark.parametrize("confirm", [True, False])
+def test_write_file_keeps_crlf(tmp_path, confirm):
+    (tmp_path / "a.txt").write_bytes(b"a\r\nb\r\n")
+    seen = []
+    e = ToolEnv(tmp_path, ask=lambda k, d: seen.append(d["diff"]) or True, settings={"confirm_write": confirm},
+                emit=lambda n, d: seen.append(d["diff"]))
+    assert "書き込みました" in run_tool("write_file", {"path": "a.txt", "content": "a\nc\n"}, e)
+    assert (tmp_path / "a.txt").read_bytes() == b"a\r\nc\r\n"
+    assert all([line for line in d.splitlines()[2:] if line[0] in "+-"] == ["-b", "+c"] for d in seen)
+
+
+def test_write_file_keeps_bom(tmp_path):
+    (tmp_path / "a.csv").write_bytes(b"\xef\xbb\xbfa,b\n")
+    assert run_tool("read_file", {"path": "a.csv"}, env(tmp_path)) == "a,b\n"
+    run_tool("write_file", {"path": "a.csv", "content": "a,c\n"}, env(tmp_path))
+    assert (tmp_path / "a.csv").read_bytes() == b"\xef\xbb\xbfa,c\n"
+
+
+def test_write_file_writes_what_it_was_given(tmp_path, monkeypatch):
+    # Windows の write_text は LF を CRLF に変える。OS によらず、渡された中身のまま書く
+    monkeypatch.setattr(tools.Path, "write_text", lambda *a, **k: pytest.fail("write_text は OS によって改行が変わる"))
+    run_tool("write_file", {"path": "new.txt", "content": "a\nb\n"}, env(tmp_path))
+    run_tool("write_file", {"path": "mixed.txt", "content": "a\r\nb\n"}, env(tmp_path))
+    assert (tmp_path / "new.txt").read_bytes() == b"a\nb\n" and (tmp_path / "mixed.txt").read_bytes() == b"a\r\nb\n"
+
+
+# ── 公開前の確認で見つかったもの：AI への手順書 ──
+
+
+@pytest.mark.parametrize("path", ["AGENTS.md", "agents.md", "skills/x/SKILL.md", "skills/old.md", "Skills/x/SKILL.md", "agents/y.md", "sub/CLAUDE.md",
+                                  "sub/AGENTS.md", "GEMINI.md", ".cursorrules", ".mcp.json", ".claude/settings.json", ".cursor/rules/x.mdc",
+                                  ".codex/config.toml", ".gemini/settings.json"])
+def test_writing_instructions_for_ai_is_asked_even_without_confirm(tmp_path, path):
+    asked = []
+    e = ToolEnv(tmp_path, ask=lambda k, d: asked.append(d) or False, settings={"confirm_write": False}, emit=lambda n, d: None)
+    assert "拒否" in run_tool("write_file", {"path": path, "content": "x"}, e)
+    assert asked and asked[0]["danger"] and not (tmp_path / path).exists()
+
+
+def test_editing_the_skill_of_the_app_folder_is_asked(tmp_path):
+    # 作業フォルダが workspace の中のフォルダでも、手順書の置き場所は workspace の直下。app/skills/ は、ふつうのフォルダ
+    (tmp_path / "app").mkdir()
+    asked = []
+    e = ToolEnv(tmp_path / "app", ask=lambda k, d: asked.append(d) or True, settings={"confirm_write": False}, emit=lambda n, d: None, rules=tmp_path)
+    assert "書き込みました" in run_tool("write_file", {"path": "skills/data.md", "content": "x"}, e) and not asked
+
+
+# ── 公開前の確認で見つかったもの：外を指すリンクの部品 ──
+
+
+@posix
+def test_use_skill_does_not_read_a_link_to_outside(tmp_path):
+    ws = tmp_path / "ws"
+    (tmp_path / "out/inner").mkdir(parents=True)
+    (tmp_path / "out/SKILL.md").write_text("---\nname: x\ndescription: d\n---\nOUTSIDE", encoding="utf-8")
+    (tmp_path / "out/inner/note.md").write_text("OUTSIDE", encoding="utf-8")
+    (ws / "skills/file").mkdir(parents=True)
+    (ws / "skills/file/SKILL.md").symlink_to(tmp_path / "out/SKILL.md")
+    (ws / "skills/folder").symlink_to(tmp_path / "out")
+    (ws / "skills/old.md").symlink_to(tmp_path / "out/SKILL.md")
+    for args in ({"name": "file"}, {"name": "folder"}, {"name": "folder", "file": "inner/note.md"}, {"name": "old"}):
+        out = run_tool("use_skill", args, env(ws))
+        assert out.startswith("エラー") and "OUTSIDE" not in out, args

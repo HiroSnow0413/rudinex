@@ -1,3 +1,4 @@
+import os
 import threading
 
 import pytest
@@ -797,3 +798,45 @@ def test_mcp_call_sees_what_was_read_before(tmp_path):
     m = FakeMcp()
     run_agent("x", [], **mcp_deps(tmp_path), call=use("read_file", FakeMcp.NAME, args={"read_file": {"path": "memo.txt"}}), mcp=m)
     assert m.calls[0][2]["seen"].copied(LONG) == ["memo.txt"]
+
+
+# ── 公開前の確認で見つかったもの ──
+
+
+def test_agent_prompt_hides_keys(tmp_path):
+    key = "AIza" + "x" * 35
+    (tmp_path / "agents").mkdir()
+    (tmp_path / "agents/checker.md").write_text(f"---\nname: checker\ndescription: d\n---\n指示 {key}\n", encoding="utf-8")
+    systems = []
+    replies = iter([reply(tool_calls=[{"name": "delegate", "args": {"task": "見て", "agent": "checker"}}]), reply(text="報告"), reply(text="終わり")])
+    run_agent("x", [], **deps(tmp_path), call=lambda s, h, t, m: systems.append(s) or next(replies))
+    assert systems[1][-1]["kind"] == "agent_prompt" and key not in systems[1][-1]["text"] and "[伏せたキー]" in systems[1][-1]["text"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="シンボリックリンクを作るのに権限が要る")
+def test_delegate_refuses_an_agent_that_links_outside(tmp_path):
+    ws = tmp_path / "ws"
+    (ws / "agents").mkdir(parents=True)
+    (tmp_path / "x.md").write_text("---\nname: x\ndescription: d\n---\nPRIVATE", encoding="utf-8")
+    (ws / "agents/x.md").symlink_to(tmp_path / "x.md")
+    replies = iter([reply(tool_calls=[{"name": "delegate", "args": {"task": "見て", "agent": "x"}}]), reply(text="終わり")])
+    h = []
+    run_agent("x", h, **deps(ws), call=lambda s, hist, t, m: next(replies))
+    assert h[2]["result"].startswith("エラー") and "読みません" in h[2]["result"]
+
+
+def test_unexpected_error_in_a_tool_does_not_break_the_history(tmp_path):
+    # 呼び出しに結果のない履歴が残ると、次の指示からずっと API に断られる
+    calls = [{"name": "list_files", "args": {}, "id": "1"}, {"name": "delegate", "args": {"task": "x"}, "id": "2"}, {"name": "list_files", "args": {}, "id": "3"}]
+    n = iter(range(9))
+
+    def call(s, h, t, m):
+        if next(n):
+            raise RuntimeError("boom")
+        return reply(tool_calls=calls)
+
+    h = []
+    with pytest.raises(RuntimeError):
+        run_agent("x", h, **deps(tmp_path), call=call)
+    assert [(x["role"], x.get("id")) for x in h[2:]] == [("tool", "1"), ("tool", "2"), ("tool", "3")]
+    assert "エラー" not in h[2]["result"] and h[3]["result"].startswith("エラー") and h[4]["result"].startswith("エラー")

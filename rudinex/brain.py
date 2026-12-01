@@ -24,7 +24,8 @@ from google import genai
 from google.genai import errors, types
 
 from rudinex import chatgpt
-from rudinex.parts import load_agents, load_skills
+from rudinex.parts import NOT_READ, load_agents, load_skills, read_part
+from rudinex.safety import redact, reveal
 
 # 画面で選べるモデル。会社ごとに、性能と料金の違う2つを並べて、トークン数と値段を比べられるようにしています。
 MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gpt-6.1-sol", "gpt-6-luna"]
@@ -33,7 +34,7 @@ MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gpt-6.1-sol", "gpt-6-lun
 # 2026-11-26 に、Gemini（Antigravity CLI）に Vertex AI の公式料金ページ（global エンドポイント、200K トークン以下）を
 # 読ませて得た値です。2026-11-27 に Gemini API の料金ページ（有料枠の Standard）も読ませ、同じ値でした。
 # OpenAI の2つは、2026-11-27 に OpenAI の公式料金ページ（Standard、272K トークン以下）をエージェントに読ませて得た値です。
-# 2026-12-01 に読ませ直し、4つとも同じ値でした（Vertex AI のページだけは読めず）。人の目ではまだ確かめていません。授業の前に、下の PRICE_PAGES の公式ページで確かめてください。
+# 2026-12-01 に、人が公式ページで確かめました。授業の前に、下の PRICE_PAGES の公式ページでもう一度確かめてください。
 # 表にないモデルは、画面に「料金未設定」と出ます。
 PRICES: dict[str, tuple[float, float, float] | None] = {
     "gemini-3.8-flash": (0.75, 0.075, 3.75),  # 2026-12-31 までの導入価格
@@ -193,7 +194,8 @@ def build_system_prompt(workspace: Path, folder: str = "", with_agents: bool = F
             text = PROJECT_AGENTS_MD.format(name=name, text=project["agents_md"])
             sections.append({"kind": "agents_md", "label": f"AGENTS.md（{name}）", "text": text})
     elif agents_md.is_file():
-        sections.append({"kind": "agents_md", "label": "AGENTS.md", "text": agents_md.read_text(encoding="utf-8-sig")})
+        text = read_part(workspace, agents_md)
+        sections.append({"kind": "agents_md", "label": "AGENTS.md", "text": NOT_READ if text is None else text})
     skills = load_skills(workspace) if with_skills else {}
     if skills:
         lines = [f"- {name}: {skill['description']}" for name, skill in skills.items()]
@@ -204,7 +206,12 @@ def build_system_prompt(workspace: Path, folder: str = "", with_agents: bool = F
         lines = [f"- {name}: {a['description']}" for name, a in agents.items()]
         text = "任せられるサブエージェント（delegate の agent に名前を書くと、その相手に任せる。省くと、名前のないサブエージェントに任せる）:\n" + "\n".join(lines)
         sections.append({"kind": "agents_index", "label": "サブエージェントの一覧", "text": text})
-    return sections
+    return [section(**s) for s in sections]
+
+
+def section(kind: str, label: str, text: str) -> dict:
+    """台本の1つの部分。取り込んだ手順書もあるので、キーを伏せ、見えない文字を印に変えてから入れる。"""
+    return {"kind": kind, "label": label, "text": redact(reveal(text)[0])[0]}
 
 
 # ── 履歴の変換 ──────────────────────────────────────────
@@ -254,7 +261,10 @@ def _get_client() -> genai.Client:
     """最初に呼ばれたときに Client を作る。認証の方式は .env の環境変数で決まる（キーはコードに書かない）。"""
     global _client
     if _client is None:
-        _client = genai.Client(http_options=types.HttpOptions(timeout=TIMEOUT_SECONDS * 1000))  # ミリ秒で渡す
+        # API キー方式のキーは、渡して決める（SDK に任せると、シェルに GOOGLE_API_KEY があるとき、［設定］で入れたキーの代わりに使われる）
+        key = os.getenv("GEMINI_API_KEY") if auth_method() == "api_key" else None
+        _client = genai.Client(http_options=types.HttpOptions(timeout=TIMEOUT_SECONDS * 1000),  # ミリ秒で渡す
+                               **({"api_key": key} if key else {}))
     return _client
 
 

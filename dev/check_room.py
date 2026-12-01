@@ -2704,6 +2704,81 @@ def check_token_hidden(r: Room):
     r.errors.clear()  # 合言葉が違うときの 403 は、ここでは正しい
 
 
+@check
+def check_server_gone(r: Room):
+    # サーバーが止まっているのに、何も言わずに固まらない。書いた指示も消えない
+    r.open()
+    r.server.shutdown()
+    r.server.server_close()
+    r.page.fill("#input", "止まったあとの指示")
+    r.page.click("#send")
+    r.until("document.querySelector('.banner')?.textContent.includes('つながりません')", why="サーバーが止まっていることを知らせない")
+    assert r.page.input_value("#input") == "止まったあとの指示", "書いた指示が消えた"
+    assert r.page.locator(".msg.user").count() == 0, "送れなかった指示が、送ったように残っている"
+    assert r.page.is_disabled("#stop") and not r.page.is_disabled("#send"), "動いている表示のまま"
+    r.page.click("#open-folder")  # ほかの操作でも、例外で止まらない
+    r.page.wait_for_timeout(300)
+    r.errors[:] = [e for e in r.errors if "ERR_CONNECTION" not in e]  # わざとつながらなくした分
+
+
+@check
+def check_refused_chat_keeps_text(r: Room):
+    r.open()
+    r.session.running = True  # 別のタブが動かしている
+    r.page.fill("#input", "断られる指示")
+    r.page.click("#send")
+    r.until("document.querySelector('.note.warn') !== null", why="断られた理由が出ない")
+    r.until("document.querySelector('#input').value === '断られる指示' && !document.querySelector('.msg.user')", why="断られた指示が消えた")
+    r.session.running = False
+    r.errors[:] = [e for e in r.errors if "status of 409" not in e]  # わざと断られた分
+
+
+@check
+def check_other_tab_running(r: Room):
+    # 別のタブで送った指示でも、動いている表示になる（［送る］を押して断られないように）
+    r.open()
+    r.emit("step", step=1, max_steps=10)
+    r.until("document.querySelector('#send').disabled && !document.querySelector('#stop').disabled", why="別のタブの指示で、動いている表示にならない")
+    r.emit("idle")
+    r.until("!document.querySelector('#send').disabled && document.querySelector('#stop').disabled", why="終わっても、動いている表示のまま")
+
+
+@check
+def check_stop_says_it_is_waiting(r: Room):
+    # AI の返事を待っている間は、すぐには止まらない。押せたことが分かるようにする
+    gate = threading.Event()
+    real, rudinex.server.run_agent = rudinex.server.run_agent, lambda *a, **k: gate.wait(20)
+    try:
+        r.open()
+        r.page.fill("#input", "やって")
+        r.page.click("#send")
+        r.until("!document.querySelector('#stop').disabled", why="［停止］が押せない")
+        r.page.click("#stop")
+        r.until("document.querySelector('#stop').disabled && document.querySelector('#messages').textContent.includes('止めています')",
+                why="［停止］を押したことが分からない")
+        r.emit("step", agent="sub", step=2, max_steps=5)
+        r.page.wait_for_timeout(300)
+        assert r.page.is_disabled("#stop"), "［停止］が、もう一度押せるように戻った"
+    finally:
+        gate.set()
+        r.until("!document.querySelector('#send').disabled", why="終わらない")
+        rudinex.server.run_agent = real
+
+
+@check
+def check_lost_connection(r: Room):
+    # 知らせの線が切れたままなら、案内を出す。つながり直したら消す
+    r.page.add_init_script("const ES = window.EventSource; window.EventSource = function (u) { return (window.__es = new ES(u)); };"
+                           "window.EventSource.CLOSED = ES.CLOSED;")
+    r.open()
+    r.page.evaluate("Object.defineProperty(window.__es, 'readyState', { value: 0, configurable: true }); window.__es.onerror();")
+    r.page.wait_for_timeout(1000)
+    assert r.page.locator(".banner").count() == 0, "一瞬切れただけで、案内を出した"
+    r.until("document.querySelector('.banner')?.textContent.includes('つながりません')", 8, "切れたままなのに、案内を出さない")
+    r.page.evaluate("window.__es.onopen()")
+    r.until("!document.querySelector('.banner') && !document.querySelector('#send').disabled", why="つながり直しても、案内が残る")
+
+
 def main(names: list[str]) -> int:
     with sync_playwright() as p:
         browser = p.chromium.launch()

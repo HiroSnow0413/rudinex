@@ -14,7 +14,7 @@ from typing import Callable
 
 from rudinex import brain, limits
 from rudinex.conversation import trim
-from rudinex.parts import load_agents, map_tools
+from rudinex.parts import NOT_READ, load_agents, map_tools
 from rudinex.safety import Approvals, Seen, inspect
 from rudinex.tools import ToolEnv, declarations, run_tool, tool_icon
 
@@ -134,7 +134,7 @@ def run_agent(
                                        with_search="search_files" in given, project=project,
                                        with_mcp=any(name.startswith("mcp__") for name in given))
     if profile:  # 台本の最後に、そのサブエージェントへの指示（役割）を足す
-        system.append({"kind": "agent_prompt", "label": f"サブエージェント {profile['name']} の指示", "text": profile["body"]})
+        system.append(brain.section("agent_prompt", f"サブエージェント {profile['name']} の指示", profile["body"]))
     history.append({"role": "user", "text": instruction})
 
     for step in range(1, max_steps + 1):
@@ -169,25 +169,30 @@ def run_agent(
             return reply["text"]
 
         # ④ 手足（道具）を動かし、結果を履歴に足す
-        for c in reply["tool_calls"]:
-            if stop.is_set():  # 停止が押されたら、残りの道具は動かさない（結果だけは AI に返す決まり）
-                history.append({"role": "tool", "name": c["name"], "result": "停止ボタンが押されたので、実行しませんでした。", "id": c.get("id")})
-                continue
-            owner = mcp.owner(c["name"]) if mcp and c["name"] in given else None  # 外のサーバーの道具なら {"server", "tool"}
-            where = {"mcp": owner} if owner else {}
-            say("tool_start", name=c["name"], args=c["args"], icon=tool_icon(rules, c["name"]), **where)
-            if c["name"] not in given:  # 渡していない道具は動かさない（説明書にない道具を、AI が呼ぶこともあるため）
-                result = f"エラー: {c['name']} は、渡されていない道具なので使えません。"
-            elif c["name"] == "delegate":
-                args = c["args"]
-                result = _delegate(str(args.get("task", "")), str(args.get("agent") or ""), emit=emit, approvals=approvals,
-                                   settings=settings, stop=stop, workspace=workspace, rules=rules, call=call, project=project, mcp=mcp, seen=seen)
-            else:
-                result = run_tool(c["name"], c["args"], env)
-            result = _guard(result, c["name"], say=say, approvals=approvals, settings=settings)  # 柵：AI に渡す前に調べる
-            _remember(seen, c, owner, result)
-            say("tool_end", name=c["name"], result=result, **where)  # 結果はまるごと（最後の書き置きまで見えるように）
-            history.append({"role": "tool", "name": c["name"], "result": result, "id": c.get("id")})
+        before = len(history)
+        try:
+            for c in reply["tool_calls"]:
+                if stop.is_set():  # 停止が押されたら、残りの道具は動かさない（結果だけは AI に返す決まり）
+                    history.append({"role": "tool", "name": c["name"], "result": "停止ボタンが押されたので、実行しませんでした。", "id": c.get("id")})
+                    continue
+                owner = mcp.owner(c["name"]) if mcp and c["name"] in given else None  # 外のサーバーの道具なら {"server", "tool"}
+                where = {"mcp": owner} if owner else {}
+                say("tool_start", name=c["name"], args=c["args"], icon=tool_icon(rules, c["name"]), **where)
+                if c["name"] not in given:  # 渡していない道具は動かさない（説明書にない道具を、AI が呼ぶこともあるため）
+                    result = f"エラー: {c['name']} は、渡されていない道具なので使えません。"
+                elif c["name"] == "delegate":
+                    args = c["args"]
+                    result = _delegate(str(args.get("task", "")), str(args.get("agent") or ""), emit=emit, approvals=approvals,
+                                       settings=settings, stop=stop, workspace=workspace, rules=rules, call=call, project=project, mcp=mcp, seen=seen)
+                else:
+                    result = run_tool(c["name"], c["args"], env)
+                result = _guard(result, c["name"], say=say, approvals=approvals, settings=settings)  # 柵：AI に渡す前に調べる
+                _remember(seen, c, owner, result)
+                say("tool_end", name=c["name"], result=result, **where)  # 結果はまるごと（最後の書き置きまで見えるように）
+                history.append({"role": "tool", "name": c["name"], "result": result, "id": c.get("id")})
+        finally:  # 想定外のエラーで抜けるときも、呼び出しと結果の数をそろえる（そろわない履歴は、次から API に断られる）
+            for c in reply["tool_calls"][len(history) - before:]:
+                history.append({"role": "tool", "name": c["name"], "result": "エラー: 想定外のエラーで、実行できませんでした。", "id": c.get("id")})
 
     say("limit", max_steps=max_steps)
     # 上限で止まっても、最後に書いた文章は返す（サブエージェントの報告が途中まででも親に届くように）
@@ -253,6 +258,8 @@ def _delegate(task: str, name: str, *, emit, approvals, settings, stop, workspac
         found = agents.get(name)
         if found is None:
             return f"エラー: {name} というサブエージェントはありません。あるのは: {', '.join(agents) or 'なし'}（agent を省くと、名前のないサブエージェントに任せます）"
+        if found["outside"]:
+            return f"エラー: {name} は使えません{NOT_READ}"
         mapped, _ = map_tools(found["tools"], [d["name"] for d in sub_tools(rules) + (mcp.declarations() if mcp else [])])  # Claude Code の名前（Read など）も読み替える
         profile = {
             "name": name,

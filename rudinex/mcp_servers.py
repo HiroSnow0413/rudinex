@@ -32,7 +32,7 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 
 from rudinex import folders, mcp
 from rudinex.parts import valid_name
-from rudinex.safety import OUTSIDE_REASON, SECRET_PATTERNS, SECRET_VALUES, Seen, arg_danger, danger, inspect, leaves, redact, refuse_args, reveal
+from rudinex.safety import FETCH_REASON, OUTSIDE_REASON, SECRET_PATTERNS, SECRET_VALUES, Seen, arg_danger, danger, inspect, leaves, redact, refuse_args, reveal
 
 STORE = Path.home() / ".config" / "rudinex" / "mcp.json"
 MAX_TEXT = 4000  # 貼れる長さ
@@ -320,7 +320,7 @@ def warnings(config: dict, writable: list[Path], program: str = "") -> list[str]
             out.append("版（pkg@1.2.3 など）が書いてありません。つなぐたびに最新のものを取ってきて動かすので、作者が中身を変えても気づけません。")
         if any(REPLACING_ENV.fullmatch(k) for k in given):
             out.append("動かすものを差し替えられる環境変数（" + "、".join(k for k in given if REPLACING_ENV.fullmatch(k)) + "）を渡します。")
-        out += [f"{r}。" for r in danger(shlex.join(words)) if r != OUTSIDE_REASON]
+        out += [f"{r}。" for r in danger(shlex.join(words)) if r not in (OUTSIDE_REASON, FETCH_REASON)]  # npx などは、版が固定かを上で見ている
     if any(PLACEHOLDER.search(x) for x in (*words, *given.values())):
         out.append("キーの値が、見本のままのようです。")
     return list(dict.fromkeys(out))

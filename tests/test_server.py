@@ -15,7 +15,7 @@ from urllib.parse import parse_qsl, urlparse
 
 import pytest
 
-from rudinex import brain, chatgpt, conversation, folders, mcp, mcp_servers, server
+from rudinex import brain, chatgpt, conversation, folders, mcp, mcp_servers, server, tools
 from rudinex.limits import LIMITS
 from rudinex.server import make_server
 
@@ -1579,7 +1579,7 @@ def test_mcp_warns_about_workspace_and_projects(srv, tmp_path):
     project.mkdir(exist_ok=True)
     folders.remember(project)
     for place in (srv.session.root, project):
-        res = request(srv, "POST", "/mcp/look", {"text": f"{sys.executable} '{place}/server.py'", "name": "mine"})
+        res = request(srv, "POST", "/mcp/look", {"text": f"{shlex.quote(sys.executable)} '{place}/server.py'", "name": "mine"})
         assert any("AI が書き換えられる" in w for w in json.loads(res.read())["warnings"]), place
 
 
@@ -1721,3 +1721,89 @@ def test_nohup_is_respected(tmp_path):
     finally:
         proc.kill()
         proc.communicate()
+
+
+# ── 公開前の確認で見つかったもの ──
+
+
+def test_env_file_wins_for_what_the_settings_write(tmp_path, monkeypatch):
+    # シェルに古いキーがあると、起動し直すたびに、［設定］で入れたキーの代わりに使われてしまう
+    for name in ("GEMINI_API_KEY", "OPENAI_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "RUDINEX_MODEL", "RUDINEX_LANG"):
+        monkeypatch.setenv(name, "shell")
+    (tmp_path / ".env").write_text("GEMINI_API_KEY=file\nOPENAI_API_KEY=\nGOOGLE_GENAI_USE_VERTEXAI=false\nRUDINEX_MODEL=file\n", encoding="utf-8")
+    server.load_env(tmp_path / ".env")
+    assert os.environ["GEMINI_API_KEY"] == "file" and os.environ["GOOGLE_GENAI_USE_VERTEXAI"] == "false"
+    assert os.environ["OPENAI_API_KEY"] == "shell"  # .env の空の行では消さない
+    assert os.environ["RUDINEX_MODEL"] == "shell"  # 1回だけ変えて起動できるように、ほかの項目は今までどおり
+
+
+def test_no_env_file_is_fine(tmp_path):
+    server.load_env(tmp_path / ".env")
+
+
+def start_with(tmp_path, monkeypatch, env, *args):
+    (tmp_path / ".env").write_bytes(env)
+    monkeypatch.setattr(server, "home_dir", lambda: tmp_path)
+    monkeypatch.delenv("RUDINEX_PORT", raising=False)
+    with pytest.raises(SystemExit) as e:
+        server.main(["--no-browser", *args])
+    monkeypatch.delenv("RUDINEX_PORT", raising=False)
+    return str(e.value)
+
+
+@pytest.mark.parametrize("value", ["abc", "70000", "-1", "8765.5"])
+def test_wrong_port_in_env_is_explained(tmp_path, monkeypatch, value):
+    monkeypatch.setenv("RUDINEX_PORT", "")  # .env から入った値が、テストのあとに残らないように
+    text = start_with(tmp_path, monkeypatch, f"RUDINEX_PORT={value}\n".encode())
+    assert "RUDINEX_PORT" in text and value in text
+
+
+def test_env_that_is_not_utf8_is_explained(tmp_path, monkeypatch):
+    text = start_with(tmp_path, monkeypatch, "# 設定\nRUDINEX_LANG=ja\n".encode("cp932"))
+    assert ".env" in text and "UTF-8" in text
+
+
+def test_wrong_port_on_the_command_line_is_explained(tmp_path, monkeypatch):
+    assert "70000" in start_with(tmp_path, monkeypatch, b"", "--port", "70000")
+
+
+@pytest.mark.parametrize("windows", [True, False])
+def test_second_rudinex_does_not_share_the_port_on_windows(tmp_path, monkeypatch, windows):
+    # Windows の SO_REUSEADDR は、待ち受け中のポートにも重ねて入れてしまう。macOS と Linux では、起動し直すのに要る
+    monkeypatch.setattr(server, "WINDOWS", windows)
+    s = make_server(0, tmp_path, TOKEN)
+    try:
+        assert bool(s.socket.getsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR)) is not windows
+    finally:
+        s.server_close()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX のシェルで確認")
+def test_closing_stops_the_running_command(tmp_path):
+    s = make_server(0, tmp_path, TOKEN)
+    e = tools.ToolEnv(tmp_path, ask=lambda k, d: True, settings={}, emit=lambda n, d: None, stop=s.session.stop)
+    t = threading.Thread(target=lambda: tools.run_tool("run_command", {"command": "echo $$ > pid; sleep 30"}, e), daemon=True)
+    t.start()
+    assert wait_until(lambda: (tmp_path / "pid").exists() and (tmp_path / "pid").read_text().strip())
+    s.server_close()
+    t.join(5)
+    assert s.session.stop.is_set() and not t.is_alive()
+    with pytest.raises(ProcessLookupError):
+        os.kill(int((tmp_path / "pid").read_text()), 0)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="ファイルの権限は POSIX だけ")
+def test_dev_server_log_is_only_for_the_owner(tmp_path, monkeypatch):
+    # ログには、画面の合言葉（?token=）が入る
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("dev_serve", Path(__file__).resolve().parent.parent / "dev" / "serve.py")
+    serve = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(serve)
+    log = tmp_path / "server.log"
+    log.write_text("old")
+    log.chmod(0o644)
+    monkeypatch.setattr(serve, "LOG_FILE", log)
+    with serve.open_log() as f:
+        f.write("new")
+    assert log.read_text() == "new" and log.stat().st_mode & 0o777 == 0o600

@@ -544,6 +544,47 @@ def test_arg_danger_gives_reasons():
         assert arg_danger({"q": good}) == [], good
 
 
+# ── 公開前の確認で見つかったもの ──
+
+def test_danger_knows_commands_that_show_all_variables():
+    for command in ["env", "env | sort", "cd a && env", "set", "set > a.txt", "export -p", "declare -x", "Get-ChildItem Env:", "dir env:",
+                    "gci env: | sort"]:
+        assert "環境変数の一覧を出します（キーが入っていることがあります）" in danger(command), command
+    assert arg_danger({"action": "set", "target": "env"}) == []  # 外の道具の引数の「set」は、コマンドではない
+
+
+def test_danger_knows_clipboard():
+    for command in ["pbpaste", "pbpaste > a.txt", "xclip -o", "xsel -b", "wl-paste", "Get-Clipboard"]:
+        assert "クリップボードの中身を読みます" in danger(command), command
+
+
+def test_danger_knows_commands_that_fetch_and_run():
+    for command in ["npx cowsay hi", "npx -y @playwright/mcp", "uvx ruff check", "bunx x", "pnpm dlx x", "yarn dlx x", "pipx run x", "uv tool run x",
+                    "npm exec x"]:
+        assert "ネットからプログラムを取ってきて動かすことがあります" in danger(command), command
+
+
+def test_danger_knows_more_ways_to_the_net():
+    for command in ["git clone https://a.example/x", "git fetch", "git pull", "git -C app pull", "git remote update", "git submodule update --init",
+                    "open 'https://a.example/?d=1'", "open https://a.example", "xdg-open https://a.example", "start https://a.example",
+                    "nslookup x.a.example", "dig a.example", "ping -c 1 a.example"]:
+        assert "ネットにつなぎます（中身を外に送れます）" in danger(command), command
+
+
+def test_danger_stays_quiet_on_similar_words():
+    for command in ["python -m venv env", "source env/bin/activate", "npm run set", "echo set", "set -e", "open index.html", "xdg-open .",
+                    "start index.html", "git log --grep pull", "git commit -m 'fetch data'", "cat npx.md", "echo ping", "python ping.py",
+                    "node set.js", "npm start", "npm run dig", "ls env", "env FOO=1 python app.py"]:
+        assert danger(command) == [], (command, danger(command))
+
+
+def test_danger_is_not_slow_on_made_up_commands():
+    for command in ["open " * 40_000, "curl " * 40_000, "chmod " * 40_000, "del " * 40_000, "rmdir " * 40_000, "remove-item " * 20_000, "git -a b " * 20_000, ";" + " " * 200_000, "env" + "\n" * 100_000 + "x"]:
+        start = time.monotonic()
+        danger(command)
+        assert time.monotonic() - start < 2, command[:20]
+
+
 if __name__ == "__main__":  # 素の python で実行したとき：test_ で始まる関数を順に動かす
     import tempfile
     from inspect import signature  # 柵の inspect と名前がぶつからないように

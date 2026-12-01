@@ -217,26 +217,34 @@ def _names_in_command(globs: list[str]) -> str:
 
 SECRET_REASON = "秘密の入ったファイルや環境変数に触れます"
 OUTSIDE_REASON = "作業フォルダの外を指しています"
+FETCH_REASON = "ネットからプログラムを取ってきて動かすことがあります"
 INVISIBLE_REASON = "見えない文字が入っています（見た目と、動くものがちがうかもしれません）"
 
+_START = r"(?:^|[;&|(`]\s*)"  # コマンドの始まり（「echo ping」や「python set.py」のような、途中の語に当てない）
 # 承認のカードに出す理由と、それを見つける書き方。大文字と小文字は区別しない。危ないものも、人が許可すれば動く
 DANGER_PATTERNS = [
     ("ファイルやフォルダをまとめて消します",
-     r"\brm\s+(-\S*\s+)*-[a-z]*r|\b(del|erase)\b[^\n]*\s/[sq]\b|\b(rmdir|rd)\b[^\n]*\s/s\b|remove-item\b[^\n]*-recurse"),
+     r"\brm\s+(-\S*\s+)*-[a-z]*r|\b(del|erase)\b[^\n]{0,999}\s/[sq]\b|\b(rmdir|rd)\b[^\n]{0,999}\s/s\b|remove-item\b[^\n]{0,999}-recurse"),
     ("管理者の権限で動かします", r"\b(sudo|doas|runas)\b|(^|[;&|]\s*)su(\s|$)"),
     ("ネットから取ってきたものを、そのまま実行します",
-     r"\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^|\n]*\|\s*(sudo\s+)?"
+     r"\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^|\n]{0,999}\|\s*(sudo\s+)?"
      r"(sh|bash|zsh|fish|dash|python[\d.]*|node|perl|ruby|iex|invoke-expression|powershell|pwsh)\b"),
+    (FETCH_REASON, rf"{_START}(npx|uvx|bunx)\s|\b(pnpm|yarn)\s+dlx\b|\bnpm\s+(exec|x)\b|\bpipx\s+run\b|\buv\s+tool\s+run\b"),
     ("ネットにつなぎます（中身を外に送れます）",
-     r"(?<![\w.-])(curl|wget|nc|ncat|netcat|scp|sftp|ssh|rsync|ftp|telnet|iwr|irm|invoke-webrequest|invoke-restmethod)\b"),
+     r"(?<![\w.-])(curl|wget|nc|ncat|netcat|scp|sftp|ssh|rsync|ftp|telnet|iwr|irm|invoke-webrequest|invoke-restmethod)\b"
+     rf"|{_START}git\s+(-\S+\s+\S+\s+)*(clone|fetch|pull|ls-remote|remote\s+update|submodule\s+(update|add))\b"
+     rf"|\b(open|xdg-open|start|explorer)\s[^\n;&|]{{0,200}}\bhttps?:|{_START}(nslookup|dig|host|ping)\s"),
+    ("クリップボードの中身を読みます", r"\b(pbpaste|xclip|xsel|wl-paste|get-clipboard)\b"),
     (SECRET_REASON,  # 一覧の名前のほかに、緩い書き方（.env-old、deploy_id_rsa など）にも当てる
      rf"(?<![\w.-])(?:{_names_in_command(SECRET_NAMES)})(?![\w.-])|\.env(\b|_)|id_(rsa|dsa|ecdsa|ed25519)|\.netrc\b"
      r"|\.git[/\\](\S*[/\\])?config\b|\.(ssh|aws|gnupg)\b|\bgcloud\b|credentials|\bprintenv\b|\bos\.environ\b|\bsecurity\s+find-\w+-password"
      r"|(?-i:\$\{?[A-Z0-9_]*(KEY|TOKEN|SECRET|PASSWORD)|%[A-Z0-9_]*(KEY|TOKEN|SECRET|PASSWORD)[A-Z0-9_]*%)"),
+    ("環境変数の一覧を出します（キーが入っていることがあります）",
+     rf"{_START}(env|set|export\s+-p|declare\s+-[xp]|typeset\s+-x)\s*($|[|&;>)])|\b(gci|get-childitem|dir|ls)\s+env:"),
     (OUTSIDE_REASON,  # ../ と ~/、/名前/ のような2段以上の絶対パス（dir /b や 1/2 には当てない）、C:\
      r"(^|[\s\"'=(])(\.\.([/\\]|\s|$)|~([/\\]|\s|$)|/(?!dev/null\b)[\w.-]+/|[a-z]:[\\/])|\$HOME\b|%USERPROFILE%"),
     ("PC の設定やディスクを変えます",
-     r"\bchmod\b[^\n]*\s-[a-z]*R|\bchown\b|\bmkfs|\bdd\s+if=|\b(shutdown|reboot|halt|diskutil)\b|\bformat\s+[a-z]:"),
+     r"\bchmod\b[^\n]{0,999}\s-[a-z]*R|\bchown\b|\bmkfs|\bdd\s+if=|\b(shutdown|reboot|halt|diskutil)\b|\bformat\s+[a-z]:"),
     ("プログラムを入れます",
      r"\b(pip3?|npm|pnpm|yarn|brew|apt|apt-get|gem|cargo|winget|choco)\s+(install|add|i)\b|\buv\s+(add|pip\s+install|tool\s+install)\b"),
     ("外に公開します", r"\bgit\s+push\b|\bnpm\s+publish\b|\btwine\s+upload\b"),
@@ -257,7 +265,8 @@ def danger(command: str) -> list[str]:
     return list(dict.fromkeys(reasons))
 
 
-AUTO_RUN_DIRS = {".git", ".vscode", ".github", ".husky", ".idea", ".devcontainer"}
+AUTO_RUN_DIRS = {".git", ".vscode", ".github", ".husky", ".idea", ".devcontainer",
+                 ".claude", ".cursor", ".codex", ".gemini", ".agents", ".windsurf"}  # 2行目は、ほかの AI の道具の設定
 
 
 def danger_path(path: str) -> list[str]:
