@@ -33,7 +33,7 @@ MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gpt-6.1-sol", "gpt-6-lun
 # 2026-11-26 に、Gemini（Antigravity CLI）に Vertex AI の公式料金ページ（global エンドポイント、200K トークン以下）を
 # 読ませて得た値です。2026-11-27 に Gemini API の料金ページ（有料枠の Standard）も読ませ、同じ値でした。
 # OpenAI の2つは、2026-11-27 に OpenAI の公式料金ページ（Standard、272K トークン以下）をエージェントに読ませて得た値です。
-# 人の目ではまだ確かめていません。授業の前に、下の PRICE_PAGES の公式ページで確かめてください。
+# 2026-12-01 に読ませ直し、4つとも同じ値でした（Vertex AI のページだけは読めず）。人の目ではまだ確かめていません。授業の前に、下の PRICE_PAGES の公式ページで確かめてください。
 # 表にないモデルは、画面に「料金未設定」と出ます。
 PRICES: dict[str, tuple[float, float, float] | None] = {
     "gemini-3.8-flash": (0.75, 0.075, 3.75),  # 2026-12-31 までの導入価格

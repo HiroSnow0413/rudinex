@@ -151,7 +151,7 @@ POST {つなぎ先}/responses
 
 - `output` の中の `message` の文章をつないで `text` にする。
 - `function_call` を `tool_calls` にする（`name`、`arguments` は JSON の文字列なので dict に直す、`call_id` を `id` に）。`arguments` が JSON として読めなければ `{}` にする（道具が「引数が足りません」と返し、AI が言い直せる）。
-- `usage`：`input_tokens` を入力、`input_tokens_details.cached_tokens` をキャッシュ、`output_tokens_details.reasoning_tokens` を思考、`output_tokens` から思考を引いたものを出力にする（OpenAI の `output_tokens` は思考を含むため。今の料金の計算は、出力と思考を足して出力の単価を掛ける）。`usage` がなければ 0。
+- `usage`：`input_tokens` を入力、`input_tokens_details.cached_tokens` をキャッシュ、`output_tokens_details.reasoning_tokens` を思考、`output_tokens` から思考を引いたものを出力にする（OpenAI の `output_tokens` は思考を含むため。今の料金の計算は、出力と思考を足して出力の単価を掛ける）。`usage` がなければ 0。2026-12-01 に、キャッシュへの書き込み（`written`）を足した（`design-cost.md`）。
 - `raw`：`{"model": モデル名, "output": output}` を持つ（次の手番で、推論ごと送り返すため）。
 - `finish_reason`：`status` が `completed` でなければ、その `status`（と `incomplete_details.reason`）。
 

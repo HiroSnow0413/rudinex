@@ -426,6 +426,49 @@ def check_reconnect_resets(r: Room):
     r.until("!(" + BUBBLE_SHOWN + ")", 2.0, "つなぎ直したあとも、答え済みの吹き出しが残っている")
 
 
+CHIP = "getComputedStyle(document.querySelector('#price-link'))"
+HEADER = "document.querySelector('header').getBoundingClientRect().height"
+
+
+@check
+def check_price_chip(r: Room):
+    # 金額の横の「推定」は、札（チップ）にして目立たせる。押すと料金表が開くのは、今までどおり
+    r.page.set_viewport_size({"width": 1440, "height": 900})
+    r.open()
+    assert r.page.evaluate(HEADER) < 60, "幅 1440px で、起動したときの上の帯が2段になる"
+    r.page.set_viewport_size({"width": 1280, "height": 900})
+    r.emit("totals", input=90_000, cached=0, output=10_000, thoughts=0, cost_usd=0.123, cost_jpy=18.5)
+    r.until("document.querySelector('#tot-cost').textContent === '¥18.5'", why="料金が出ない")
+    assert r.page.text_content("#price-link") == "推定" and "chip" in (r.attr("#price-link", "class") or "").split(), "「推定」が札でない"
+    assert r.page.evaluate(CHIP + ".backgroundColor") == "rgb(241, 194, 50)", "札の地が黄色でない"
+    assert r.page.evaluate(CHIP + ".color") == "rgb(38, 53, 94)" and r.page.evaluate(CHIP + ".textDecorationLine") == "none"
+    assert float(r.page.evaluate(CHIP + ".borderTopLeftRadius").rstrip("px")) >= 8, "札の角が丸くない"
+    assert int(r.page.evaluate(CHIP + ".fontWeight")) >= 700, "札の字が太くない"
+    assert "cloud.google.com" in (r.attr("#price-link", "href") or "") and "推定" in (r.attr("#price-link", "title") or ""), "札から料金表が開かない"
+    with_chip = r.page.evaluate(HEADER)
+    cost, chip = r.page.locator("#tot-cost").bounding_box(), r.page.locator("#price-link").bounding_box()
+    assert abs((cost["y"] + cost["height"] / 2) - (chip["y"] + chip["height"] / 2)) <= 4, f"札が、金額と同じ高さに並んでいない: {cost} / {chip}"
+    r.shot()
+    r.page.evaluate("document.querySelector('#price-link').classList.remove('chip')")
+    assert r.page.evaluate(HEADER) == with_chip, "札にしたことで、上の帯の高さが変わっている"
+
+
+@check
+def check_cost_table(r: Room):
+    # 料金の表に、キャッシュに書き込んだ分も出す（金額の計算をたどれるように）。前に保存した会話の行には、その数がない
+    r.open()
+    r.emit("usage", step=1, model="gpt-6-luna", input=12_000, cached=4_000, written=7_000, output=10, thoughts=0, cost_usd=0.1, cost_jpy=15.0)
+    r.emit("usage", step=2, model="gemini-3.8-flash", input=1_000, cached=0, output=10, thoughts=0, cost_usd=0.1, cost_jpy=15.0)
+    r.page.evaluate("select('model')")
+    table = "[...document.querySelectorAll('#inspector table tr')].map((tr) => [...tr.children].map((c) => c.textContent))"
+    r.until(table + ".length === 3", why="表に2行ない")
+    head, gpt, gemini = r.page.evaluate(table)
+    assert head[2:5] == ["入力", "うちキャッシュ", "うち書き込み"], f"表の列が違う: {head}"
+    assert gpt[2:5] == ["12,000", "4,000", "7,000"] and gemini[2:5] == ["1,000", "0", "0"], f"表の数が違う: {gpt} / {gemini}"
+    assert "1.25 倍" in r.page.inner_text("#inspector"), "書き込みの料金の説明がない"
+    r.shot()
+
+
 CHECK_KEY = "AIzaCHECK_key-0123456789"
 
 
@@ -1736,6 +1779,13 @@ def check_plan_cost(r: Room):
     r.until(MODEL_TAG + " === 'モデル：ChatGPT プラン'", why="ロボットの札がプランにならない")
     r.until("document.querySelector('#price-link').textContent === 'Manage usage'", why="帯のリンクが Manage usage にならない")
     assert r.attr("#price-link", "href") == USAGE_URL
+    assert "chip" not in (r.attr("#price-link", "class") or "").split(), "推定ではない Manage usage が、札になっている"
+    r.page.select_option("#model", "gemini-3.8-flash")  # 切り替えるたびに、札とリンクが替わる
+    r.until("document.querySelector('#price-link').classList.contains('chip') && document.querySelector('#price-link').textContent === '推定'",
+            why="Gemini に戻したのに、札に戻らない")
+    r.page.select_option("#model", "gpt-6-luna")
+    r.until("!document.querySelector('#price-link').classList.contains('chip')", why="プランに戻したのに、札のまま")
+    wait_for(lambda: r.session.settings["model"] == "gpt-6-luna", "プランのモデルに戻せない")
     r.session.turn = 1  # 1つ目の指示の中のステップとして流す
     r.emit("usage", step=1, model="gpt-6-luna", input=100, cached=0, output=10, thoughts=5, cost_usd=0.0, cost_jpy=0.0, plan=True)
     r.page.evaluate("select('model')")

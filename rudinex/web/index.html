@@ -64,7 +64,7 @@
     grid-column: 1 / -1;
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: 14px 10px;  /* 横を詰めて、幅 1440px で1段に収める */
     flex-wrap: wrap;
   }
   .logo { font-size: 22px; font-weight: 700; letter-spacing: .02em; margin-right: 4px; }
@@ -74,6 +74,8 @@
   .meter b { font-size: 18px; }
   .meter span { color: var(--ink-soft); font-size: 13px; }
   .meter a { font-size: 13px; color: var(--blue); }
+  .meter a.chip { padding: 0 10px; border: 2px solid var(--ink); border-radius: 999px; background: var(--yellow); color: var(--ink); font-weight: 700; line-height: 18px; text-decoration: none; }  /* 請求額ではなく推定だと、ひと目で分かるように */
+  .meter a.chip[href]:hover { background: var(--paper); }
 
   /* ── 設定 ── */
   dialog.settings { --pad-y: 18px; --pad-x: 22px; width: min(34rem, calc(100vw - 32px)); padding: var(--pad-y) var(--pad-x); border: 3px solid var(--ink); background: var(--paper); color: var(--ink); }
@@ -421,7 +423,7 @@
     </label>
     <div class="meter win" title="この起動からの合計。料金は有料枠の単価で計算した推定です">
       <span>合計</span><b id="tot-tokens">0</b><span>トークン</span>
-      <b id="tot-cost">¥0</b><a id="price-link" target="_blank" rel="noopener noreferrer" title="公式の料金表を開きます">推定</a>
+      <b id="tot-cost">¥0</b><a id="price-link" class="chip" target="_blank" rel="noopener noreferrer" title="請求額ではなく、推定です。公式の料金表を開きます">推定</a>
     </div>
     <div class="spacer"></div>
     <button class="btn" id="reset" title="会話を消して、最初からにします。保存した会話も消えます">会話をリセット</button>
@@ -1060,12 +1062,13 @@ function renderInspector() {
       for (let turn = lastTurn(); turn >= 1; turn--) {
         if (S.usage.some((u) => u.turn === turn)) el.append(h("div", { class: "log-item" }, `指示 ${turn}：${costText(turnCost(turn))}`));
       }
-      const t = h("table", {}, h("tr", {}, ...["", "モデル", "入力", "うちキャッシュ", "出力", "思考", "料金（推定）"].map((x) => h("th", {}, x))));
+      const t = h("table", {}, h("tr", {}, ...["", "モデル", "入力", "うちキャッシュ", "うち書き込み", "出力", "思考", "料金（推定）"].map((x) => h("th", {}, x))));
       for (const u of S.usage) {
         t.append(h("tr", {}, h("td", {}, whoTag(u.agent), `指示 ${u.turn}・${u.compact ? "要約" : "Step " + u.step}`), h("td", {}, u.model), h("td", {}, fmt(u.input)),
-          h("td", {}, fmt(u.cached)), h("td", {}, fmt(u.output)), h("td", {}, fmt(u.thoughts)), h("td", {}, stepCost(u))));
+          h("td", {}, fmt(u.cached)), h("td", {}, fmt(u.written)), h("td", {}, fmt(u.output)), h("td", {}, fmt(u.thoughts)), h("td", {}, stepCost(u))));
       }
-      el.append(h("div", { class: "scroll-x" }, t), h("p", { class: "hint" }, "思考トークンは、答えを出す前にモデルが考えた分です。出力と同じ単価で課金されます。"));
+      el.append(h("div", { class: "scroll-x" }, t), h("p", { class: "hint" }, "思考トークンは、答えを出す前にモデルが考えた分です。出力と同じ単価で課金されます。"),
+        h("p", { class: "hint" }, "「うちキャッシュ」は、前に送った分を使い回した入力で、安くなります。「うち書き込み」は、次に使い回すためにしまった入力で、ふつうの入力の 1.25 倍です（数を返すのは OpenAI だけ）。"));
     }
   } else if (id === "prompt") {
     el.append(S.lastPrompt ? h("pre", {}, S.lastPrompt) : h("p", { class: "hint" }, "まだ指示を送っていません。"));
@@ -1474,7 +1477,8 @@ function updatePriceLink() {
   const a = $("price-link");
   if (url) a.href = url; else a.removeAttribute("href");
   a.textContent = planModel() ? "Manage usage" : "推定";  // プランなら、料金表ではなく ChatGPT の使用量の画面
-  a.title = planModel() ? "ChatGPT の使用量の画面を開きます" : "公式の料金表を開きます";
+  a.title = planModel() ? "ChatGPT の使用量の画面を開きます" : "請求額ではなく、推定です。公式の料金表を開きます";
+  a.classList.toggle("chip", !planModel());
 }
 // /state を読み込んでいる間に届いた知らせは、ここにためておき、描き直したあとで足し込む
 let buffered = null;
