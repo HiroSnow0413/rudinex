@@ -25,6 +25,7 @@ PC 全体に触れられます（たとえば「cat ../.env」で設定ファイ
 import difflib
 import fnmatch
 import os
+import posixpath
 import re
 import threading
 import unicodedata
@@ -86,7 +87,8 @@ REDACTED = "[伏せたキー]"
 # よくある形のキー（学ぶ人が自分のアプリに入れたキーも、画面に映さないため）
 SECRET_PATTERNS = [
     re.compile(r"(?<![0-9A-Za-z])AIza[0-9A-Za-z_-]{35}"),  # Google の API キー
-    re.compile(r"(?<![0-9A-Za-z])sk-[0-9A-Za-z_-]{20,}"),  # OpenAI などのキー（risk-… のような語の途中では当てない）
+    # OpenAI などのキー（risk-… のような語の途中と、sk-fading-circle-container のような、英小文字の語だけの名前には当てない）
+    re.compile(r"(?<![0-9A-Za-z])sk-(?!(?:[a-z]{1,15}[-_]{1,2}){1,9}[a-z]{1,15}(?![0-9A-Za-z_-]))[0-9A-Za-z_-]{20,}"),
     # 秘密鍵。次の BEGIN を越えて END を探さない（BEGIN を並べた文で、長さの2乗の時間がかかるため）
     re.compile(r"-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----(?:(?!-----BEGIN ).)*?-----END [A-Z ]{0,40}PRIVATE KEY-----", re.DOTALL),
     re.compile(r"ya29\.[0-9A-Za-z_-]{20,}"),  # Google のアクセストークン（gcloud auth print-access-token）
@@ -240,6 +242,7 @@ def _names_in_command(globs: list[str]) -> str:
 
 SECRET_REASON = "秘密の入ったファイルや環境変数に触れます"
 OUTSIDE_REASON = "作業フォルダの外を指しています"
+DATABASE_REASON = "データベースの中身を消します"
 FETCH_REASON = "ネットからプログラムを取ってきて動かすことがあります"
 INVISIBLE_REASON = "見えない文字が入っています（見た目と、動くものがちがうかもしれません）"
 
@@ -251,6 +254,7 @@ _END = r"(?=[ \t]*(?:$|[|&;>)`}]|\d>))"  # コマンドの終わり（引数が�
 # 前の引数を飛ばして、次の引数の頭まで。; や | の先の別のコマンド、# のあとの覚え書きへは進まない。2>/dev/null と > a.txt は1つに数える
 _WORDS = r"(?:[ \t]++(?:\d?>>?(?:&\d|[ \t]*+[^\s;|&<>]++)|(?!#)[^\s;|&<>]++)){0,40}?[ \t]++[\"']?"
 _STOP = r"(?=[\s;|&<>)\"'`]|$)"  # 引数の終わり
+_ARGS = r"(?:[ \t]++[^\s;|&]++){0,20}?[ \t]++"  # 間の引数を飛ばす
 _VALUE = r"(?:\"[^\"\n]{0,200}+\"|'[^'\n]{0,200}+'|[^-\s\"']\S*+)"  # オプションの値（"my app" のように、空白が入ることもある）
 _NAME = r"\\?[\"'][^\"'\n]{0,200}+[\"']"  # プログラムの1行の中の、そのまま書いた名前
 _RM = r"(?:g?rm|srm|unlink|shred|truncate(?=[ \t]+-))(?:\.exe)?"
@@ -259,6 +263,10 @@ _GIT = (r"(?<![\w.-])git(?:\.exe)?[\"']?[ \t]++"  # git -C app のような、�
         r"|(?!(?:-c|--git-dir|--work-tree|--namespace)[ \t])-\S++[ \t]++){0,8}?")
 _PATH = (rf"(?:(?<!\s-b )(?:\.{{1,2}}(?:/\S*)?|:[/(!^]\S*|[^\s;|&<>]*(?:[*?][^\s;|&<>]*|/{_STOP}|\.(?!x{_STOP})[a-z]\w*))"  # ブランチの名前でなく、ファイルの場所に見えるもの
          rf"|--(?:ours|theirs)){_STOP}")
+# 外の場所：/ の下の、よく知られた名前。/Users と /users（アプリの道の名前によくある）は分ける
+_TOPS = (r"(?:(?-i:Users|Volumes|Library|System|Applications|Network)"
+         r"|etc|var|tmp|private|opt|usr|s?bin|mnt|srv|proc|root|cores|home|media|sys)")
+_PLACES = r"(?:USERPROFILE|(?:LOCAL)?APPDATA|HOMEPATH|HOMEDRIVE|PROGRAM(?:FILES|DATA)|SYSTEMROOT|WINDIR|TE?MP|PUBLIC)"
 DELETE_REASON = "ファイルやフォルダをまとめて消します"  # 名前を1つずつ書いた rm a.txt は、まとめてではないので当てない
 DISCARD_REASON = "git の変更やコミットを捨てます（元に戻せないことがあります）"
 
@@ -277,10 +285,14 @@ DANGER_PATTERNS = [
     (DELETE_REASON,  # 一覧を渡して消す（find -delete、xargs rm、gci | ri）、写し先にないものを消す
      r"(?<![\w.-])g?find[\"']?(?:[ \t]++\S++){0,100}?[ \t]++-delete\b"
      r"|(?<![\w.-])(?:g?xargs|parallel|fd(?:find)?(?:[ \t]++\S++){0,30}?[ \t]++(?:-x|--exec(?:-batch)?)(?=[ \t=]))"
-     rf"(?:[ \t]++(?:(?-i:-[0-9a-zA-Z]*[nPILdsEJRaj])[ \t]++{_VALUE}|--\w[\w-]*[ \t]++\d+|-\S*+)){{0,10}}?(?:[ \t]++|=)[\"']?(?:\S*/)?{_RM}(?![\w.-])"
+     rf"(?:[ \t]++(?:(?-i:-[0-9a-zA-Z]*[nPILdsEJRaj])[ \t]++{_VALUE}|--\w[\w-]*[ \t]++\d+|-\S*+)){{0,10}}?(?:[ \t]++|=)[\"']?(?:env[ \t]++(?:\w++=\S*+[ \t]++)?)?(?:\S*/)?{_RM}(?![\w.-])"
      r"|(?<!\|)\|\s{0,99}+(?:remove-item|(?:%|foreach(?:-object)?)[ \t]+delete)(?![\w.(-])"
      r"|(?<!\|)(?:(?<=\s)\|\s{0,99}+|\|\s{1,99}+)(?:ri|rm|del|erase|rd|rmdir)(?![\w.(-])|(?:\$_\.|\]::)delete\(|\.delete\(\$true"
-     r"|\brobocopy(?:\.exe)?(?:[ \t]++\S++){0,100}?[ \t]++/(?:mir|purge)\b"),
+     r"|\brobocopy(?:\.exe)?(?:[ \t]++\S++){0,100}?[ \t]++/(?:mir|purge)\b"
+     rf"|(?<![\w.-])(?:docker|podman)(?:-compose)?(?:\.exe)?{_ARGS}(?:prune(?![\w-])|volume[ \t]++rm\b|down{_ARGS}(?:-v|--volumes)(?![\w-]))"),
+    (DATABASE_REASON,
+     r"\bdrop\s+(?:table|database|schema)\b|\btruncate\s+table\b|\bdelete\s+from\b(?![^;\"']{0,300}?\bwhere\b)"
+     r"|\bdropdb\b|\bmanage\.py[ \t]+(?:flush|reset_db)\b|\bprisma[ \t]+migrate[ \t]+reset\b|\bdb:(?:drop|reset)\b"),
     (DELETE_REASON,  # プログラムの1行で消す（os.remove('a.txt') のような、名前が書いてあるものには当てない）
      rf"\brmtree(?:[ \t]*[(,)]|[ \t]+[\"'$])|\bremove_tree\(|\bremovedirs\(|\bfileutils\.(?:rm|remove)|\bfile\.(?:delete|unlink)[ (]\*|(?:{_START}|/)rimraf(?=[ \t])"
      rf"|\brm(?:dir)?(?:sync)?\((?=[\s\S]{{0,200}}?recursive)|\b(?:os\.(?:remove|unlink)|(?:unlink|rm|rmdir)sync)(?=[ \t]*[(,)])(?!\({_NAME}[,)])"
@@ -293,6 +305,7 @@ DANGER_PATTERNS = [
      rf"|restore(?![\w-])(?!{_WORDS}(?:--st[a-z]*|(?-i:-S)|--help){_STOP})|restore{_WORDS}(?:--w|-[a-z]*w)"  # --staged だけなら、中身は変わらない
      rf"|stash[ \t]+(?:drop|clear)\b|branch{_WORDS}(?:(?-i:-[a-zA-Z]*[Df][a-zA-Z]*){_STOP}|--forc)|worktree[ \t]+remove{_WORDS}(?:-f|--f)"
      rf"|apply{_WORDS}(?:-r{_STOP}|--rev)|submodule[ \t]+deinit{_WORDS}(?:-f|--f)"
+     rf"|(?:merge|rebase|cherry-pick|revert|am)[ \t]+--(?:abort|skip)\b|tag{_WORDS}(?:(?-i:-[a-z]*d)|--del)"
      rf"|reflog[ \t]+(?:expire|delete)\b|gc{_WORDS}--prune|prune(?![\w-])|filter-(?:branch|repo)\b"
      rf"|update-ref{_WORDS}-d|checkout-index{_WORDS}(?:-[a-z]*f|--f)|read-tree{_WORDS}(?:-u|--reset))"),
     ("管理者の権限で動かします", r"\b(sudo|doas|runas)\b|(^|[;&|]\s*)su(\s|$)"),
@@ -310,11 +323,18 @@ DANGER_PATTERNS = [
     (SECRET_REASON,  # 一覧の名前のほかに、緩い書き方（.env-old、deploy_id_rsa など）にも当てる
      rf"(?<![\w.-])(?:{_names_in_command(SECRET_NAMES)})(?![\w.-])|\.env(\b|_)|id_(rsa|dsa|ecdsa|ed25519)|\.netrc\b"
      r"|\.git[/\\](\S*[/\\])?config\b|\.(ssh|aws|gnupg)\b|\bgcloud\b|credentials|\bprintenv\b|\bos\.environ\b|\bsecurity\s+find-\w+-password"
-     r"|(?-i:\$\{?[A-Z0-9_]*(KEY|TOKEN|SECRET|PASSWORD)|%[A-Z0-9_]*(KEY|TOKEN|SECRET|PASSWORD)[A-Z0-9_]*%)"),
+     r"|(?-i:\$\{?(?i:env:)?[A-Z0-9_]*(KEY|TOKEN|SECRET|PASSWORD)|%[A-Z0-9_]*(KEY|TOKEN|SECRET|PASSWORD)[A-Z0-9_]*%)"),
     ("環境変数の一覧を出します（キーが入っていることがあります）",
      rf"{_START}(env(\s+-0)?|set|export(\s+-p)?|(declare|typeset)(\s+-[xp]+)?){_END}|\b(gci|get-childitem|dir|ls)\s+env:"),
-    (OUTSIDE_REASON,  # ../ と ~/、/名前/ のような2段以上の絶対パス（dir /b や 1/2 には当てない）、C:\
-     r"(^|[\s\"'=(])(\.\.([/\\]|\s|$)|~([/\\]|\s|$)|/(?!dev/null\b)[\w.-]+/|[a-z]:[\\/])|\$HOME\b|%USERPROFILE%"),
+    (OUTSIDE_REASON,  # 「..」と「~」、/名前/ のような2段以上の絶対パス（dir /b や 1/2 には当てない）、C:\。>/tmp/x のように、空白がなくても
+     r"(?:^|[\s\"'=(<>{,`;|&/\\:])\.\.(?=[/\\\s\"'`;|&)<>,}]|$)|(?:^|[\s\"'=(<>{`;&:])~[\w.-]*(?=[/\\\s;|&)<>]|$)"
+     r"|(?:^|[\s\"'=(<>;|&])(?:/+(?!dev/null\b)[\w.-]+/|[a-z]:[\\/])"
+     rf"|(?:^|[\s=(<>`;|&])/+{_TOPS}(?=[\s\"'`;|&)<>:,]|$)"  # 1段でも、よく知られた場所（ls /Users）
+     rf"|{_START}(?:cd|pushd|ls|ll|la|dir|g?find|du|tree|tar|fd|open|cp|mv|ln|rsync)(?:[ \t]++[^\s;|&<>]++){{0,20}}?[ \t]++[\"']?/+[\"']?(?=[\s;|&)<>`]|$)"  # / そのもの
+     r"|\b(?:[ef]?grep|rg)\b[^\n;|&]{0,200}?[ \t][\"']?/+[\"']?(?=[ \t]*(?:$|[;|&)>`]|\d>))|[ \t]-C[ \t]+/+(?=\s)"
+     r"|(?:^|[\s=,\"'])/+:/|\b(?:source|src)=[\"']?/+(?=[,\s\"']|$)"  # docker run -v /:/x
+     rf"|{_START}cd{_END}"  # 引数のない cd は、ホームへ移る
+     rf"|\$\{{?(?:HOME|TMPDIR)\b|%{_PLACES}%|\$\{{?env:{_PLACES}\b"),
     ("PC の設定やディスクを変えます",
      r"\bchmod\b[^\n]{0,999}\s-[a-z]*R|\bchown\b|\bmkfs|\bdd\s+if=|\b(shutdown|reboot|halt|diskutil)\b|\bformat\s+[a-z]:"),
     ("プログラムを入れます",
@@ -326,14 +346,26 @@ _DANGERS = [(reason, re.compile(pattern, re.IGNORECASE | re.MULTILINE)) for reas
 
 
 _JOINS = re.compile(r"[\\^`]\r?\n")  # 行の継ぎ足し（sh は \、cmd は ^、PowerShell は `）
+# 秘密に数えないもの：見本（.env.example）と公開鍵の名前、秘密の入らない決まった環境変数（process.env.PORT）
 _SAMPLES = re.compile(rf"(?<![\w.-])(?:{_names_in_command(NOT_SECRET_NAMES)})(?![\w.-])", re.IGNORECASE)
+_PLAIN_ENV = re.compile(r"(?<![\w.$/\\-])(?:process|import\.meta)\.env\.(?:PORT|HOST|NODE_ENV|MODE|DEV|PROD|BASE_URL)(?![\w.\[(/\\-])")
+# 外に数えないもの：アプリの道の名前（"/api/users/"）の頭。この PC の / の下に、同じ名前のものがないときだけ。書き込み（>/api/x）の先は除かない
+_ROUTES = re.compile(r"(?<=[\s\"'=])/(api|v\d+|static|assets|images|img|css|js)/", re.IGNORECASE)
+
+
+def _not_counted(reason: str, text: str) -> str:
+    """理由ごとに、危なくないと分かっている書き方を除いた文。"""
+    if reason == SECRET_REASON:
+        return _PLAIN_ENV.sub("", _SAMPLES.sub("", text))
+    if reason == OUTSIDE_REASON:
+        return _ROUTES.sub(lambda m: m.group() if os.path.lexists("/" + m.group(1)) else "", text)
+    return text
 
 
 def danger(command: str) -> list[str]:
     """コマンドの危ないところの理由を、表の順に重ならずに返す。何もなければ空。"""
     texts = {command, _JOINS.sub("", command)}  # 書いてあるとおりと、継ぎ足した行をつなげたもの
-    rests = {_SAMPLES.sub("", t) for t in texts}  # 見本（.env.example）と公開鍵の名前は、秘密に数えない
-    reasons = [reason for reason, regex in _DANGERS if any(map(regex.search, rests if reason == SECRET_REASON else texts))]
+    reasons = [reason for reason, regex in _DANGERS if any(regex.search(_not_counted(reason, t)) for t in texts)]
     if reveal(command)[1]:
         reasons.append(INVISIBLE_REASON)
     return list(dict.fromkeys(reasons))
@@ -390,10 +422,13 @@ def refuse_args(args, *, port: int | None) -> str | None:
     secrets = {os.environ.get(name) or "" for name in SECRET_ENV} | SECRET_VALUES
     if any(len(v) >= 8 and v in text for v in secrets):
         return "引数に、Rudinex のキーかトークンが入っています。外のサーバーには送れません。"
-    if re.search(r"\.config/+rudinex\b", text.casefold().replace("\\", "/")):
+    slashed = [leaf.replace("\\", "/") for leaf in leaves(args)]
+    if any(re.search(r"\.config/+rudinex\b", t.casefold()) for leaf in slashed for t in (leaf, posixpath.normpath(leaf))):  # /./ と x/../ も
         return "Rudinex の設定の場所は、引数に使えません。"
-    # 127.1 や 0x7f.1 のような書き方もあるので、URL なら、ホストを問わずポートで見る
-    if port and re.search(rf"://[^/\s]*:0*{port}(?!\d)|(127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0):0*{port}(?!\d)", text, re.IGNORECASE):
+    # 127.1 や 0x7f.1 のような書き方もあるので、URL なら、ホストを問わずポートで見る。
+    # URL の中のタブと改行は、読む側が取り除く。http:127.1 のように // がなくても、読む側は URL として読む
+    local = rf"(?:://|\b(?:https?|wss?|ftp):/*)[^/\s]*:0*{port}(?!\d)|(127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0):0*{port}(?!\d)"
+    if port and any(re.search(local, t, re.IGNORECASE) for leaf in slashed for t in (leaf, re.sub(r"[\t\r\n]", "", leaf))):
         return "Rudinex の画面の場所は、引数に使えません。"
     return None
 

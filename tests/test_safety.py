@@ -742,11 +742,135 @@ def test_danger_is_not_slow_on_made_up_deletes():
                  "git " + '-c "a" ' * 20 + "x ", "xargs " + "-n 'a' " * 10 + "x ", "-/git -/git checkout ", "-/git -/git -/git checkout ", "git -C a -C b checkout ", "rm $null ", "rm 2>a ", "git clean -d ", "xargs -n 1 ", "xargs -n 1 /", "['rm',",
                  "rm ", "rm -f ", "rm a ", "'rm' ", "find ", "find -a ", "xargs ", "xargs -a ", "fd ", "del ", "erase/", "rd ", "ri ", "remove-item ", "robocopy ",
                  "git clean ", "git clean -n ", "git reset ", "git checkout ", "git checkout a ", "git restore ", "git restore -S ", "git switch ", "git branch ", "git stash ",
-                 "git -C a ", "git gc ", "git worktree remove ", "git reflog ", "unlink(", ".unlink(", "os.remove(", "fs.rm(", "rmSync( ", "truncate -s ", "| ", "\\\n", "^\r\n", "`\n"]:
+                 "git -C a ", "git tag ", "docker ", "docker compose ", "docker a -v ", "docker compose down ", "delete from ", "delete from a ", "truncate ", "/", "//", "/a", "../", "./", "~", "~a", " ~", "ls ", "ls -a ", "ls /a ", "grep ", "grep a /", "find a ", "-C ", "cd ", "/api/", " /api/", "/api", "/api/a ", "-v /", "process.env.", "process.env.PORT", " process.env.PORT", "$env:", "${", "xargs env ", "xargs env A=1 ", "git gc ", "git worktree remove ", "git reflog ", "unlink(", ".unlink(", "os.remove(", "fs.rm(", "rmSync( ", "truncate -s ", "| ", "\\\n", "^\r\n", "`\n"]:
         command = word * (100_000 // len(word)) + "a\\\nb"  # 継ぎ足しがあると、2つの文を読む
         start = time.monotonic()
         danger(command)
         assert time.monotonic() - start < 1.5, (word, time.monotonic() - start)
+
+
+# ── 作業フォルダの外、秘密、データベース（見落としと、騒ぎすぎ） ──
+
+OUTSIDE = "作業フォルダの外を指しています"
+DATABASE = "データベースの中身を消します"
+
+
+def test_danger_knows_more_ways_outside():
+    for command in [
+        # 上のフォルダ
+        "cat ./../secret.txt", "cat a/../../x", "cd ..;ls", "cd ..&&ls", "(cd ..)", "cat $PWD/../x", "cat `pwd`/../x", "cat \"..\"/x", "ls '..'", "ls \"..\"", "ls ..|cat",
+        "cat <../x", "cat<../x", "echo a>../x", "echo a >>../x", "cat {../x,y}", "type ..\\x", "type a\\..\\..\\x", "ln -s .. up", "git -C .. status", "PATH=.:../bin",
+        # ホーム
+        "ls ~;pwd", "ls ~&&pwd", "cat ~root/x", "cat <~/x", "echo a>~/x", "cat ~/x", "A=~/x", "PATH=/a:~/bin", "cd", "cd && ls", "cd; ls", "cd ; cat x", "cat ${HOME}/x", "cat $HOME/x", "ls \"${HOME}\"",
+        "type %APPDATA%\\x", "type %LocalAppData%\\x", "dir %HOMEPATH%", "dir $env:USERPROFILE", "cat ${env:APPDATA}\\x", "dir $Env:ProgramData", "ls $TMPDIR", "echo a > %TEMP%\\x",
+        # / から始まる場所
+        "cat //etc/passwd", "cat ///etc/passwd", "cat </etc/passwd", "cat< /etc/passwd", "echo a >/tmp/x", "echo a>/tmp/x", "python app.py 2>/tmp/log", "ls /Users", "ls /etc", "ls /tmp && pwd", "cp a.txt /tmp",
+        "cp a.txt /tmp;ls", "find /Users -name x", "find /var -name x", "ls --directory=/Users", "cat $(ls /etc)", "echo `ls /etc`", "cat /etc/hosts|head", "a&&/opt/x/run", "a;/opt/x/run", "a|/opt/x/run", "docker run -v /Users:/u a",
+        # / そのもの
+        "cd /", "ls /", "ls -la /", "ls -l -a / | head", "find / -name x", "find / -type f 2>/dev/null", "du -sh /", "tree /", "tar czf a.tgz /", "grep -r x /", "grep -rn 'a b' / 2>/dev/null", "rg x /", "cd / && ls", "ls \"/\"", "env -C / ls", "git -C / status",
+        "docker run -v /:/api alpine cat /api/etc/passwd", "docker run --volume=/:/h a", "docker run --mount type=bind,source=/,target=/h a",
+        # ふつうの道の名前でも、上に出るもの
+        "cat /api/../etc/passwd", "cat /static/../../etc/passwd", "cat /api/x/..",
+        r"cat <C:\a\x", r"echo a>C:\a\x",
+    ]:
+        assert OUTSIDE in danger(command), command
+
+
+def test_danger_knows_every_well_known_place():
+    for command in ["pushd", "cd", "ls", "ll", "la", "dir", "find", "gfind", "du", "tree", "tar", "fd", "open", "cp", "mv", "ln", "rsync"]:
+        for line in (f"{command} /", f"{command} -a b /", f"a; {command} '/' b", f"a && {command} /|b", f"if a; then {command} /; fi"):
+            assert OUTSIDE in danger(line), line
+    for top in ["Users", "Volumes", "Library", "System", "Applications", "Network", "etc", "var", "tmp", "private", "opt", "usr", "bin", "sbin", "mnt", "srv", "proc",
+                "root", "cores", "home", "media", "sys"]:
+        for line in (f"cat /{top}", f"/{top}", f"x=/{top}", f"a>/{top}", f"a</{top}", f"a;/{top}", f"a|/{top}", f"a&/{top}", f"a `/{top}`", f"a (/{top})", f"cat //{top} b", f"cat /{top}|b", f"cat /{top}&", f"cat /{top}>a",
+                     f"cat /{top}<a", f"a /{top}:/b", f"a /{top},b", f"sh -c 'ls /{top}'", f"sh -c \"ls /{top}\"", f"a\n/{top}"):
+            assert OUTSIDE in danger(line), line
+        for line in (f"cat /{top}x", f"cat a/{top}", f"cat ./{top}", f"cat {top}", f"cat /{top}-x"):
+            assert OUTSIDE not in danger(line), line
+    for name in ["USERPROFILE", "APPDATA", "LOCALAPPDATA", "HOMEPATH", "HOMEDRIVE", "PROGRAMFILES", "PROGRAMDATA", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "PUBLIC"]:
+        for line in (f"dir %{name}%", f"dir %{name.lower()}%", f"dir $env:{name}", "dir ${env:" + name + "}", f"dir $env:{name}\\x"):
+            assert OUTSIDE in danger(line), line
+    for line in ("echo $env:PATHS", "echo $env:TEMPLATE", "echo %TEMPLATE%", "echo $HOMEWORK", "echo $TMPDIRS", "echo 100% TEMP%", "ls /users", "grep '/users' a.py", "ls -v /a:b", "a -C x", "a src=a", "a resource=/ b"):
+        assert OUTSIDE not in danger(line), line
+    for line in ("grep a / ;b", "egrep a /", "fgrep a /", "grep a /|b", "grep a '/'", "grep a / && b", "grep a / 2>/dev/null", "x `grep a /`", "x $(grep a /)", "x src=/", "x src=/ y", "x src='/'", "x source=/,y", "/:/a", "a=/:/b", "a 'x',/:/b", "a \"/:/b\"",
+                 "../a", "..", "a ..", "~", "~/a", "a ~", "/opt/a b", "C:\\a\\b",
+                 "cd 2>/dev/null", "cd|a", "(cd)", "`cd`", "{ cd; }", "time cd", "a\ncd\nb"):
+        assert OUTSIDE in danger(line), line
+
+
+def test_danger_stays_quiet_on_routes_and_inside_paths():
+    for command in ['git commit -m "fix: /api/users/"', 'grep -rn "/api/users" app.py', "grep -rn '/api/v1/users/<int:id>' app.py", "grep 'GET /static/app.js' log", "grep '<a href=\"/v1/users\">' x.html",
+                    "node -e \"fetch('/api/x')\"", "grep -n \"url_for('/static/css/style.css')\" x.html", "grep \"/assets/a/b.png\" x", "grep -rn '/api/users/:id' src",
+                    "python app.py", "dir /b", "dir /s /b", "node -e \"console.log(6 / 2)\"", "python -c \"print(a / b)\"", "echo 1 / 2", "echo a/b/c", "ls src/", "git log main..dev", "git diff HEAD~1..HEAD", "seq 1..3", "echo ...", "ls ./src", "echo 'a...b'",
+                    "pip list | grep 'pkg~=1.0'", "git show HEAD~1", "awk '{print $1/$2}' a", "sed 's/a/b/' x", "python -m http.server 8000", "cat > app.js", "ls 2>/dev/null", "ls >/dev/null 2>&1", "echo '</div>'", "echo '</a></p>'", "cd src", "cd src && ls",
+                    "echo '/* c */' > a.css", "npm run dev", "node app.js --path=a/b", "cdk list", "echo cd", "ls -l", "find . -name '*.py'", "grep -r x .", "tar czf a.tgz src", "echo \"// TODO\" > a.js",
+                    "grep -n process.env.PORT server.js", "node -e 'console.log(process.env.PORT)'", "grep -rn 'process.env.NODE_ENV === ' src", "grep import.meta.env.BASE_URL src/main.js", "echo \"const port = process.env.PORT || 3000;\" > s.js"]:
+        assert danger(command) == [], (command, danger(command))
+
+
+def test_every_plain_route_and_variable():
+    for name in ["api", "v1", "v12", "static", "assets", "images", "img", "css", "js", "API"]:
+        for line in (f"grep '/{name}/a' x", f'grep "/{name}/a/b.c" x', f"grep /{name}/a x", f"x=/{name}/a", f"f('/{name}/{{id}}/a:b@c+d')", f"f(`/{name}/a`)", f"grep '/{name}/<int:id>' x"):
+            assert danger(line) == [], line
+        for line in (f"a >/{name}/a", f"a</{name}/a", f"grep '/{name}x/a' x", f"grep /{name}/../a/ x", f"grep '/{name}/a/../b' x", f"grep /{name}/a>/tmp/b x", f"grep /{name}/<a>/b/c", f"/{name}/a", f"a '/{name}//etc/x'", f"a /{name}/~/x", f"a /{name}/$HOME/x", f"a '/{name}/x' /opt/y", f"a '/opt/x/{name}/y'"):
+            assert OUTSIDE in danger(line), line
+    for name in ["PORT", "HOST", "NODE_ENV", "MODE", "DEV", "PROD", "BASE_URL"]:
+        for prefix in ("process", "import.meta"):
+            assert danger(f"grep '{prefix}.env.{name}' x") == [] and danger(f"f({prefix}.env.{name})") == []
+            for after in ("_KEY", "S", ".x", "/x", "[0]", "(x)", "-x", "\\x"):
+                assert SECRET_REASON in danger(f"cat {prefix}.env.{name}{after}"), (name, after)
+            for before in ("a", ".", "/", "\\", "-", "$", "_"):
+                assert SECRET_REASON in danger(f"cat {before}{prefix}.env.{name}"), (before, name)
+
+
+def test_a_route_that_is_a_real_place_is_outside():
+    real = safety.os.path.lexists
+    safety.os.path.lexists = lambda p: p == "/api" or real(p)
+    try:
+        assert OUTSIDE in danger("cat /api/users/x") and OUTSIDE not in danger("cat /assets/users/x")
+    finally:
+        safety.os.path.lexists = real
+
+
+def test_danger_still_knows_secret_variables():
+    for command in ["node -e process.env", "node -e 'console.log(process.env)'", "echo process.env.OPENAI_API_KEY", "node -e 'x(process.env.PORT, process.env.DB_PASSWORD)'", "node -e 'x(process.env.PORT_KEY)'", "cat .env.PORT",
+                    "node -e 'x(process.env[k])'", "node -e 'x({...process.env})'", "echo import.meta.env.VITE_SECRET", "echo $env:OPENAI_API_KEY", "echo ${env:OPENAI_API_KEY}", "echo $Env:GEMINI_API_KEY", "echo $OPENAI_API_KEY", "echo ${OPENAI_API_KEY}",
+                    "cat .env # process.env.PORT", "cat process.env.PORT/../.env", "cat myprocess.env.PORT", "cat process.env.PORT.bak"]:
+        assert SECRET_REASON in danger(command), command
+
+
+def test_danger_knows_more_ways_to_lose_work():
+    for command in ["git merge --abort", "git rebase --abort", "git rebase --skip", "git cherry-pick --abort", "git am --abort", "git revert --abort", "git cherry-pick --skip", "git -C app merge --abort", "git tag -d v1", "git tag --delete v1", "git tag -f -d v1"]:
+        assert DISCARDS in danger(command), command
+    for command in ["ls | xargs env rm", "ls | xargs env A=1 rm", "docker system prune", "docker volume prune -f", "docker volume rm db", "docker image prune -a", "docker compose down -v", "docker compose -f a.yml down --volumes", "docker-compose down -v",
+                    "docker compose down --remove-orphans -v", "podman volume rm db"]:
+        assert DELETES in danger(command), command
+    for command in ['sqlite3 app.db "DROP TABLE users"', "sqlite3 app.db 'drop table if exists users;'", 'psql -c "DROP DATABASE x"', 'mysql -e "truncate table t"', 'sqlite3 app.db "DELETE FROM users"', 'sqlite3 app.db "delete from users;"',
+                    "dropdb app", "sqlite3 a.db <<EOF\nDELETE FROM a;\nSELECT * FROM b WHERE x;\nEOF", 'psql -c "DROP SCHEMA public CASCADE"', "python manage.py flush", "python manage.py reset_db", "npx prisma migrate reset", "rails db:drop", "npm run db:reset"]:
+        assert DATABASE in danger(command), command
+    for command in ["git merge dev", "git rebase --continue", "git tag v1", "git tag -l", "git tag -a v1 -m 'delete old'", "docker compose down", "docker compose up -d", "docker compose logs -f", "docker ps", "docker volume ls", "docker run -d -v data:/data a",
+                    'sqlite3 app.db "SELECT * FROM users"', 'sqlite3 app.db "DELETE FROM users WHERE id = 3"', "sqlite3 app.db 'delete from users where id=3;'", "sqlite3 app.db .tables", "echo drop the table", "python manage.py migrate", "python manage.py test"]:
+        assert danger(command) == [], (command, danger(command))
+
+
+def test_redact_leaves_css_class_names():
+    for s in ["sk-fading-circle-container-inner", ".sk-chasing-dot-before-animation {", "class=\"sk-folding-cube__face--front\"", "sk-cube-grid-wrapper-large sk-cube-grid-wrapper-small"]:
+        assert redact(s, {}) == (s, 0), s
+    for key in ["sk-proj-abcdefghijklmnopqrst", "sk-abcdefghijklmnopqrstuvwxyz", "sk-proj-Abc-def-ghi-jkl-mno", "sk-ant-api03-abc-def-ghi-jkl", "sk-" + "a-" * 30 + "b", "sk-fading-circle-container-inner1"]:
+        assert REDACTED in redact(f"x {key} y", {})[0], key
+    for word in ["sk-a-", "sk-", "sk-aaaaaaaaaaaaaaa-", "-sk"]:
+        start = time.monotonic()
+        redact(word * (200_000 // len(word)), {})
+        assert time.monotonic() - start < 1.5, word
+
+
+def test_refuse_args_sees_through_other_spellings():
+    for bad in ["~/.config/./rudinex/mcp.json", "~/.config//.//rudinex", "C:\\Users\\me\\.config\\.\\rudinex", "~/.config/x/../rudinex/a", "http://127.1:87\t66/", "http://127.1:8\n766/", "http:127.1:8766/state", "http:/127.1:8766/", "ws://127.1:8766",
+                "ht\ttp://127.1:8766/", "http:\\\\127.1:8766\\state"]:
+        assert refuse_args({"q": bad}, port=8766), bad
+    for good in ["~/.config/app/rudinex.json", "http://example.com/a:8766", "https://a.example/?t=1:8766", "比 1:8766", "a\nhttp://b.example/\n8766", "note: 8766"]:
+        assert refuse_args({"q": good}, port=8766) is None, good
+    assert refuse_args({"a": "http://127.1:87", "b": "66/"}, port=8766) is None  # 別の引数は、つながない
 
 
 if __name__ == "__main__":  # 素の python で実行したとき：test_ で始まる関数を順に動かす
