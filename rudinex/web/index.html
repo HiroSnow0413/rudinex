@@ -397,7 +397,7 @@
   .composer .btns { display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; }  /* 入力欄を大きくしても、送るは下のまま */
   /* 文の欄の右下の「大きくする」ボタン（もう一度押すと元の大きさ） */
   .grow-wrap { position: relative; display: grid; }
-  .grow-wrap > textarea { min-width: 0; padding-right: 34px; }
+  .grow-wrap > textarea { min-width: 0; padding-right: 48px; }
   button.grow { position: absolute; right: 18px; bottom: 6px; width: 26px; height: 26px; padding: 0; border: 2px solid var(--ink);
     background: var(--paper); color: var(--ink); font-size: 19px; font-weight: 700; line-height: 1; cursor: pointer; opacity: .75; }
   button.grow:hover, button.grow:focus-visible { opacity: 1; }
@@ -415,6 +415,9 @@
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
+    /* 点滅や揺れの代わりに、止まった印を出す */
+    #stop-sign.blink, #guard.shake { filter: brightness(1.2) drop-shadow(0 0 3px rgb(255 77 64)) drop-shadow(0 0 5px rgb(255 77 64)); }
+    #mcp.work, #mcp.hop { filter: brightness(1.15) drop-shadow(0 0 3px var(--yellow)) drop-shadow(0 0 5px var(--yellow)); }
   }
 </style>
 </head>
@@ -520,7 +523,7 @@
         <legend>エージェントの上限</legend>
         <div id="step-limits"></div>
         <details id="tool-limits"><summary>道具の上限</summary></details>
-        <div><button type="button" class="btn" id="limits-reset">最初の値に戻す</button></div>
+        <div><button type="button" class="btn" id="limits-reset" disabled>最初の値に戻す</button></div>
         <p class="hint">大きくすると、1つの指示の料金が上がります。AI が動いている間は変えられません。</p>
       </fieldset>
       </div>
@@ -618,7 +621,7 @@
         <p class="note warn" id="ed-legacy" data-kind="skills" hidden>古い形（1つのファイル）のスキルです。保存すると、新しい形（フォルダの中の SKILL.md）に移します。</p>
         <label>名前 <input type="text" id="ed-name" maxlength="64" spellcheck="false">
           <span class="hint" id="ed-name-hint"></span></label>
-        <label>説明 <textarea id="ed-desc" rows="2" maxlength="1024"></textarea>
+        <label><span id="ed-desc-label">説明</span> <textarea id="ed-desc" rows="2" maxlength="1024" aria-labelledby="ed-desc-label" aria-describedby="ed-desc-hint"></textarea>
           <span class="hint" id="ed-desc-hint"></span></label>
         <div class="ai-view"><b>AI に届く形</b>
           <div class="hint" id="ed-preview-lead"></div>
@@ -628,7 +631,7 @@
         <label data-kind="tools" id="ed-enabled-box"><span><input type="checkbox" id="ed-enabled"> AI に渡す</span>
           <span class="hint">オフにすると、親にもサブエージェントにも、この道具の説明書を渡しません（AI はこの道具を使えなくなります）。</span></label>
         <fieldset class="icon-pick" id="ed-icons"></fieldset>
-        <label data-kind="tools">引数 <textarea id="ed-params" rows="3" spellcheck="false"></textarea>
+        <label data-kind="tools"><span id="ed-params-label">引数</span> <textarea id="ed-params" rows="3" spellcheck="false" aria-labelledby="ed-params-label" aria-describedby="ed-params-hint"></textarea>
           <span class="hint" id="ed-params-hint"></span></label>
         <label data-kind="tools" id="ed-command-box">コマンドのひな形 <input type="text" id="ed-command" spellcheck="false">
           <span class="hint">{引数名} は、AI が渡した値に置き換わり、1つの引数のまま渡ります。シェルを通さないので、| や &gt; は使えません。{tools} は workspace/tools/ の場所です。動かすときは、毎回あなたが承認します。引数がパスでも、作業フォルダの外を指すかは確かめません。</span></label>
@@ -637,7 +640,7 @@
           <span class="hint" id="ed-tools-note"></span></fieldset>
         <label data-kind="agents" id="ed-model-box">モデル <select id="ed-model"></select>
           <span class="hint" id="ed-model-note"></span></label>
-        <label data-kind="skills agents"><span id="ed-body-label"></span> <textarea class="body" id="ed-body" spellcheck="false"></textarea>
+        <label data-kind="skills agents"><span id="ed-body-label"></span> <textarea class="body" id="ed-body" spellcheck="false" aria-labelledby="ed-body-label" aria-describedby="ed-body-hint"></textarea>
           <span class="hint" id="ed-body-hint"></span></label>
         <div id="ed-files-box" data-kind="skills"><b>フォルダの中のほかのファイル</b><ul id="ed-files"></ul>
           <span class="hint">AI は use_skill の file で読めます。ここでは編集しません。</span></div>
@@ -911,7 +914,7 @@ function openToolbox(on) {
 // 小物（スキルのアイコンや工具）を飛ばす。src は絵の URL、width は部屋の幅に対する %。from と to は要素か、部屋の中の位置 [x%, y%]
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 function fly(src, width, from, to, fallback = null) {
-  if (reduced) return;  // 動きを減らす設定のときは、飛ばさずポーズだけ変える
+  if (reduced || anim.flushing) return;  // 動きを減らす設定のときと、たまった動きを飛ばすときは、飛ばさずポーズだけ変える
   const at = (p) => {
     if (Array.isArray(p)) return p;
     const s = stage.getBoundingClientRect(), r = p.getBoundingClientRect();
@@ -952,7 +955,9 @@ const anim = {
   },
   flush() {  // 待たずに、並んでいる動きを最後まで進める
     clearTimeout(this.timer);
+    this.flushing = true;  // 工具を、いっぺんに飛ばさない
     for (const it of this.queue.splice(0)) it.run(it);
+    this.flushing = false;
     this.current = null;
   },
   clear() {  // 並んでいる動きを捨てて、落ち着く先へ
@@ -1011,6 +1016,7 @@ function closePart() {
   if (partDialog.open) partDialog.close();
 }
 partDialog.addEventListener("close", () => {  // Esc、［閉じる］、暗いところ：下の欄に戻して描き直す
+  if (partDialog.open) return;  // 閉じてすぐ、もう一度開いた
   $("stage").after($("inspector"));
   renderInspector();
   if (document.activeElement === document.body) $("inspector").querySelector(".insp-toggle").focus();  // 戻る先がなければ［大きく見る］へ
@@ -1085,7 +1091,7 @@ function renderInspector() {
   } else if (id === "tool") {
     el.append(h("p", {}, h("button", { class: "btn edit-part", type: "button", onclick: () => openEditor("tools") }, "道具を編集する")));
     const toolLimits = S.limitsTable.filter((L) => !STEP_LIMITS.includes(L.name));
-    el.append(h("b", {}, "道具の上限"), ...toolLimits.map((L) => h("div", { class: "log-item" }, `${L.label}：${fmt(S.limits[L.name])} ${L.unit}`)), limitsButton());
+    if (toolLimits.length) el.append(h("b", {}, "道具の上限"), ...toolLimits.map((L) => h("div", { class: "log-item" }, `${L.label}：${fmt(S.limits[L.name])} ${L.unit}`)), limitsButton());
     if (!S.tools.length) el.append(h("p", { class: "hint" }, "道具を使うと、ここに記録が並びます。"));
     for (const t of S.tools.slice().reverse()) {
       el.append(h("details", {}, h("summary", {}, whoTag(t.agent), `${t.name}(${JSON.stringify(t.args).slice(0, 80)})`), h("pre", {}, t.result ?? "（実行中）")));
@@ -1110,7 +1116,7 @@ function renderInspector() {
     for (const g of S.guardLog.slice().reverse()) el.append(h("div", { class: "log-item" }, g));
   } else if (id === "loop") {
     el.append(h("p", {}, S.step ? `今：${S.step}` : "待機中"));
-    el.append(h("p", {}, `1つの指示で AI に問い合わせるのは、最大 ${S.limits.max_steps} 回です（サブエージェントは ${S.limits.sub_max_steps} 回）。`), limitsButton());
+    if (S.limitsTable.length) el.append(h("p", {}, `1つの指示で AI に問い合わせるのは、最大 ${S.limits.max_steps} 回です（サブエージェントは ${S.limits.sub_max_steps} 回）。`), limitsButton());
     const turn = lastTurn();
     if (turn) {
       el.append(h("b", {}, `指示 ${turn} のくり返し（合計 ${costText(turnCost(turn))}）`));
@@ -1168,7 +1174,7 @@ function doorPanel() {
     h("p", {}, p.git ? "git で管理しています（コミットしたところまで戻せます）。" : "⚠ git で管理していません。書き換えたら元に戻せません。"),
     h("p", {}, h("b", {}, "AGENTS.md（AI への手順書）："), RULES_STATE(p.agents_md), " ", decide),
     h("p", { class: "hint" }, "使うスキル、サブエージェント、道具は、workspace のものだけです。手元のプロジェクトにあるものは読みません。"),
-    h("p", {}, open, " ", h("button", { class: "btn forget-project", type: "button", title: "会話は残ります。もう一度選べば、続きから話せます", onclick: () => api("/folder/forget", { project: p.path }) }, "一覧から外す")),
+    h("p", {}, open, " ", h("button", { class: "btn forget-project", type: "button", title: "会話は残ります。もう一度選べば、続きから話せます", onclick: () => forgetProject(p.path) }, "一覧から外す")),
   ];
 }
 
@@ -1206,7 +1212,9 @@ const folderLabel = (name) => (name ? `${S.rootName}/${name}` : S.rootName);
 // いまの作業フォルダの名前。ファイルの場所の前に付けるときは here()、表札などに出すときは hereLabel()
 const here = () => (S.project ? S.project.label : folderLabel(S.folder));
 const hereLabel = () => (S.project ? `${S.project.label}（手元）` : folderLabel(S.folder));
-const folderValue = () => (S.project ? "p:" + S.project.path : S.folder);
+const placeOf = (st) => (st.project ? "p:" + st.project.path : st.folder);
+const folderValue = () => placeOf(S);
+const takePlace = (st) => Object.assign(S, { rootName: st.root_name, folder: st.folder, folders: st.folders, project: st.project, projects: st.projects });
 function renderFolders() {
   const sel = $("folder");
   sel.replaceChildren(
@@ -1222,9 +1230,8 @@ function renderFolders() {
   plate.textContent = hereLabel();
   plate.classList.toggle("outside", !!S.project);
 }
-function emptyHint() {
-  messages.replaceChildren(h("p", { class: "empty-hint" }, "作りたいものを、下の欄に書いて送ってください。部屋の絵で、エージェントの中で何が起きているかが見えます。部屋の物をクリックすると、説明と中身が出ます。"));
-}
+const hintNode = () => h("p", { class: "empty-hint" }, "作りたいものを、下の欄に書いて送ってください。部屋の絵で、エージェントの中で何が起きているかが見えます。部屋の物をクリックすると、説明と中身が出ます。");
+const emptyHint = () => messages.replaceChildren(hintNode());
 // 会話を縮めたところ：区切りの線と、要約の札（札を開くと、AI が作った要約の全文）
 const SUMMARY_HEAD = /^（ここまでの会話を、AI が要約したものです。[^）]*）\n\n/;
 function summaryNodes(item, reason = "") {
@@ -1251,13 +1258,11 @@ async function compactNow() {
 }
 const missingText = (name, root) => `作業フォルダ ${name} が見つからないか、選べなくなったので、${root} で始めます。`;
 const savedAt = (iso) => new Date(iso).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+// 差分の行と、その種類。ファイルの名前（--- と +++）は、頭の2行だけ（「-- 」で始まる行を消すと、その行も --- で始まる）
+const diffLines = (text) => text.split("\n").map((line, i) => [line,
+  i < 2 && /^(---|\+\+\+) /.test(line) ? "" : { "+": "add", "-": "del" }[line[0]] ?? (line.startsWith("@@") ? "hunk" : "")]);
 function diffView(text) {
-  const pre = h("pre", { class: "diff" });
-  for (const line of text.split("\n")) {
-    const cls = line.startsWith("+") && !line.startsWith("+++") ? "add" : line.startsWith("-") && !line.startsWith("---") ? "del" : line.startsWith("@@") ? "hunk" : "";
-    pre.append(h("span", { class: cls }, line + "\n"));
-  }
-  return pre;
+  return h("pre", { class: "diff" }, ...diffLines(text).map(([line, cls]) => h("span", { class: cls }, line + "\n")));
 }
 // 柵が何かを止めた・見つけたとき：柵を揺らし、吹き出しで言う
 function guardAlert(text) {
@@ -1299,16 +1304,12 @@ const askTitle = (req) => (risky(req) ? "⚠ " : "") + (isMcp(req) ? "外の道�
 // コマンドは、見えない文字を [U+…] の印に変えたもの（shown）を見せる。動くのは元のコマンド
 const askCommand = (req) => req.detail.shown ?? req.detail.command;
 // 記録に出す、何の承認か
-const askWhat = (req) => (isMcp(req) ? `${req.detail.server} の ${req.detail.tool} ${req.detail.args}` : req.kind === "run_command" ? req.detail.command : req.detail.path);
+const askWhat = (req) => (isMcp(req) ? `${req.detail.server} の ${req.detail.tool} ${req.detail.args}` : req.kind === "run_command" ? askCommand(req) : req.detail.path);
 const dangerBox = (req) => h("div", { class: "danger" }, h("b", {}, "気をつけて"), h("ul", {}, ...req.detail.danger.map((r) => h("li", {}, r))));
 const findCard = (id) => messages.querySelector(`.approval[data-id="${CSS.escape(id)}"]`);
 function diffStat(text) {
-  let add = 0, del = 0;
-  for (const line of text.split("\n")) {
-    if (line.startsWith("+") && !line.startsWith("+++")) add++;
-    else if (line.startsWith("-") && !line.startsWith("---")) del++;
-  }
-  return `+${add}行 −${del}行`;
+  const n = (kind) => diffLines(text).filter(([, cls]) => cls === kind).length;
+  return `+${n("add")}行 −${n("del")}行`;
 }
 function approvalCard(req) {
   if (findCard(req.id)) return;  // 同じ承認を二重に出さない
@@ -1328,6 +1329,7 @@ function approvalCard(req) {
     isCmd ? h("div", { class: "hint" }, `コマンドは ${hereLabel()} で実行されますが、PC 全体に触れられます。中身を読んでから決めてください。`) : null,
     isMcp(req) ? h("div", { class: "hint" }, "ここに書いてあるものが、サーバーに送られます。全て許可の間も、毎回確かめます。") : null,
     danger && S.allowAll && !isMcp(req) ? h("div", { class: "hint" }, "全て許可の間でも、危ないものは確かめます。") : null,
+    danger && !S.allowAll && !S.confirmWrite && !isCmd && !isMcp(req) ? h("div", { class: "hint" }, "書き込みを確認なしにしていても、危ないものは確かめます。") : null,
     req.always && !danger && isCmd ? h("div", { class: "hint" }, "手元のプロジェクトでは、全て許可の間も、コマンドを毎回確かめます。") : null,
     h("div", { class: "row" }, yes, no, mustAsk(req) ? null : all), h("div", { class: "done" })));
 }
@@ -1513,11 +1515,11 @@ function updatePriceLink() {
 }
 // /state を読み込んでいる間に届いた知らせは、ここにためておき、描き直したあとで足し込む
 let buffered = null;
-async function loadState() {
+async function loadState(render = renderState) {
   buffered = [];
   let seq = -1;
   try {
-    seq = renderState(await (await fetch("/state", { headers: { "X-Rudinex-Token": token } })).json());
+    seq = render(await (await fetch("/state", { headers: { "X-Rudinex-Token": token } })).json());
   } finally {
     const queued = buffered;
     buffered = null;
@@ -1546,7 +1548,9 @@ function renderState(st) {
   S.auth = st.auth;
   updateModelTag();
   S.pricePages = st.price_pages;
-  Object.assign(S, { rootName: st.root_name, folder: st.folder, folders: st.folders, project: st.project, projects: st.projects });
+  // フォルダが変わったら、前のフォルダの記録を持ち越さない（つなぎ直しただけなら残す）
+  if (placeOf(st) !== folderValue()) Object.assign(S, { tools: [], skillsLoaded: [], subContext: null, lastPrompt: "" });
+  takePlace(st);
   const firstLook = !S.mcp.loaded;
   S.mcp = { ...st.mcp, loaded: true };
   renderMcp();
@@ -1568,7 +1572,6 @@ function renderState(st) {
   // 会話を描き直す
   messages.replaceChildren();
   const items = [...st.earlier, ...st.history];  // earlier は縮める前のやりとり（チャットに出すだけで、AI には届かない）
-  if (!items.length) emptyHint();
   if (st.broken) note(`前の会話のファイルが読めなかったので、新しい会話で始めました（${st.broken}）。`, "warn");
   items.forEach((item, i) => {
     if (item.summary) summaryNodes(item).forEach(addMsg);
@@ -1583,6 +1586,7 @@ function renderState(st) {
     }
   });
   if (st.restored && !items.length) note(missingText(st.restored.folder_missing, st.root_name), "restored");
+  if (!items.length) messages.prepend(hintNode());  // 知らせを足したあとで（足すと消えるため）
   setRunning(st.running);
   if (st.pending_approvals.length) closePart();  // 接続し直したときも、承認の依頼を説明の裏に隠さない
   for (const req of st.pending_approvals) { approvalCard(req); showAskBubble(req); }
@@ -1720,7 +1724,15 @@ const HANDLERS = {
   },
   async folder() {  // 作業フォルダか、手元のプロジェクトの一覧が変わった（別のタブで変えたときも届く）
     const before = folderValue();
-    await loadState();
+    await loadState((st) => {
+      if (placeOf(st) !== before) return renderState(st);
+      takePlace(st);  // フォルダは同じ（AGENTS.md を決め直した、一覧から外した）。チャットは描き直さない（［開く］の行や差分が消えるため）
+      renderFolders();
+      setConfirmWrite(st.settings.confirm_write);
+      setAllowAll(st.allow_all);
+      renderInspector();
+      return -1;  // 待っている間に届いた知らせは、全部足し込む
+    });
     if ($("project-dialog").open) renderProjectList();
     if (folderValue() === before) return;
     $("project-dialog").close();
@@ -2013,13 +2025,23 @@ function openProject() {
 }
 function renderProjectList() {
   $("project-list").replaceChildren(...S.projects.map((p) => h("li", {}, h("span", { title: p.path }, p.label + (p.missing ? "（見つかりません）" : "")),
-    h("button", { class: "btn", type: "button", "aria-label": `${p.label} を一覧から外す`, onclick: () => api("/folder/forget", { project: p.path }) }, "外す"))));
+    h("button", { class: "btn", type: "button", "aria-label": `${p.label} を一覧から外す`, onclick: () => forgetProject(p.path) }, "外す"))));
 }
-// 中身を見せてもらう。断られたら、理由をダイアログに出して null
+// 断られた理由。ダイアログが開いていればその中に、開いていなければチャットに出す
+function tellProject(text) {
+  if (projectDialog.open) return projectMsg(text);
+  closePart();
+  note(text, "warn");
+}
+async function forgetProject(path) {
+  const res = await api("/folder/forget", { project: path }, true);
+  if (!res.ok) tellProject(res.message);
+}
+// 中身を見せてもらう。断られたら、理由を出して null
 async function lookAt(path) {
   const res = await api("/folder/look", { path }, true);
   if (res.ok) return await res.json();
-  projectMsg(res.message);
+  tellProject(res.message);
   return null;
 }
 async function confirmProject(path, purpose = "start") {
@@ -2494,6 +2516,9 @@ $("open-agents").addEventListener("click", () => openEditor("agents"));
 function syncSettings() {
   $("lang").value = S.lang;
   for (const L of S.limitsTable) $(`limit-${L.name}`).value = S.limits[L.name];
+  syncAuth();
+}
+function syncAuth() {
   for (const r of document.querySelectorAll("input[name=auth]")) r.checked = r.value === S.auth.method;
   $("key-hint").textContent = S.auth.key_hint ? `保存してあるキー：${S.auth.key_hint}` : "キーはまだ保存していません。";
   $("openai-key-hint").textContent = S.auth.openai_key_hint ? `保存してあるキー：${S.auth.openai_key_hint}` : "キーはまだ保存していません。";
@@ -2543,6 +2568,14 @@ function showSettings(tab = "general") {
   renderSupport();
   showTab(tab);
   if (!$("settings").open) $("settings").showModal();
+  refreshAuth();
+}
+// ログインは、知らないうちに切れることがある（期限切れ、ChatGPT の側で切った）。開くたびに確かめる
+async function refreshAuth() {
+  const res = await ask("/state");
+  if (!res.ok) return;
+  S.auth = (await res.json()).auth;
+  syncAuth();
 }
 for (const b of TABS) b.addEventListener("click", () => showTab(b.dataset.tab));
 $("settings").querySelector("[role=tablist]").addEventListener("keydown", (e) => {  // 左右の矢印でタブを移る
@@ -2560,6 +2593,7 @@ $("open-settings").addEventListener("click", () => showSettings());
 const STEP_LIMITS = ["max_steps", "sub_max_steps", "compact_tokens"];  // いつも見せる上限。道具の上限は、たたんでおく
 function buildLimits(table) {
   S.limitsTable = table;
+  $("limits-reset").disabled = false;
   for (const L of table) {
     const input = h("input", { type: "number", id: `limit-${L.name}`, min: L.low, max: L.high, step: 1 });
     input.addEventListener("change", () => saveLimit(L, input));

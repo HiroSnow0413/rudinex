@@ -47,7 +47,8 @@ class Room:
         os.environ["GOOGLE_GENAI_USE_VERTEXAI"] = "true"
         os.environ.pop("GEMINI_API_KEY", None)
         os.environ.pop("OPENAI_API_KEY", None)
-        os.environ.pop("RUDINEX_OPENAI_AUTH", None)
+        for name in [n for n in os.environ if n.startswith("RUDINEX_")]:  # 開発する人のシェルの設定を持ち込まない
+            del os.environ[name]
         # ChatGPT のログインは一時フォルダに置き、本物の auth.openai.com と API にはつながない
         self.chatgpt = (chatgpt.STORE, chatgpt.AUTH_BASE, chatgpt.API_BASE)
         chatgpt.STORE = Path(self.tmp.name) / "chatgpt" / "chatgpt.json"
@@ -2819,6 +2820,245 @@ def check_lost_connection(r: Room):
     r.until("!document.querySelector('.banner') && !document.querySelector('#send').disabled", why="つながり直しても、案内が残る")
 
 
+# ── 後回しにしていた小さな誤り（2026-12-02） ──
+
+@check
+def check_empty_hint_stays_with_the_notes(r: Room):
+    # 読めなかったファイルの知らせや、フォルダがない知らせが出ても、最初の案内は消えない
+    r.session.broken = "/somewhere/x.broken.json"
+    r.session.restored = {"saved_at": None, "count": 0, "folder_missing": "weather"}
+    r.open()
+    text = r.page.inner_text("#messages")
+    assert "読めなかったので" in text and "weather が見つからない" in text, text
+    assert r.page.locator(".empty-hint").count() == 1, "最初の案内が消えた"
+    r.page.evaluate("note('x')")
+    assert r.page.locator(".empty-hint").count() == 0, "会話が始まっても、最初の案内が残る"
+
+
+@check
+def check_diff_counts_lines_that_look_like_heads(r: Room):
+    # 「-- 」で始まる行（SQL の覚え書き）を消した差分も、行の数に入り、色が付く
+    r.open()
+    diff = "--- a.sql（今）\n+++ a.sql（書き込み後）\n@@ -1,3 +1,3 @@\n a\n--- old note\n-b\n+++ new\n+c"
+    r.emit("file_written", path="a.sql", diff=diff)
+    r.until("document.querySelector('#messages details') !== null")
+    assert r.page.inner_text("#messages details summary") == "変更を見る（+2行 −2行）", r.page.inner_text("#messages details summary")
+    marks = r.page.evaluate("[...document.querySelectorAll('#messages .diff span')].map((x) => x.className)")
+    assert marks == ["", "", "hunk", "", "del", "del", "add", "add"], marks
+
+
+@check
+def check_forget_failure_is_told_in_the_dialog(r: Room):
+    app = make_app(r)
+    folders.remember(app)
+    r.open()
+    r.page.route("**/folder/forget", lambda route: route.fulfill(status=409, body="いまは外せません"))
+    r.page.select_option("#folder", "/pick")
+    r.until(f"{PROJECT}.open", why="選ぶダイアログが出ない")
+    r.page.click("#project-list button")
+    r.until("document.querySelector('#project-msg').textContent === 'いまは外せません'", why="外せなかった理由が、ダイアログの後ろに出る")
+    ignore_refusals(r)
+
+
+@check
+def check_refused_decision_is_told(r: Room):
+    # ドアの［中身を見て決める］で断られたら、閉じたダイアログの中ではなく、チャットに理由を出す
+    app = make_app(r, agents_md="手元の決まり")
+    folders.remember(app)
+    r.session.switch(app)
+    r.open()
+    r.page.route("**/folder/look", lambda route: route.fulfill(status=400, body="選べないフォルダになりました"))
+    r.page.evaluate("decideRules()")
+    r.until("document.querySelector('#messages').innerText.includes('選べないフォルダになりました')", why="断られても、何も起きないように見える")
+    assert not r.page.evaluate(f"{PROJECT}.open")
+    ignore_refusals(r)
+
+
+@check
+def check_rules_change_keeps_the_chat(r: Room):
+    # AGENTS.md を決め直しただけ、一覧から外しただけで、チャットの［開く］の行や、承認のカードを描き直さない
+    app, other = make_app(r, agents_md="手元の決まり"), r.home / "projects" / "other"
+    other.mkdir(parents=True)
+    folders.remember(other)
+    folders.remember(app)
+    r.session.switch(app)
+    r.open()
+    r.emit("file_written", path="a.txt", diff="")
+    r.until("document.querySelector('#messages').innerText.includes('ファイルを書きました')")
+    r.page.evaluate("select('folder')")
+    folders.decide(app, folders.rules(app)["sha256"], True)
+    r.emit("folder")
+    r.until("document.querySelector('#inspector').innerText.includes('台本に入れています')", why="ドアの説明が変わらない")
+    assert "ファイルを書きました" in r.page.inner_text("#messages"), "決め直しただけで、チャットの行が消えた"
+    folders.forget(str(other))
+    r.emit("folder")
+    r.until("![...document.querySelectorAll('#folder option')].some((o) => o.textContent === 'other')", why="一覧から外れない")
+    assert "ファイルを書きました" in r.page.inner_text("#messages"), "一覧から外しただけで、チャットの行が消えた"
+
+
+@check
+def check_folder_notice_follows_the_guards(r: Room):
+    # チャットを描き直さないときも、守りの札（全て許可、書き込みの確認）は、サーバーに合わせる
+    app = make_app(r)
+    folders.remember(app)
+    r.session.switch(app)
+    r.session.approvals.allow_all(True)
+    r.session.settings["confirm_write"] = False
+    r.open()
+    r.until(f"{GUARD_TAG}.textContent.includes('全て許可中')")
+    r.session.approvals.allow_all(False)  # 別のタブで、ほかのフォルダへ行って、すぐ戻った
+    r.session.settings["confirm_write"] = True
+    r.emit("folder")
+    r.until(f"{GUARD_TAG}.textContent === 'Guardrails（my-app の中だけ）' && document.querySelector('#confirm-write').checked", why="守りの札が、サーバーと合わない")
+
+
+@check
+def check_other_folder_starts_clean(r: Room):
+    # フォルダを変えたら、前のフォルダの道具の記録、読み込んだスキル、サブエージェントの中身、立て札を持ち越さない
+    root = Path(r.tmp.name)
+    (root / "weather").mkdir()
+    r.open()
+    r.emit("tool_start", name="read_file", args={"path": "secret-plan.txt"}, icon="scroll")
+    r.emit("tool_end", name="read_file", result="前のフォルダの中身")
+    r.emit("skill_loaded", name="old-skill", file="", chars=10, icon="book-blue")
+    r.emit("context", agent="sub", total=10, sections=[], messages=[{"kind": "user", "label": "人の指示", "text": "前のフォルダの仕事"}])
+    r.page.evaluate("S.lastPrompt = '前のフォルダの指示'")
+    look = "['tool', 'skills', 'sub', 'prompt'].map((id) => { select(id); return document.querySelector('#inspector').textContent; }).join()"
+    r.until(f"['secret-plan', 'old-skill', '前のフォルダの仕事', '前のフォルダの指示'].every((t) => ({look}).includes(t))", why="記録が出ていない")
+    r.page.select_option("#folder", "weather")
+    r.until(f"{PLATE}.textContent.endsWith('/weather')")
+    text = r.page.evaluate(look)
+    for old in ("secret-plan", "前のフォルダの中身", "old-skill", "前のフォルダの仕事", "前のフォルダの指示"):
+        assert old not in text, f"前のフォルダの記録が残る: {old}"
+
+
+@check
+def check_reconnect_keeps_the_records(r: Room):
+    # 同じフォルダのまま、つなぎ直しただけなら、道具の記録は残す
+    r.open()
+    r.emit("tool_start", name="read_file", args={"path": "a.txt"}, icon="scroll")
+    r.emit("tool_end", name="read_file", result="x")
+    r.until("S.tools.length === 1")
+    r.page.evaluate("loadState()")
+    r.page.wait_for_timeout(300)
+    assert r.page.evaluate("S.tools.length") == 1
+
+
+@check
+def check_approval_does_not_throw_every_tool(r: Room):
+    # たまった動きを飛ばして承認を出すとき、工具がいっぺんに飛ばない
+    r.open()
+    r.page.evaluate("""() => { window.most = 0; new MutationObserver(() => { most = Math.max(most, document.querySelectorAll('.flying').length); })
+        .observe(document.querySelector('#stage'), { childList: true }); }""")
+    for name in ("list_files", "read_file", "search_files", "edit_file", "write_file"):
+        r.emit("tool_start", name=name, args={}, icon="scroll")
+        r.emit("tool_end", name=name, result="x")
+    ask_later(r, "main", "write_file", WRITE)
+    r.until(BUBBLE_SHOWN, 2.0, "承認の吹き出しが出ない")
+    assert r.page.evaluate("most") <= 1, f"工具が {r.page.evaluate('most')} 個、いっぺんに飛んだ"
+
+
+@check
+def check_reduced_motion_still_shows_where_to_look(r: Room):
+    # 動きを減らす設定でも、STOP と柵が、止まった印で分かる
+    r.page.emulate_media(reduced_motion="reduce")
+    r.open()
+    plain = r.page.evaluate("[getComputedStyle(document.querySelector('#stop-sign')).filter, getComputedStyle(document.querySelector('#guard')).filter]")
+    ask_later(r, "main", "run_command", {"command": "ls"})
+    r.until("document.querySelector('#stop-sign').classList.contains('blink')")
+    assert r.page.evaluate("getComputedStyle(document.querySelector('#stop-sign')).filter") != plain[0], "STOP に、止まった印がない"
+    r.shot()
+    r.emit("sandbox_blocked", path="../x")
+    r.until("document.querySelector('#guard').classList.contains('shake')")
+    assert r.page.evaluate("getComputedStyle(document.querySelector('#guard')).filter") != plain[1], "柵に、止まった印がない"
+
+
+@check
+def check_part_dialog_survives_a_quick_reopen(r: Room):
+    r.open()
+    r.page.evaluate("(openPart('sub'), closePart(), openPart('tool'))")
+    r.page.wait_for_timeout(300)
+    assert r.page.evaluate("partDialog.open && partDialog.contains(document.querySelector('#inspector'))"), "開いたダイアログが空になった"
+    r.page.keyboard.press("Escape")
+    r.until("!partDialog.open && !partDialog.contains(document.querySelector('#inspector'))", why="閉じても、説明が下の欄に戻らない")
+
+
+@check
+def check_text_fields_are_named_and_not_covered(r: Room):
+    r.open()
+    for kind, field, want in (("tools", "ed-desc", "説明"), ("tools", "ed-params", "引数"), ("skills", "ed-body", "本文"), ("", "input", "Rudinex への指示")):
+        if kind:
+            r.page.click(f"#open-{kind}")
+            r.until("document.querySelector('#editor').open")
+            r.page.click("#editor-new")
+            r.page.wait_for_timeout(200)
+        name = r.page.locator("#" + field).aria_snapshot()  # 読み上げソフトに伝わる名前
+        assert want in name and "大きくする" not in name and "⤢" not in name, f"{field} の名前: {name}"
+        gap = r.page.evaluate("""(id) => { const a = document.getElementById(id), b = a.parentElement.querySelector('.grow');
+            return b.getBoundingClientRect().left - (a.getBoundingClientRect().left + a.clientLeft + a.clientWidth - parseFloat(getComputedStyle(a).paddingRight)); }""", field)
+        assert gap >= 0, f"{field} の文字に、ボタンが {-gap:.0f}px かぶる"
+        if kind:
+            r.page.click("#ed-close")
+            r.until("!document.querySelector('#editor').open")
+
+
+@check
+def check_before_the_state_arrives(r: Room):
+    # /state を読む前（つながらないとき）に開いても、undefined と出ない。上限も変えられない
+    r.page.route("**/state", lambda route: route.abort())
+    r.open()
+    for part in ("loop", "tool"):
+        r.page.evaluate(f"select('{part}')")
+        text = r.page.inner_text("#inspector")
+        assert "undefined" not in text and "NaN" not in text, text
+        assert r.page.locator("#inspector .open-limits").count() == 0, "読む前なのに、上限を変えられる"
+    r.page.click("#open-settings")
+    r.page.click("#settings [data-tab=limits]")
+    assert r.page.is_disabled("#limits-reset"), "読む前なのに、［最初の値に戻す］が押せる"
+    ignore_refusals(r)
+
+
+@check
+def check_limits_reset_can_be_pressed(r: Room):
+    r.open()
+    r.page.click("#open-settings")
+    r.page.click("#settings [data-tab=limits]")
+    assert r.page.is_enabled("#limits-reset")
+
+
+@check
+def check_settings_know_the_login_is_gone(r: Room):
+    # トークンが使えなくなった（401）あとで［設定］を開いたら、「ログイン中」のままにしない
+    chatgpt.save({"access_token": "tok-test-0000", "scope": chatgpt.PLAN_SCOPE, "email": "a@example.com"})
+    r.open()
+    r.page.click("#open-settings")
+    assert "ログイン中" in r.page.inner_text("#settings") or "ログイン中" in r.page.evaluate("document.querySelector('#chatgpt-status').textContent")
+    r.page.click("#settings button[value=close]")
+    chatgpt.forget_tokens()
+    r.page.click("#open-settings")
+    r.until("document.querySelector('#chatgpt-status').textContent === 'まだログインしていません。'", why="ログインが切れたのに、「ログイン中」のまま")
+
+
+@check
+def check_guard_log_shows_marks(r: Room):
+    # 柵の記録にも、見えない文字は印に変えたものを出す
+    r.open()
+    ask_later(r, "main", "run_command", {"command": "echo a‮b", "shown": "echo a[U+202E]b", "danger": ["見えない文字が入っています（見た目と、動くものがちがうかもしれません）"]})
+    r.until(BUBBLE_SHOWN, 2.0, "承認の吹き出しが出ない")
+    r.page.evaluate("select('guard')")
+    assert "echo a[U+202E]b" in r.page.inner_text("#inspector") and "‮" not in r.page.inner_text("#inspector")
+
+
+@check
+def check_dangerous_write_says_why_it_asks(r: Room):
+    # 書き込みを確認なしにしていても聞くときは、なぜ聞くのかを書く
+    r.session.settings["confirm_write"] = False
+    r.open()
+    ask_later(r, "main", "write_file", {**WRITE, "danger": ["git やエディタが自動で動かすファイルです"]})
+    r.until("document.querySelector('.approval') !== null")
+    assert "書き込みを確認なしにしていても、危ないものは確かめます" in r.page.inner_text(".approval")
+
+
 def main(names: list[str]) -> int:
     with sync_playwright() as p:
         browser = p.chromium.launch()
@@ -2833,19 +3073,18 @@ def main(names: list[str]) -> int:
 
 def run_checks(browser, names: list[str]) -> int:
     failed = 0
-    if True:
-        for name in names:
-            r = Room(browser, name)
-            try:
-                CHECKS[name](r)
-                assert not r.errors, f"画面のエラー: {r.errors}"
-                print("OK", name)
-            except Exception as e:
-                failed += 1
-                r.shot("-NG")
-                print(f"NG {name}: {e}" if isinstance(e, AssertionError) else f"NG {name}: {traceback.format_exc()}")
-            finally:
-                r.close()
+    for name in names:
+        r = Room(browser, name)
+        try:
+            CHECKS[name](r)
+            assert not r.errors, f"画面のエラー: {r.errors}"
+            print("OK", name)
+        except Exception as e:
+            failed += 1
+            r.shot("-NG")
+            print(f"NG {name}: {e}" if isinstance(e, AssertionError) else f"NG {name}: {traceback.format_exc()}")
+        finally:
+            r.close()
     return failed
 
 
