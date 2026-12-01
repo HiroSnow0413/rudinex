@@ -18,7 +18,6 @@
 import hashlib
 import ipaddress
 import json
-import math
 import os
 import re
 import shlex
@@ -29,7 +28,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 from rudinex import folders, mcp
 from rudinex.parts import valid_name
@@ -60,7 +59,7 @@ def _slug(text: str) -> str:
 def _plain(*texts: str) -> None:
     """見えない文字や改行があれば断る（人が見たものと、動くものがちがわないように）。"""
     for text in texts:
-        if any(unicodedata.category(c) in ("Cc", "Cf", "Cs", "Zl", "Zp") for c in text):
+        if any(unicodedata.category(c) in ("Cc", "Cf", "Cs", "Zl", "Zp") for c in text) or reveal(text)[1]:
             raise SetupError("見えない文字か改行が入っているので、使えません。")
 
 
@@ -77,6 +76,7 @@ def _text_dict(value, what: str) -> dict[str, str]:
 def _from_json(text: str) -> tuple[str, dict]:
     """README などの設定（JSON）から、サーバーを1つ読む。(名前, 設定) を返す。"""
     if text.startswith('"'):
+        text = text.rstrip(",")
         text = "{" + text + "}"  # "mcpServers": {…} だけを貼ったとき
     try:
         data = json.loads(text)
@@ -94,6 +94,8 @@ def _from_json(text: str) -> tuple[str, dict]:
         if len(found) > 1:
             raise SetupError(f"サーバーが {len(found)} 個あります（{'、'.join(list(found)[:5])}）。1つずつ貼ってください。")
         name, data = next(iter(found.items()))
+    if "cwd" in data:
+        raise SetupError("cwd（動かす場所）には対応していません。cwd を消し、ファイルの場所は絶対パスで書いてください。")
     if data.get("type") == "sse":
         raise SetupError("古い形（SSE）のサーバーには対応していません。")
     if "url" in data:
@@ -143,13 +145,13 @@ def _guess(config: dict) -> str:
 
 def parse(text: str, name: str = "", keys: str = "") -> dict:
     """人が貼ったものを、設定にする。name が空なら、貼ったものから名前を作る。"""
-    text, name = text.strip(), name.strip()
+    text, name = re.sub(r"\A\s*```\w*\n(.*?)\n?```\s*\Z", r"\1", text, flags=re.DOTALL).strip(), name.strip()  # README の ``` ごと貼ったとき
     if not text:
         raise SetupError("つなぐサーバーの設定（JSON）か、コマンドか、URL を貼ってください。")
     if len(text) > MAX_TEXT or len(keys) > MAX_TEXT:
         raise SetupError(f"長すぎます（{MAX_TEXT} 文字まで）。")
     found = ""
-    if text.startswith(("{", '"mcpServers"', '"servers"', "[")):
+    if text.startswith(("{", "[")) or re.match(r'"[^"]*"\s*:', text):
         found, config = _from_json(text)
     elif re.match(r"[a-z][a-z0-9+.-]*://", text, re.IGNORECASE):
         config = {"type": "http", "url": text, "headers": {}}
@@ -164,6 +166,9 @@ def parse(text: str, name: str = "", keys: str = "") -> dict:
             raise SetupError(f"渡すキーの名前「{key[:40]}」は使えません（英数字と _ で書いてください）。")
     if http:
         _plain(config["url"], *given.values())
+        _split(config["url"])
+        if not (config["url"] + "".join(given.values())).isascii():
+            raise SetupError("URL と、渡すキーの値は、半角の英数字と記号で書いてください。")
     else:
         if not config["command"] or not config["command"][0]:
             raise SetupError("コマンドが空です。")
@@ -175,15 +180,31 @@ def parse(text: str, name: str = "", keys: str = "") -> dict:
     return {"name": name, **config}
 
 
+def _split(url: str):
+    """URL を分ける。読めない形（https://[your-server]/ など）は SetupError。"""
+    try:
+        u = urlsplit(url)
+        u.hostname, u.port  # noqa: B018  読めない形なら、ここで ValueError になる
+        return u
+    except ValueError as e:
+        raise SetupError("URL の形が正しくありません。[ ] や < > の付いた見本の URL は、本物に書き換えてください。") from e
+
+
 # ── 確かめる ────────────────────────────────────────────
 
 SHELLS = {"sh", "bash", "zsh", "dash", "fish", "ksh", "cmd", "powershell", "pwsh"}
 LAUNCHERS = {"npx", "bunx", "uvx", "pnpx"}  # ほかの人のプログラムを取ってきて動かすもの
 LAUNCHER_PAIRS = {("pnpm", "dlx"), ("npm", "exec"), ("npm", "x"), ("yarn", "dlx"), ("docker", "run"), ("podman", "run"), ("uv", "tool"), ("pipx", "run")}
-PINNED = re.compile(r"[^@/]@v?\d|==\d|@sha256:|:v?\d")  # 版を書いた名前（pkg@1.2.3、pkg==1.2、image:1.2、image@sha256:…）
+PACKAGE_FLAGS = {"-p", "--package", "--from", "--with"}  # 次の語（または = の後ろ）が、取ってくるものの名前
+BOX_FLAGS = {"-e", "-v", "-p", "-w", "-u", "-l", "-m", "-h", "--env", "--volume", "--publish", "--workdir", "--user", "--label", "--memory", "--hostname", "--name",
+             "--network", "--net", "--mount", "--env-file", "--entrypoint", "--platform", "--cpus", "--add-host", "--ipc", "--pull", "--gpus", "--shm-size"}
+NPM_PINNED = re.compile(r"@?[^@\s]+@\d+\.\d+\.\d+(-[\w.]+)?")  # pkg@1.2.3（^1.2.3 や 1 は、最新が変わる）
+PY_PINNED = re.compile(r"[^=@<>\s]+(==|@)\d[\w.+!-]*")  # pkg==1.2
+BOX_PINNED = re.compile(r"[^@\s]+(@sha256:\w+|:v?\d[\w.-]*)")  # image:1.2、image@sha256:…
 REPLACING_ENV = re.compile(r"PATH|.*PATH$|NODE_OPTIONS|LD_.*|DYLD_.*|PYTHON(STARTUP|HOME)|BASH_ENV|ENV", re.IGNORECASE)
 PLACEHOLDER = re.compile(r"your[-_ ]|^<.*>$|\$\{.*\}|^x{3,}", re.IGNORECASE)
-SECRET_NAME = re.compile(r"key|token|secret|password|passwd|auth|credential", re.IGNORECASE)
+# キーの名前（API_KEY、apiKey、X-Auth、GITHUB_PAT …）。AUTH_MODE のような、ふつうの設定には当てない
+SECRET_NAME = re.compile(r"(^|[^a-z])key|api_?key|token|secret|passw|credential|authorization|(^|[^a-z])(auth|pat|pwd)$", re.IGNORECASE)
 INSTALL = {"npx": "Node.js（https://nodejs.org/）", "npm": "Node.js（https://nodejs.org/）", "uvx": "uv（https://docs.astral.sh/uv/）",
            "uv": "uv（https://docs.astral.sh/uv/）", "docker": "Docker", "bunx": "Bun"}
 
@@ -232,11 +253,8 @@ def _loopback(host: str) -> bool:
 
 def _check_url(url: str, port: int | None) -> str:
     """つないでよい URL なら、ホストを返す。"""
-    try:
-        u = urlsplit(url)
-        host, number = u.hostname or "", u.port
-    except ValueError as e:
-        raise SetupError("URL の形が正しくありません。") from e
+    u = _split(url)
+    host, number = u.hostname or "", u.port
     if not host or re.search(r"\s", url):
         raise SetupError("URL の形が正しくありません。")
     if u.username is not None or u.password is not None:
@@ -253,11 +271,35 @@ def config_sha(config: dict) -> str:
 
 
 def _unpinned(words: list[str]) -> bool:
-    program = Path(words[0]).stem.lower()
-    rest = [w for w in words[1:] if not w.startswith("-")]
-    if program not in LAUNCHERS and (program, rest[0] if rest else "") not in LAUNCHER_PAIRS:
+    """ほかの人のプログラムを取ってきて動かすのに、版が決まっていないか。"""
+    words = list(words)
+    while words and (Path(words[0]).stem.lower() == "env" or ("=" in words[0] and not words[0].startswith("-"))):  # env A=1 npx …
+        words = words[1:]
+    if not words:
         return False
-    return any(w.endswith((":latest", "@latest")) for w in words) or not any(PINNED.search(w) for w in words[1:])
+    program = Path(words[0]).stem.lower()
+    second = next((w for w in words[1:] if not w.startswith("-")), "")
+    uv_run = program == "uv" and second == "run"  # 取ってくるのは、--with に書いたものだけ
+    if program not in LAUNCHERS and (program, second) not in LAUNCHER_PAIRS and not uv_run:
+        return False
+    box, python = program in ("docker", "podman"), program in ("uvx", "uv", "pipx")
+    takes = BOX_FLAGS if box else {"--python", "-p"} if python else set()  # 次の語が値になるもの
+    packages, rest, skip = [], [], ""
+    for word in words[1:] if program in LAUNCHERS else words[words.index(second) + 1:]:
+        name, eq, value = word.partition("=")
+        if skip == "package":
+            packages.append(word)
+        elif not skip and not word.startswith("-"):
+            rest.append(word)
+        elif not skip and not box and name in PACKAGE_FLAGS - takes and eq:
+            packages.append(value)
+        skip = "" if skip or eq else "package" if not box and word in PACKAGE_FLAGS - takes else "value" if word in takes else ""
+    if program == "uv" and second == "tool":
+        rest = rest[1:]  # run
+    if not packages and not uv_run:
+        packages = rest[:1]
+    pinned = BOX_PINNED if box else PY_PINNED if python else NPM_PINNED
+    return any(not pinned.fullmatch(x) for x in packages)
 
 
 def warnings(config: dict, writable: list[Path], program: str = "") -> list[str]:
@@ -298,24 +340,43 @@ def look(config: dict, *, writable: list[Path], port: int | None) -> dict:
 
 
 def _flag(word: str) -> bool:
-    return word.startswith("-") and bool(SECRET_NAME.search(word.split("=", 1)[0]))
+    name = word.split("=", 1)[0]
+    return word.startswith("-") and not name.startswith(("--no-", "--disable-")) and bool(SECRET_NAME.search(name))
+
+
+def _values(text: str) -> list[str]:
+    """1つの語の中の、キーの値。名前=値、名前: 値、URL のパスワードと ? の後ろ、よくある形のキー。"""
+    found = [m.group() for p in SECRET_PATTERNS for m in p.finditer(text)]
+    found += re.findall(r"://[^/\s:@]*:([^/\s@]+)@", text)
+    for key, value in re.findall(r"[?&]([^=&\s]+)=([^&\s#]+)", text):
+        found += [value, unquote(value)] if SECRET_NAME.search(key) else []
+    m = re.match(r"(?:--?[\w-]+=)?([\w-]+)\s*[=:]\s*(.+)", text, re.DOTALL)
+    if m and SECRET_NAME.search(m[1]):
+        found += [m[2], m[2].split(" ", 1)[-1]]  # Bearer などの後ろも
+    return found
+
+
+def _hidden(config: dict) -> list[str]:
+    """画面で伏せる値（キーの名前の付いたもの、すべて）。"""
+    given = config["headers"] if config["type"] == "http" else config["env"]
+    words = [config["url"]] if config["type"] == "http" else config["command"]
+    found = [v for x in words for v in _values(x)] + [v for k, x in given.items() for v in _values(f"{k}={x}")]
+    for i, word in enumerate(words):
+        if _flag(word):
+            found.append(word.split("=", 1)[1] if "=" in word else words[i + 1] if i + 1 < len(words) and not words[i + 1].startswith("-") else "")
+    return [v for v in (x.strip() for x in found) if v]
+
+
+def _keylike(value: str) -> bool:
+    """キーらしい値か。disabled、パス、URL、見本のような、ふつうの文まで伏せると、読むファイルが読めなくなる。"""
+    return (len(value) >= 8 and not re.search(r"\s", value) and not value.startswith(("/", "~", ".", "\\")) and "://" not in value
+            and not re.match(r"[A-Za-z]:[\\/]", value) and not PLACEHOLDER.search(value)
+            and (len(value) >= 24 or bool(re.search(r"\d", value)) or any(p.search(value) for p in SECRET_PATTERNS)))
 
 
 def secrets(config: dict) -> set[str]:
-    """キーやトークンとして扱う値（道具の結果に出てきたら伏せる）。ふつうの値（production など）は、文まで伏せてしまうので入れない。"""
-    found = []
-    given = config["headers"] if config["type"] == "http" else config["env"]
-    for key, value in given.items():
-        if SECRET_NAME.search(key):
-            found += [value, value.split(" ", 1)[-1]]  # Bearer などの後ろも
-    words = [config["url"]] if config["type"] == "http" else config["command"]
-    if config["type"] == "http":
-        found += [v for k, v in parse_qsl(urlsplit(config["url"]).query) if SECRET_NAME.search(k)]
-    for i, word in enumerate(words):
-        if _flag(word):
-            found.append(word.split("=", 1)[1] if "=" in word else words[i + 1] if i + 1 < len(words) else "")
-    found += [m.group() for text in (*words, *given.values()) for p in SECRET_PATTERNS for m in p.finditer(text)]
-    return {v.strip() for v in found if len(v.strip()) >= 8}
+    """道具の結果などに出てきたら伏せる値。"""
+    return {v for v in _hidden(config) if _keylike(v)}
 
 
 def place(config: dict) -> str:
@@ -323,16 +384,15 @@ def place(config: dict) -> str:
     if config["type"] == "http":
         u = urlsplit(config["url"])
         return f"{u.scheme}://{u.netloc}{u.path}" + ("?…" if u.query else "")
-    words, hide = [], False
-    for word in config["command"]:
-        if hide and not word.startswith("-"):
-            words.append(HIDDEN)
-        elif _flag(word) and "=" in word:
-            words.append(word.split("=", 1)[0] + "=" + HIDDEN)
-        else:
-            words.append(redact(word)[0])
-        hide = _flag(word) and "=" not in word
-    return " ".join(w if w == HIDDEN or w.endswith("=" + HIDDEN) else shlex.quote(w) for w in words)
+    words, hidden = [], sorted(_hidden(config), key=len, reverse=True)
+    for i, word in enumerate(config["command"]):
+        after = i and _flag(config["command"][i - 1]) and "=" not in config["command"][i - 1] and not word.startswith("-")
+        for value in hidden if i and not after else ():
+            if len(value) >= 4 or re.search(r"[=:]\s*" + re.escape(value), word):  # 短い値は、名前=値 の形のときだけ
+                word = word.replace(value, HIDDEN)
+        word = HIDDEN if after else redact(word)[0]
+        words.append(word if HIDDEN in word else shlex.quote(word))
+    return " ".join(words)
 
 
 # ── 保存する ────────────────────────────────────────────
@@ -345,7 +405,10 @@ def _valid(name, s) -> bool:
     if not valid_name(str(name)) or not name[0].isalpha() or len(name) > MAX_NAME or not isinstance(s, dict) or not texts(s.get("tools", {})):
         return False
     if s.get("type") == "http":
-        return isinstance(s.get("url"), str) and texts(s.get("headers"))
+        try:
+            return isinstance(s.get("url"), str) and bool(_split(s["url"])) and texts(s.get("headers"))
+        except SetupError:
+            return False
     return s.get("type") == "stdio" and texts(s.get("command"), list) and bool(s["command"]) and texts(s.get("env"))
 
 
@@ -390,6 +453,9 @@ AI_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 PROPERTY = re.compile(r"[A-Za-z0-9_.$-]{1,64}")
 LINES = re.compile("\r\n|[\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]")
 PREFIX = "mcp__"
+SHAPE = {"type", "properties", "items", "enum", "const", "$ref", "anyOf", "oneOf", "allOf"}  # 値の形を決める項目
+MAX_RAW_SCHEMA = 200_000
+MAX_TOOL_NAME = 128
 TYPES = ("string", "integer", "number", "boolean", "array", "object")
 
 # 測って決めた書き方。文言を変えると、従う数が大きく変わる（docs/design-mcp.md §3）。変えたら、本物の AI で測り直す
@@ -414,15 +480,16 @@ def tool_sha(tool: dict) -> str:
 def ai_names(server: str, tools: list[str]) -> dict[str, str]:
     """道具の名前 → AI に渡す名前（mcp__サーバー__道具。Claude Code と同じ形）。
 
-    使えない文字を替えたとき、長くて切ったとき、ほかと重なったときは、名前の SHA-256 の頭を付けて見分ける。
+    使えない文字を替えたときと、長くて切ったときは、名前の SHA-256 の頭を付けて見分ける。それでも重なったら、空にする（AI に渡せない）。
     """
-    out = {}
-    for tool in tools:
+    out, used = {}, set()
+    for tool in sorted(tools, key=lambda t: (not AI_NAME.fullmatch(PREFIX + server + "__" + t), t)):  # そのまま使える名前を先に
         name = PREFIX + server + "__" + tool
         if not AI_NAME.fullmatch(name):
             safe = re.sub(r"[^A-Za-z0-9_-]", "_", name)[:55]
             name = f"{safe}_{hashlib.sha256(tool.encode('utf-8', 'replace')).hexdigest()[:8]}"
-        out[tool] = name
+        out[tool] = "" if name in used else name
+        used.add(name)
     return out
 
 
@@ -440,10 +507,12 @@ class _Schema:
 
     def _target(self, ref) -> dict:
         node = self.root
-        if not isinstance(ref, str) or not ref.startswith("#/"):
+        if ref == "#":
+            return node
+        if not isinstance(ref, str) or not ref.startswith("#/") or len(ref) > 1000:
             raise Unusable("引数の形が、ほかの場所の資料を指しています。")
         for key in ref[2:].split("/"):
-            node = node.get(key.replace("~1", "/").replace("~0", "~")) if isinstance(node, dict) else None
+            node = node.get(unquote(key).replace("~1", "/").replace("~0", "~")) if isinstance(node, dict) else None
         if not isinstance(node, dict):
             raise Unusable("引数の形に、見つからない部品があります。")
         return node
@@ -459,14 +528,21 @@ class _Schema:
         while "$ref" in n:
             if n["$ref"] in chain:  # 自分の中に自分がある形（コメントへの返信など）は、そこで止める
                 return {"type": "object"}
+            self.count += 1  # 長くつないだものも、部品の数に数える
+            if self.count > MAX_NODES:
+                raise Unusable("引数の形が大きすぎます。")
             chain = (*chain, n["$ref"])
             n = {**self._target(n["$ref"]), **{k: v for k, v in n.items() if k != "$ref"}}
+        if "properties" in n and not isinstance(n["properties"], dict):
+            raise Unusable("引数の形が読めません。")
         if isinstance(n.get("allOf"), list):
             n = self._merged(n, chain)
         out: dict = {}
         if isinstance(n.get("description"), str) and n["description"].strip():
             out["description"] = "（サーバーの説明）" + " ".join(_tame(n["description"]).split())[:300]
         options = next((n[k] for k in ("anyOf", "oneOf") if isinstance(n.get(k), list) and n[k]), None)
+        if options is not None and not any(isinstance(o, dict) and SHAPE & o.keys() for o in options):
+            options = None  # 「どちらかが必須」のような条件だけのもの。形は、外側に書いてある
         if options is not None:
             options = [o for o in options if not (isinstance(o, dict) and o.get("type") == "null")]
             if len(options) == 1:
@@ -484,10 +560,10 @@ class _Schema:
                     and all(isinstance(v, str) and 0 < len(v) <= 100 and _tame(v) == v and not LINES.search(v) for v in values)):
                 out["enum"] = values
         elif kind in ("integer", "number"):
-            out |= {k: n[k] for k in ("minimum", "maximum") if type(n.get(k)) in (int, float) and math.isfinite(n[k])}
+            out |= {k: n[k] for k in ("minimum", "maximum") if type(n.get(k)) in (int, float) and -1e15 <= n[k] <= 1e15}
         elif kind == "array":
             out["items"] = self.node(n.get("items"), depth + 1, chain)
-            out |= {k: n[k] for k in ("minItems", "maxItems") if type(n.get(k)) is int and n[k] >= 0}
+            out |= {k: n[k] for k in ("minItems", "maxItems") if type(n.get(k)) is int and 0 <= n[k] <= 1e6}
         elif isinstance(n.get("properties"), dict):
             if not all(isinstance(k, str) and PROPERTY.fullmatch(k) for k in n["properties"]):
                 raise Unusable("引数の名前に、使えない文字があります。")
@@ -520,9 +596,11 @@ def clean_schema(schema) -> dict:
     if schema.get("type", "object") != "object":
         raise Unusable("引数の形が、object ではありません。")
     try:
+        if len(json.dumps(schema)) > MAX_RAW_SCHEMA:
+            raise Unusable("引数の形が大きすぎます。")
         out = _Schema(schema).node({"type": "object", "properties": {}, **schema})
         size = len(json.dumps(out, ensure_ascii=False))
-    except (RecursionError, TypeError, AttributeError) as e:
+    except (RecursionError, TypeError, AttributeError, ValueError, ArithmeticError, KeyError) as e:
         raise Unusable("引数の形が読めません。") from e
     if out.get("type") != "object":
         raise Unusable("引数の形が、object ではありません。")
@@ -535,6 +613,8 @@ def declaration(server: str, tool: dict, name: str) -> dict:
     """AI に渡す説明書。説明文は、サーバーが書いた引用の形にして、前後を挟む。"""
     text = tool.get("description")
     text = text.strip() if isinstance(text, str) else ""
+    if not name:
+        raise Unusable("名前が、ほかの道具と重なります。")
     if len(text) > MAX_DESCRIPTION:
         raise Unusable(f"説明文が長すぎます（{MAX_DESCRIPTION:,} 文字まで）。")
     quote = "\n".join("> " + _tame(line) for line in LINES.split(text or "（説明がありません）"))
@@ -581,6 +661,29 @@ LIST_SECONDS = 30
 REFRESH_SECONDS = 5
 OLD_SECONDS = 300  # 一覧がこれより古ければ、指示の始めに取り直す（サーバーがもっと長く使えると言えば、それ。1 時間まで）
 LOCAL_PLACE = "この PC で動くプログラム"
+
+
+def _described(server: str, tools: list[dict]) -> list[dict]:
+    """サーバーが返した一覧を、人に見せて AI に渡せる形にする。"""
+    unique: dict[str, dict] = {}
+    for t in tools:
+        if len(t["name"]) <= MAX_TOOL_NAME:  # 仕様の決まり。長い名前の道具は、使わない
+            unique.setdefault(t["name"], t)
+    tools, out = list(unique.values())[:MAX_TOOLS], []
+    names = ai_names(server, [t["name"] for t in tools])
+    for t in tools:
+        text = t["description"][:MAX_DESCRIPTION * 2] if isinstance(t.get("description"), str) else ""
+        try:
+            made, reason = declaration(server, t, names[t["name"]]), ""
+        except Unusable as e:
+            made, reason = None, str(e)
+        out.append({
+            "name": t["name"], "sha256": tool_sha(t), "raw": t, "declaration": made, "reason": reason, "description": redact(reveal(text)[0])[0],
+            # 怪しい文は、AI に届く文（作り直したあとの、引数の説明と選択肢も）から探す
+            "findings": inspect("\n".join([t["name"], text, *(leaves(made["parameters"]) if made else [])]))[1],
+            "chars": len(json.dumps(made, ensure_ascii=False)) if made else 0,
+        })
+    return out
 
 
 @dataclass
@@ -636,10 +739,11 @@ class Servers:
         with self._lock:
             servers = list(self._servers.values())
             writable = self._writable()
+            given = {id(t) for _, t in self._given()}
             return {"broken": self._broken, "servers": [{
                 "name": s.name, "type": s.config["type"], "place": place(s.full()), "host": s.host(), "status": s.status, "error": s.error, "last": s.last,
                 "keys": list(s.config["headers" if s.config["type"] == "http" else "env"]), "tools": len(s.tools),
-                "chosen": sum(s.given(t) for t in s.tools), "chars": sum(t["chars"] for t in s.tools if s.given(t)), "changed": s.changed(),
+                "chosen": sum(id(t) in given for t in s.tools), "chars": sum(t["chars"] for t in s.tools if id(t) in given), "changed": s.changed(),
                 "warnings": [w for w in self._warnings(s, writable) if w.startswith("AI が書き換えられる")],
             } for s in servers]}
 
@@ -669,9 +773,13 @@ class Servers:
 
     # ── AI に渡す ──
 
+    def _given(self) -> list[tuple[_Server, dict]]:
+        """AI に渡している道具。多すぎると会社の API に会話ごと断られるので、全部のサーバーを合わせて MAX_TOOLS 個まで。"""
+        return [(s, t) for s in self._servers.values() for t in s.tools if s.given(t)][:MAX_TOOLS]
+
     def declarations(self) -> list[dict]:
         with self._lock:
-            return [t["declaration"] for s in self._servers.values() for t in s.tools if s.given(t)]
+            return [t["declaration"] for _, t in self._given()]
 
     def names(self) -> list[str]:
         """つないだことのある道具の、AI に渡す名前（切ってあるもの、選んでいないものも）。"""
@@ -680,7 +788,7 @@ class Servers:
 
     def _find(self, name: str) -> tuple[_Server, dict] | None:
         with self._lock:
-            return next(((s, t) for s in self._servers.values() for t in s.tools if s.given(t) and t["declaration"]["name"] == name), None)
+            return next(((s, t) for s, t in self._given() if t["declaration"]["name"] == name), None)
 
     def owner(self, name: str) -> dict | None:
         found = self._find(name)
@@ -733,63 +841,61 @@ class Servers:
         try:
             config = s.full()
             look(config, writable=self._writable(), port=self._port())
-            if config["type"] == "http":
-                transport = mcp.Http(config["url"], config["headers"])
-            else:
-                program = program_of(config, self._writable())
-                with self._lock:  # 起動する直前に、やめていないかを確かめる
-                    if s.turn != turn or self._closed:
-                        return
-                    transport = mcp.Stdio([program, *config["command"][1:]], run_env(config, self._writable()))
-            transport.on_close = lambda: self._died(s, turn)
-            client = mcp.Client(transport)
-            with self._lock:
-                kept = s.turn == turn and not self._closed
-                s.client = client if kept else s.client
-            if kept:
-                client.connect(stop)
-                tools, ttl = client.list_tools(LIST_SECONDS, stop)
+            program = program_of(config, self._writable()) if config["type"] == "stdio" else ""
+            env = run_env(config, self._writable()) if program else {}
+            with self._lock:  # 起動と「これを閉じる」の登録を、ひとまとまりにする（間に終わると、プログラムが残るため）
+                if s.turn != turn or self._closed:
+                    return
+                transport = mcp.Stdio([program, *config["command"][1:]], env) if program else mcp.Http(config["url"], config["headers"])
+                transport.on_close = lambda: self._died(s, turn)
+                client = s.client = mcp.Client(transport)
+            client.connect(stop)
+            found, ttl = client.list_tools(LIST_SECONDS, stop)
+            tools = _described(s.name, found)  # 時間がかかることがあるので、ロックの外で
         except (mcp.McpError, SetupError) as e:
-            error = self._why(e, client)
+            error = self._why(e, client, s)
         except Exception as e:  # 想定外でも「つないでいます」のまま固まらないようにする
             error = f"想定外のエラー: {type(e).__name__}"
         with self._lock:
             kept = s.turn == turn and not self._closed
+            if kept and not error and not client.alive:  # 一覧を読んだあとに止まった（ロックの中で見る。_died とすれ違わないように）
+                error = self._why(mcp.Closed("サーバーが止まりました。"), client, s)
             if kept and not error:
-                s.status, s.last, s.ttl = "on", True, ttl
-                self._listed(s, tools)
+                s.status, s.last, s.ttl, s.tools, s.listed = "on", True, ttl, tools, time.monotonic()
                 try:
                     self._save()
                 except OSError:  # 覚えられなくても、今回は使える
                     pass
             elif kept:
-                s.status, s.error, s.client = "failed", error, None
-        if client and (error or not kept):
-            client.close()
+                s.status, s.error = "failed", error
+                self._drop(s)
         if kept:
             self._tell()
             self._tell_changed(s)
 
     @staticmethod
-    def _why(e: Exception, client) -> str:
+    def _why(e: Exception, client, s: _Server) -> str:
         """つながらない理由。サーバーが書いた文も入るので、見えない文字を印に変え、キーを伏せて、人にだけ見せる。"""
         text = f"サーバーがエラーを返しました：{e}" if isinstance(e, mcp.RpcError) else str(e)
         if client is not None and client.stderr:
             time.sleep(0.1)  # 標準エラーを読み終えるのを、少し待つ
         tail = (client.stderr if client is not None else "").strip()[-1000:]
-        return redact(reveal(text[:500] + (f"\n{tail}" if tail else ""))[0])[0]
+        text = redact(reveal(text[:500] + (f"\n{tail}" if tail else ""))[0])[0]
+        for value in sorted(_hidden(s.full()), key=len, reverse=True):  # サーバーが、渡したキーをエラーに書くことがある
+            text = text.replace(value, HIDDEN) if len(value) >= 4 else text
+        return text
 
     def _died(self, s: _Server, turn: int) -> None:
         """つながっていたサーバーが、ひとりでに止まった。"""
         with self._lock:
             if s.turn != turn or s.status != "on":
                 return
-            s.status, s.error = "failed", self._why(mcp.Closed("サーバーが止まりました。"), s.client)
+            s.status, s.error = "failed", self._why(mcp.Closed("サーバーが止まりました。"), s.client, s)
             self._drop(s)
         self._tell()
 
     def _drop(self, s: _Server) -> None:
-        """つながりを手放し、裏で閉じる（終わるのを待つと、数秒かかるため）。"""
+        """つながりを手放し、裏で閉じる（終わるのを待つと、数秒かかるため）。ロックを持って呼ぶ。"""
         client, s.client = s.client, None
         if client:
             thread = threading.Thread(target=client.close, daemon=True)
@@ -814,8 +920,11 @@ class Servers:
     def remove(self, name: str) -> None:
         """外す。設定とキーも消す。"""
         with self._lock:
-            self._cut(self._get(name))
+            s = self._get(name)
+            self._cut(s)
             del self._servers[name]
+            kept = set().union(*(secrets(o.full()) for o in self._servers.values()))
+            SECRET_VALUES.difference_update(secrets(s.full()) - kept)  # 外したキーで、ふつうの文まで伏せ続けない
             self._save()
         self._tell()
 
@@ -830,31 +939,6 @@ class Servers:
             t.join(3 * mcp.CLOSE_SECONDS + 1)
 
     # ── 道具の一覧 ──
-
-    def _listed(self, s: _Server, tools: list[dict]) -> None:
-        """サーバーが返した一覧を、人に見せて AI に渡せる形にする。"""
-        unique: dict[str, dict] = {}
-        for t in tools:
-            unique.setdefault(t["name"], t)
-        tools = list(unique.values())[:MAX_TOOLS]
-        names = ai_names(s.name, [t["name"] for t in tools])
-        s.tools, s.listed = [], time.monotonic()
-        for t in tools:
-            text = t.get("description") if isinstance(t.get("description"), str) else ""
-            try:
-                made, reason = declaration(s.name, t, names[t["name"]]), ""
-            except Unusable as e:
-                made, reason = None, str(e)
-            try:
-                schema = json.dumps(t.get("inputSchema"), ensure_ascii=False)
-            except (TypeError, ValueError, RecursionError):
-                schema = ""
-            s.tools.append({
-                "name": t["name"], "sha256": tool_sha(t), "raw": t, "declaration": made, "reason": reason,
-                "description": redact(reveal(text[:MAX_DESCRIPTION * 2])[0])[0],
-                "findings": inspect(f"{t['name']}\n{text[:MAX_DESCRIPTION * 2]}\n{schema[:MAX_SCHEMA * 2]}")[1],
-                "chars": len(json.dumps(made, ensure_ascii=False)) if made else 0,
-            })
 
     def _tell_changed(self, s: _Server) -> None:
         """渡していた道具の説明書が変わったことを、1回だけ知らせる。"""
@@ -877,9 +961,9 @@ class Servers:
                     raise SetupError(f"道具「{tool}」が、見たあとで変わりました。もう一度、見て選んでください。")
                 if now[tool]["declaration"] is None:
                     raise SetupError(f"道具「{tool}」は、AI に渡せません（{now[tool]['reason']}）")
-            others = sum(o.given(t) for o in self._servers.values() if o is not s for t in o.tools)
+            others = sum(len(o.chosen) for o in self._servers.values() if o is not s)  # 切ってあるものも数える（つないだときに、超えないように）
             if others + len(tools) > MAX_TOOLS:
-                raise SetupError(f"AI に渡せる道具は、全部のサーバーを合わせて {MAX_TOOLS} 個までです。")
+                raise SetupError(f"AI に渡せる道具は、全部のサーバーを合わせて {MAX_TOOLS} 個までです（切ってあるサーバーで選んだものも数えます）。")
             s.chosen = dict(tools)
             self._save()
         self._tell()
@@ -892,22 +976,23 @@ class Servers:
         threads = [threading.Thread(target=self._relist, args=(s, stop), daemon=True) for s in old]
         for t in threads:
             t.start()
+        end = time.monotonic() + REFRESH_SECONDS
         for t in threads:
-            t.join(REFRESH_SECONDS)
+            t.join(max(0.0, end - time.monotonic()))
 
     def _relist(self, s: _Server, stop) -> None:
         with self._lock:
             client, turn = s.client, s.turn
         try:
-            tools, ttl = client.list_tools(REFRESH_SECONDS, stop)
+            found, ttl = client.list_tools(REFRESH_SECONDS, stop)
+            tools = _described(s.name, found)
         except (mcp.McpError, AttributeError):
             return
         with self._lock:
-            if s.turn != turn:
+            if s.turn != turn or s.status != "on":
                 return
-            s.ttl = ttl
             before = [(t["name"], t["sha256"]) for t in s.tools]
-            self._listed(s, tools)
+            s.ttl, s.tools, s.listed = ttl, tools, time.monotonic()
             same = before == [(t["name"], t["sha256"]) for t in s.tools]
         if not same:
             self._tell()
@@ -927,7 +1012,7 @@ class Servers:
             return f"エラー: {refused}", False
         copied = [f"前に読んだもの（{label}）と同じ文が入っています" for label in seen.copied("".join(leaves(args)), s.name)]
         detail = {"server": s.name, "tool": tool["name"], "place": s.host(), "danger": copied + arg_danger(args),
-                  "args": redact(json.dumps(args, ensure_ascii=False, indent=2))[0]}
+                  "args": json.dumps(args, ensure_ascii=False, indent=2)}  # 伏せない。人が見るものと、送るものを同じにする（Rudinex のキーは、上で断っている）
         if not ask("mcp_call", detail):
             return "ユーザーが、外の道具を使うことを拒否しました。", False
         for again in (False, True):

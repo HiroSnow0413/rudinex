@@ -361,6 +361,7 @@
   #mcp-error { white-space: pre-wrap; word-break: break-word; }
   .mcp-tool { border-top: 1px solid var(--wall-deep); padding: 8px 0; }
   .mcp-tool pre { max-height: 14em; white-space: pre-wrap; word-break: break-word; }
+  .mcp-tool .params { font-size: 14px; word-break: break-word; }
   .mcp-tool label { margin: 0 !important; font-weight: 700; }
   .approval .args, #ask-bubble code.args { white-space: pre-wrap; word-break: break-word; }
   .approval .args { max-height: 24em; overflow: auto; }
@@ -554,7 +555,7 @@
     <h2 id="mcp-title">MCP のサーバーをつなぐ</h2>
     <div id="mcp-paste">
       <label>README に書いてある設定（JSON）か、コマンドか、URL を貼る
-        <textarea id="mcp-text" rows="5" spellcheck="false" placeholder="https://learn.microsoft.com/api/mcp&#10;または  npx -y @playwright/mcp@1.2.3&#10;または  { &quot;mcpServers&quot;: { … } }"></textarea></label>
+        <textarea id="mcp-text" rows="5" spellcheck="false" placeholder="https://learn.microsoft.com/api/mcp&#10;または  npx -y @playwright/mcp@0.0.86&#10;または  { &quot;mcpServers&quot;: { … } }"></textarea></label>
       <label>名前（空なら、貼ったものから付けます） <input type="text" id="mcp-name" maxlength="20" autocomplete="off" spellcheck="false" placeholder="learn"></label>
       <label>渡すキー（要るときだけ。名前=値 を1行に1つ） <textarea id="mcp-keys" rows="2" spellcheck="false" autocomplete="off" placeholder="API_KEY=…"></textarea></label>
       <p class="hint">キーは、この PC の ~/.config/rudinex/mcp.json に置きます。ブラウザでログインするサーバーには、まだ対応していません。</p>
@@ -2129,7 +2130,20 @@ function mcpToolView(t) {
     quotes ? h("div", { class: "danger" }, `⚠ AI への指示のような、怪しい文があります：${quotes}`) : null,
     codes ? h("div", { class: "danger" }, `⚠ 見えない文字があります（${codes}）。[U+…] の印に変えて見せています。`) : null,
     h("pre", {}, t.description || "（説明がありません）"),
+    t.declaration ? mcpParams(t.declaration.parameters) : null,
     t.declaration ? h("details", {}, h("summary", {}, "AI に届く形"), h("pre", {}, JSON.stringify(t.declaration, null, 2))) : null);
+}
+// 引数の名前と説明。AI はこれも読むので、たたまずに見せる（入れ子の中も）
+function mcpParams(schema) {
+  const lines = [];
+  const walk = (s, name) => {
+    if (name) lines.push(`${name}（${s.type || "どれか"}）${s.description ? "：" + s.description.replace(/^（サーバーの説明）/, "") : ""}${s.enum ? "　選択肢：" + s.enum.join(" / ") : ""}`);
+    for (const [k, v] of Object.entries(s.properties || {})) walk(v, name ? `${name}.${k}` : k);
+    if (s.items) walk(s.items, `${name}[]`);
+    for (const o of s.anyOf || []) walk(o, `${name} のどれか`);
+  };
+  walk(schema, "");
+  return lines.length ? h("div", { class: "params" }, h("b", {}, "引数"), h("ul", {}, ...lines.map((x) => h("li", {}, x)))) : h("div", { class: "hint" }, "引数はありません。");
 }
 const pickedMcp = () => [...$("mcp-list").querySelectorAll("input:checked")].map((i) => mcpTools.find((t) => t.name === i.value));
 function countMcp() {
@@ -2138,7 +2152,8 @@ function countMcp() {
 }
 // 足したばかりのサーバーを外して、貼る画面に戻る（貼ったものは残す）
 async function mcpUndo() {
-  await api("/mcp/remove", { name: mcpTarget }, true);
+  const res = await api("/mcp/remove", { name: mcpTarget }, true);
+  if (!res.ok && S.mcp.servers.some((s) => s.name === mcpTarget)) return mcpMsg(res.message);  // 外せていないのに、戻ったふりをしない
   showMcpStep("paste");
 }
 $("mcp-look").addEventListener("click", lookPaste);

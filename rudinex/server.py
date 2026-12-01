@@ -1042,11 +1042,14 @@ def main(argv: list[str] | None = None) -> None:
     if not args.no_browser:
         webbrowser.open(url)
     for name in ("SIGTERM", "SIGHUP"):  # 止められたとき、ターミナルが閉じられたときも、下の finally を通す
-        if hasattr(signal, name):
+        if hasattr(signal, name) and signal.getsignal(getattr(signal, name)) != signal.SIG_IGN:  # nohup で無視しているものは、そのまま
             signal.signal(getattr(signal, name), lambda *_: sys.exit(0))
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print("\n終了します。")
     finally:
+        for name in ("SIGINT", "SIGTERM", "SIGHUP"):  # 待ちきれずにもう一度押されても、外のサーバーのプログラムを止め終える
+            if hasattr(signal, name):
+                signal.signal(getattr(signal, name), signal.SIG_IGN)
         server.server_close()

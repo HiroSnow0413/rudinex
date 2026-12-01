@@ -313,8 +313,10 @@ KEY_REASON = "キーやトークンのような文字が入っています"
 
 def _outside_place(text: str) -> bool:
     """作業フォルダの外のパスか。/ で始まるものは、この PC にある場所のときだけ（/reactjs/react.dev のような、資料の ID もあるため）。"""
-    return (bool(re.search(r"(^|[\s\"'=(])(\.\.([/\\]|\s|$)|~([/\\]|\s|$)|[a-z]:[\\/])|\$HOME\b|%USERPROFILE%", text, re.IGNORECASE))
-            or any(os.path.lexists("/" + top) for top in re.findall(r"(?:^|[\s\"'=(]|file:/)/([\w.-]+)(?=/)", text)))
+    if re.search(r"(^|[\s\"'=(])(\.\.([/\\]|\s|$)|~([/\\]|\s|$)|[a-z]:[\\/])|\$HOME\b|%USERPROFILE%", text, re.IGNORECASE):
+        return True
+    rest = re.sub(r"\b(?!file:)[a-z][a-z0-9+.-]*://[^\s\"']*", "", text, flags=re.IGNORECASE)  # https:// などの URL は、パスではない
+    return any(os.path.lexists("/" + top) for top in re.findall(r"(?:^|[\s\"'=(:：]|//)/*/([\w.-]+)(?=/)", rest))
 
 
 def arg_danger(args) -> list[str]:
@@ -322,8 +324,8 @@ def arg_danger(args) -> list[str]:
     reasons = []
     for text in leaves(args):
         reasons += [r for r in danger(text) if r == SECRET_REASON] + ([OUTSIDE_REASON] if _outside_place(text) else []) + danger_path(text)
-        if any(p.search(text) for p in SECRET_PATTERNS):
-            reasons.append(KEY_REASON)
+    if any(p.search("\n".join(leaves(args))) for p in SECRET_PATTERNS):  # 値をまたぐもの（分けた秘密鍵）も見る
+        reasons.append(KEY_REASON)
     return list(dict.fromkeys(reasons))
 
 

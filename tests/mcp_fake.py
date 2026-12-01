@@ -43,6 +43,9 @@ def answer(m) -> None:
         if OPT.get("no_initialize"):
             return error(id_, -32601, "modern only")
         result(id_, {"protocolVersion": OPT.get("legacy_version", params["protocolVersion"]), "capabilities": {"tools": {}}, "serverInfo": {"name": "fake", "version": "1"}})
+        if OPT.get("pings"):
+            for i in range(OPT["pings"]):
+                send({"jsonrpc": "2.0", "id": f"p{i}", "method": "ping"})
         if OPT.get("ping"):
             send({"jsonrpc": "2.0", "id": "p1", "method": "ping"})
             send({"jsonrpc": "2.0", "id": "r1", "method": "roots/list"})
@@ -53,9 +56,15 @@ def answer(m) -> None:
         if OPT.get("pages"):
             n = int(params.get("cursor") or 0)
             return result(id_, {"resultType": "complete", "tools": [{**TOOL, "name": f"t{n}"}], "nextCursor": str(n + 1) if n + 1 < OPT["pages"] else None})
+        if OPT.get("mute") and os.path.exists(OPT["mute"]):  # 途中から、一覧に答えなくなるサーバー
+            return None
         if OPT.get("tools_file"):  # 途中で説明文を変えるサーバー
             return result(id_, {"resultType": "complete", "tools": json.load(open(OPT["tools_file"], encoding="utf-8")), "ttlMs": OPT.get("ttlMs", 0)})
-        return result(id_, {"resultType": "complete", "tools": tools, "ttlMs": OPT.get("ttlMs", 0)})
+        result(id_, {"resultType": "complete", "tools": tools, "ttlMs": OPT.get("ttlMs", 0)})
+        if OPT.get("die_after_list"):
+            sys.stdout.flush()
+            os._exit(3)
+        return None
     if method == "tools/call":
         args = params.get("arguments") or {}
         text = str(args.get("text", ""))

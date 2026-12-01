@@ -692,7 +692,7 @@ def run_tool(name: str, args: dict, env: ToolEnv) -> str:
     func = _TOOLS.get(name)
     foreign = False  # 外のサーバー（MCP）が書いた結果か
     if func is None and name.startswith("mcp__") and env.mcp is not None:
-        def func(env, **_):
+        def func(env, /, **_):  # env という引数を持つ道具もある
             nonlocal foreign
             text, foreign = env.mcp.call(name, args, ask=env.ask, seen=env.seen, seconds=limits.get(env.settings, "mcp_seconds"),
                                          stop=env.stop, chars=limits.get(env.settings, "result_chars"))

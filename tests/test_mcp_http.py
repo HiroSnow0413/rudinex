@@ -358,6 +358,31 @@ def test_answers_ping_in_the_old_version(web):
     assert [m for v, h, m in web.got if m and m.get("id") == "p"] == [{"jsonrpc": "2.0", "id": "p", "result": {}}]
 
 
+def test_many_pings_do_not_use_up_the_threads(web):
+    def behave(h, m):
+        if m.get("method") == "ping" or "method" not in m:
+            time.sleep(0.5)
+            h.reply(202)
+            return True
+        if legacy(h, m):
+            return True
+        if m.get("method") == "tools/call":
+            pings = "".join(f'data: {{"jsonrpc": "2.0", "id": "p{i}", "method": "ping"}}\n\n' for i in range(3000))
+            done = json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": {"content": []}})
+            h.reply(200, f"{pings}data: {done}\n\n".encode(), [("Content-Type", "text/event-stream")])
+            return True
+    web.behave = behave
+    c = client(web)
+    before = threading.active_count()
+    c.call_tool("echo", {}, seconds=10)
+    assert threading.active_count() - before < 20
+    assert text_of_ok(c)
+
+
+def text_of_ok(c):
+    return c.era == "legacy"
+
+
 def test_unreachable():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))

@@ -721,6 +721,13 @@ def test_mcp_call_gets_the_limits_and_the_stop_button(tmp_path):
     assert args == {"q": 1} and more["seconds"] == 7 and more["chars"] == 2000 and more["stop"] is d["stop"]
 
 
+def test_mcp_tool_with_an_argument_named_env(tmp_path):
+    m = FakeMcp()
+    args = {"env": "prod", "name": "x", "args": [1], "self": 2, "ask": 3}
+    run_agent("x", [], **mcp_deps(tmp_path), call=use(FakeMcp.NAME, args={FakeMcp.NAME: args}), mcp=m)
+    assert m.calls[0][1] == args
+
+
 def test_mcp_without_servers(tmp_path):
     h = []
     run_agent("x", h, **mcp_deps(tmp_path), call=use("mcp__learn__search"))

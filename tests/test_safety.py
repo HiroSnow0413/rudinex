@@ -1,5 +1,6 @@
 """安全装置のテスト。pytest でも、素の python（python tests/test_safety.py）でも動きます。"""
 
+import os
 import threading
 import time
 from contextlib import contextmanager
@@ -530,11 +531,16 @@ def test_refuse_args_refuses_what_must_not_be_sent():
         safety.SECRET_VALUES.discard("tok-1234567890")
 
 
+def test_arg_danger_finds_a_key_over_two_values():
+    assert arg_danger({"a": "-----BEGIN PRIVATE KEY-----", "b": "中身", "c": "-----END PRIVATE KEY-----"})
+
+
 def test_arg_danger_gives_reasons():
-    for bad in [".env", "conf/.env.local", "/etc/passwd", "path=/etc/x/y", "C:\\Users\\me", "../a", "~/notes.txt", ".git/hooks/pre-commit", "sk-" + "a" * 30]:
+    for bad in [".env", "conf/.env.local", "C:\\Users\\me", "../a",
+                *([] if os.name == "nt" else ["/etc/passwd", "path=/etc/x/y", "file:///etc/passwd", "//etc/passwd", "path:/etc/passwd", "見て：/etc/passwd"]), "~/notes.txt", ".git/hooks/pre-commit", "sk-" + "a" * 30]:
         assert arg_danger({"a": ["b", {"c": bad}]}), bad
     for good in ["how to use curl", "sudo とは何か", "rm -rf の意味", "https://example.com/a/b", "東京", ".env.example",
-                 "/reactjs/react.dev", "/vercel/next.js/v15"]:  # 資料の ID（この PC にない場所）に、毎回は出さない
+                 "/reactjs/react.dev", "/vercel/next.js/v15", "https://etc/passwd", "https://example.com//etc/passwd", "1/2"]:  # 資料の ID（この PC にない場所）に、毎回は出さない
         assert arg_danger({"q": good}) == [], good
 
 

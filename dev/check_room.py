@@ -60,6 +60,7 @@ class Room:
         self.folders = (folders.HOME, folders.STORE, folders.pick)
         folders.HOME, folders.STORE, folders.pick = self.home, self.home / ".config" / "rudinex" / "folders.json", lambda: None
         self.mcp_store, mcp_servers.STORE = mcp_servers.STORE, self.home / ".config" / "rudinex" / "mcp.json"  # 本物のサーバーを読まない・動かさない
+        self.mcp_run, mcp.RUN_DIR = mcp.__dict__.get("RUN_DIR"), self.home / ".config" / "rudinex" / "mcp"
         self.env_path = Path(self.tmp.name) / ".env"
         self.server = make_server(0, Path(self.tmp.name), TOKEN, env_path=self.env_path)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -108,7 +109,7 @@ class Room:
         chatgpt.STORE, chatgpt.AUTH_BASE, chatgpt.API_BASE = self.chatgpt
         conversation.DIR = self.conversations
         folders.HOME, folders.STORE, folders.pick = self.folders
-        mcp_servers.STORE = self.mcp_store
+        mcp_servers.STORE, mcp.RUN_DIR = self.mcp_store, self.mcp_run
         self.home_tmp.cleanup()
 
 
@@ -2363,6 +2364,7 @@ def check_mcp_add(r: Room):
     assert r.page.locator("#mcp-list input:checked").count() == 0 and r.session.mcp.declarations() == [], "選んでいないのに渡している"
     text = r.page.inner_text("#mcp-list")
     assert "今日の日付と曜日を返す。" in text and "AI に届く形" in text
+    assert "count（integer）：振る個数（1〜20）" in text, "引数の名前と説明が、たたまれていて見えない"
     r.page.click('.mcp-tool[data-name="today"] input')
     one = r.page.inner_text("#mcp-count")
     r.page.click("#mcp-all")
@@ -2423,6 +2425,23 @@ def check_mcp_abort(r: Room):
     while time.time() < end + 6 and subprocess.run(["ps", "-p", pid.read_text()], capture_output=True).returncode == 0:
         time.sleep(0.1)
     assert subprocess.run(["ps", "-p", pid.read_text()], capture_output=True).returncode != 0, "プログラムが残っている"
+
+
+@check
+def check_mcp_undo_refused(r: Room):
+    # ［やめる］が断られたら（別のタブで AI が動き始めた、など）、貼る画面に戻ったふりをしない
+    r.open()
+    connect_mcp(r, fake_command(late=30))
+    r.until("!document.querySelector('#mcp-wait').hidden")
+    r.session.running = True
+    r.page.click("#mcp-abort")
+    r.until("document.querySelector('#mcp-msg').textContent.includes('動いている間')", why="断られたことを言わない")
+    assert r.page.is_visible("#mcp-wait") and r.page.is_hidden("#mcp-paste"), "外せていないのに、貼る画面に戻った"
+    r.session.running = False
+    r.page.click("#mcp-abort")
+    r.until("!document.querySelector('#mcp-paste').hidden")
+    assert r.session.mcp.view()["servers"] == []
+    r.errors.clear()  # 断られた 409 は、ここでは正しい
 
 
 @check

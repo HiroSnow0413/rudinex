@@ -3,7 +3,7 @@
 
 import pytest
 
-from rudinex import chatgpt, conversation, folders, mcp_servers
+from rudinex import chatgpt, conversation, folders, mcp, mcp_servers
 
 
 @pytest.fixture(autouse=True)
@@ -14,6 +14,7 @@ def no_real_chatgpt_login(request, tmp_path_factory, monkeypatch):
     monkeypatch.setattr(folders, "HOME", home)
     monkeypatch.setattr(folders, "STORE", home / ".config" / "rudinex" / "folders.json")
     monkeypatch.setattr(mcp_servers, "STORE", home / ".config" / "rudinex" / "mcp.json")  # 本物のサーバーを読まない・動かさない
+    monkeypatch.setattr(mcp, "RUN_DIR", home / ".config" / "rudinex" / "mcp", raising=False)
     if request.module.__name__.rpartition(".")[2] != "test_folders":  # test_folders は、プロセスの起動のほうを差し替えて調べる
         monkeypatch.setattr(folders, "pick", lambda: None)
     monkeypatch.setenv("RUDINEX_OPENAI_AUTH", "")  # 先に覚えさせる（設定の保存が os.environ に書いても、テストのあとで消えるように）

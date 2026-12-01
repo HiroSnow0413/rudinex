@@ -51,6 +51,9 @@ MAX_STATE = 3  # 「続きがある」と言われて送り直す回数
 DISCOVER_SECONDS = 10
 INITIALIZE_SECONDS = 50
 CLOSE_SECONDS = 2
+MAX_REPLIES = 20  # サーバーからの要求（ping など）への答えを、ためておく数。あふれたら捨てる
+# サーバーのプログラムを動かす、空のフォルダの置き場所。npx は親のフォルダの node_modules も見るので、だれでも書ける /tmp には置かない
+RUN_DIR = Path.home() / ".config" / "rudinex" / "mcp"
 # 起動するプログラムに渡す環境変数。Rudinex のキーを渡さないように、決まった名前だけにする
 ENV_NAMES = (("APPDATA", "COMSPEC", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "PATH", "PATHEXT", "PROCESSOR_ARCHITECTURE", "PROGRAMDATA",
               "PROGRAMFILES", "SYSTEMDRIVE", "SYSTEMROOT", "TEMP", "TMP", "USERNAME", "USERPROFILE") if os.name == "nt" else
@@ -160,7 +163,9 @@ class Stdio:
         self._lock = threading.Lock()
         self._out: queue.Queue = queue.Queue()
         self._err = b""
-        self._folder = tempfile.mkdtemp(prefix="rudinex-mcp-")  # いる場所の node_modules などを使わせないように、空のフォルダで動かす
+        RUN_DIR.mkdir(parents=True, exist_ok=True)
+        RUN_DIR.chmod(0o700)
+        self._folder = tempfile.mkdtemp(dir=RUN_DIR)  # いる場所の node_modules などを使わせないように、空のフォルダで動かす
         self.alive = True
         group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
         try:
@@ -218,6 +223,8 @@ class Stdio:
         stream.close()
 
     def send(self, message: dict) -> None:
+        if "method" not in message and self._out.qsize() > MAX_REPLIES:  # 読まないサーバーへの答えを、ため続けない
+            return
         self._out.put(json.dumps(message).encode() + b"\n")
 
     def cancel(self, message: dict, era: str) -> None:
@@ -332,6 +339,8 @@ class Http:
         self.version = ""  # 古い版で決まった版（要求のヘッダーに付ける）
         self.alive = True
         self._url, self._headers, self._session = url, headers, ""
+        self._replies: queue.Queue = queue.Queue(MAX_REPLIES)
+        self._replier: threading.Thread | None = None
         self._opener = urllib.request.build_opener(_NoRedirect)
 
     def _post(self, message: dict | None, headers: dict | None, seconds: float, method: str = "POST"):
@@ -353,8 +362,18 @@ class Http:
     def send(self, message: dict) -> None:
         if message.get("method"):  # 知らせは、次の要求より先に届くように、送り終えるまで待つ
             self._later(message)
-        else:
-            threading.Thread(target=self._later, args=(message,), daemon=True).start()
+            return
+        try:  # 要求への答えは、1本のスレッドで順に送る（要求を並べられても、スレッドを使い切らないように）
+            self._replies.put_nowait(message)
+        except queue.Full:
+            return
+        if self._replier is None:
+            self._replier = threading.Thread(target=self._reply, daemon=True)
+            self._replier.start()
+
+    def _reply(self) -> None:
+        while (message := self._replies.get()) is not None and self.alive:
+            self._later(message)
 
     def cancel(self, message: dict, era: str) -> None:
         if era == "legacy":  # 新しい版では、切ることが中止の合図になる
@@ -467,6 +486,10 @@ class Http:
 
     def close(self) -> None:
         self.alive = False
+        try:
+            self._replies.put_nowait(None)
+        except queue.Full:  # 送る係は、次を取り出したときに終わる
+            pass
         if self._session:  # 古い版：終わったことを伝える
             try:
                 self._post(None, None, 3, method="DELETE").close()

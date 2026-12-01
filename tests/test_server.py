@@ -1555,6 +1555,12 @@ def test_mcp_bad_request(srv, path, body):
     assert request(srv, "POST", path, body).status == 400 and not srv.session.running
 
 
+@pytest.mark.parametrize("text", ["https://[your-server]/mcp", "https://[::1/mcp"])
+def test_mcp_look_of_a_broken_url_tells_why(srv, text):
+    res = request(srv, "POST", "/mcp/look", {"text": text})
+    assert res.status == 400 and "URL" in res.read().decode()
+
+
 def test_mcp_unknown_path(srv):
     assert request(srv, "POST", "/mcp/other", {}).status == 404 and not srv.session.running
 
@@ -1617,9 +1623,9 @@ def test_seen_is_cleared_by_reset_and_folder_but_not_by_compact(srv, tmp_path, m
     (tmp_path / "sub").mkdir()
     session.seen.add("memo.txt", LONG)
     session.history[:] = [{"role": "user", "text": "x"}, {"role": "assistant", "text": "y", "tool_calls": [], "raw": None}]
-    monkeypatch.setattr(server, "compact", lambda *a, **k: None)
+    monkeypatch.setattr(brain, "call_model", lambda *a, **k: {"text": "要約", "tool_calls": [], "raw": None, "usage": {"input": 1, "cached": 0, "output": 1, "thoughts": 0}})
     session._compact(auto=False)
-    assert session.seen.copied(LONG) == ["memo.txt"]
+    assert [h.get("summary") for h in session.history] == [True] and session.seen.copied(LONG) == ["memo.txt"]
     request(srv, "POST", "/reset", {}).read()
     assert session.seen.copied(LONG) == []
     session.seen.add("memo.txt", LONG)
@@ -1645,8 +1651,8 @@ def test_seen_is_rebuilt_from_the_saved_conversation(srv, tmp_path):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="SIGTERM は POSIX だけ")
-@pytest.mark.parametrize("sig", ["SIGTERM", "SIGHUP", "SIGINT"])
-def test_servers_stop_when_rudinex_ends(tmp_path, sig):
+@pytest.mark.parametrize("sig, times", [("SIGTERM", 1), ("SIGHUP", 1), ("SIGINT", 1), ("SIGINT", 3), ("SIGTERM", 3)])
+def test_servers_stop_when_rudinex_ends(tmp_path, sig, times):
     """Rudinex を別のプロセスで動かし、止めたときに、サーバーのプログラムが残らないかを確かめる。"""
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -1672,7 +1678,9 @@ def test_servers_stop_when_rudinex_ends(tmp_path, sig):
         assert wait_until(lambda: (home / "pid").exists() and (home / "pid").read_text())
         pid = int((home / "pid").read_text())
         time.sleep(0.5)
-        proc.send_signal(getattr(signal, sig))
+        for _ in range(times):  # 待ちきれずに、何度も押しても
+            proc.send_signal(getattr(signal, sig))
+            time.sleep(0.4)
         assert proc.wait(10) == 0
 
         def gone():
@@ -1693,3 +1701,23 @@ def _port_open(port):
 def test_port_in_use_still_tells_so(srv, tmp_path):
     with pytest.raises(OSError):
         make_server(srv.server_address[1], tmp_path, TOKEN)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="SIGHUP は POSIX だけ")
+def test_nohup_is_respected(tmp_path):
+    """nohup で起動したものは、ターミナルを閉じても動き続ける。"""
+    home = folders.real(tmp_path)
+    (home / "workspace").mkdir()
+    code = ("import signal\nsignal.signal(signal.SIGHUP, signal.SIG_IGN)\nfrom pathlib import Path\nfrom rudinex import server\n"
+            f"server.home_dir = lambda: Path({str(home)!r})\nserver.main(['--port', '0', '--no-browser'])")
+    proc = subprocess.Popen([sys.executable, "-c", code], env={**os.environ, "HOME": str(home), "PYTHONUNBUFFERED": "1", "RUDINEX_PORT": ""},
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, cwd=Path(__file__).parent.parent)
+    try:
+        next(line for line in proc.stdout if "token=" in line)
+        time.sleep(0.5)
+        proc.send_signal(signal.SIGHUP)
+        time.sleep(0.5)
+        assert proc.poll() is None
+    finally:
+        proc.kill()
+        proc.communicate()
