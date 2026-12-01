@@ -1466,6 +1466,7 @@ def check_support(r: Room):
     assert r.attr("#support", "href") == "https://example.com/support" and r.page.text_content("#support").strip() == "応援する（Stripe）"
     assert r.page.query_selector("#support-seller"), "受け付ける会社の行がない"
     assert "株式会社 WONDER CREATE が Stripe で受け付けます" in r.page.text_content("#support-seller")
+    assert r.page.query_selector("#support-seller br + a"), "表記のリンクが、会社の行と同じ行に続いている"
     assert r.attr("#support-seller a", "href") == "https://wonder-create.jp/legal/transactions/"
     assert r.page.text_content("#support-seller a").strip() == "特定商取引法に基づく表記"
     for sel in ("#support", "#support-seller a"):

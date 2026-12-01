@@ -148,7 +148,7 @@
 - 説明のポップアップは `<dialog>` を1つ足す。中身は、今の `renderInspector` が描くものと同じものを、下の欄とポップアップの両方に描く（描く先を引数で渡す）。部屋の物を押すと、選んだうえでポップアップを開く。プログラムの中の `select(id)`（起動のときの Context）は、選ぶだけでポップアップを開かない。
 - 承認の依頼（`approval_request` の知らせ）が届いたら、説明のポップアップが開いていれば閉じる。
 - 設定のタブは、ボタンを並べた帯と、タブごとの `<div>`（見えないものは `hidden`）。ARIA の `role="tablist"`、`role="tab"`、`aria-selected`、`role="tabpanel"` を付け、左右の矢印キーでタブを移れる。
-- 応援の URL の定数は `DONATE_URL`。空なら押せない。
+- 応援の URL の定数は `SUPPORT_URL`（はじめは `DONATE_URL`。`design-support.md` で変えた）。空なら押せない。
 - `/img/logo.png` は今の `/img/` の配り方で配れる（`resolve_in_workspace` で img の外に出ない）。
 
 ## 6. 作る人に任せること

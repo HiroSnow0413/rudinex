@@ -2465,7 +2465,7 @@ function renderSupport() {
   const link = (attrs, text) => h("a", { target: "_blank", rel: "noopener noreferrer", ...attrs }, text);
   $("support-box").replaceChildren(...(SUPPORT_URL ? [
     link({ class: "btn primary", id: "support", href: SUPPORT_URL }, "応援する（Stripe）"),
-    h("p", { class: "hint", id: "support-seller" }, "株式会社 WONDER CREATE が Stripe で受け付けます。", link({ href: LAW_URL }, "特定商取引法に基づく表記")),
+    h("p", { class: "hint", id: "support-seller" }, "株式会社 WONDER CREATE が Stripe で受け付けます。", h("br"), link({ href: LAW_URL }, "特定商取引法に基づく表記")),
   ] : [h("button", { class: "btn", id: "support", type: "button", disabled: "" }, "応援する（準備中）")]));
 }
 // 設定のタブ（general：全般、connect：AI へのつなぎ方、limits：上限）

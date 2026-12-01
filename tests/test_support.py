@@ -145,7 +145,8 @@ def test_design_has_the_lines():
 
 def test_words():
     """日本の Stripe では受け取れない名目の語を、公開する文にもコードの名前にも使わない。"""
-    files = [README, FUNDING, *(p for p in (ROOT / "rudinex").rglob("*") if p.suffix in (".py", ".html"))]
-    for path in files:
+    files = [p for top in ("rudinex", ".github") for p in (ROOT / top).rglob("*") if p.is_file() and p.suffix not in (".png", ".pyc") and p.name != ".DS_Store"]
+    assert HTML in files and FUNDING in files
+    for path in [README, *files]:
         hit = re.search(r"寄付|募金|donat", path.read_text("utf-8"), re.I)
         assert not hit, f"{path.relative_to(ROOT)} に「{hit[0]}」がある"
