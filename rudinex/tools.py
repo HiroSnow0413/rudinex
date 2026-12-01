@@ -11,6 +11,7 @@ delegate（サブエージェント）だけは、ループそのものを使う
 コマンドのひな形で、新しい道具も作れます（run_custom_tool）。
 """
 
+import io
 import locale
 import os
 import re
@@ -239,6 +240,11 @@ def _is_text(path: Path) -> bool:
         return b"\0" not in f.read(8192)
 
 
+def _lines(text: str) -> list[str]:
+    """改行（LF）だけで行に分ける。splitlines() は改ページなどでも分けるので、行番号がエディタとずれる。"""
+    return list(io.StringIO(text))
+
+
 def _line_number(value, name: str) -> int | None:
     """行の番号を整数に直す。モデルは 120 を "120" や 120.0 で送ってくることがある。"""
     if value is None:
@@ -360,7 +366,8 @@ def search_files(env: ToolEnv, pattern: str, path: str = ".", glob: str = "") ->
         # ponytail: 終わらない正規表現（(a+)+$ など）は停止ボタンでも止まらない。大きいファイルを読まないことで小さくしてある
         # 行を切る前に、キーを伏せる。utf-8-sig で、先頭の BOM（Excel の CSV など）は外して読む
         content = redact(raw)[0]
-        for number, line in enumerate(content.splitlines(), 1):
+        for number, line in enumerate(_lines(content), 1):
+            line = line.removesuffix("\n")
             if not regex.search(line):
                 continue
             hit = f"{rel}:{number}: {line[:line_chars]}"
@@ -407,7 +414,7 @@ def read_file(env: ToolEnv, path: str, start_line=None, end_line=None) -> str:
         text, broken = target.read_text(encoding="utf-8", errors="replace"), NOT_UTF8_NOTE
     text = redact(text)[0]  # 行の途中で切る前に、キーを伏せる
     env.touched.append((path, target))
-    lines = text.splitlines(keepends=True)
+    lines = _lines(text)
     total = len(lines)
     first = start or 1
     if first > max(total, 1):
@@ -429,7 +436,8 @@ def read_file(env: ToolEnv, path: str, start_line=None, end_line=None) -> str:
     if start is None and end is None and shown == total and not cut:
         return text + (f"\n{broken}" if broken else "")  # 全体を読み切ったときは、中身だけ
     if cut:
-        note = f"（{path}：{shown} 行目が長いので、{budget} 文字で途中で止めました。全 {total} 行）"
+        rest = f"。次の行は start_line={shown + 1} で読めます" if shown < last else ""
+        note = f"（{path}：{shown} 行目が長いので、{budget} 文字で途中で止めました。全 {total} 行{rest}）"
     elif shown < last:
         note = f"（{path}：全 {total} 行のうち {first}〜{shown} 行目まで。続きは start_line={shown + 1} で読めます）"
     else:
@@ -569,8 +577,6 @@ def edit_file(env: ToolEnv, path: str, old_text: str, new_text: str) -> str:
     target = _writable(env, path)
     if not old_text:
         return "エラー: old_text が空です。新しいファイルは write_file で作ってください。"
-    if old_text == new_text:
-        return "エラー: old_text と new_text が同じなので、何も変わりません。"
     if not target.is_file():
         return f"エラー: ファイルがありません: {path}（新しいファイルは write_file で作ってください）"
     try:
@@ -580,8 +586,10 @@ def edit_file(env: ToolEnv, path: str, old_text: str, new_text: str) -> str:
     crlf = old.count("\r\n")
     if crlf and old.count("\n") > crlf:
         return f"エラー: {path} は改行に LF と CRLF が混ざっているので、書き換えません。write_file で全体を書き直してください。"
-    if crlf:  # AI は LF で書いてくるので、ファイルに合わせて CRLF に直してから探す
-        old_text, new_text = (s.replace("\r\n", "\n").replace("\n", "\r\n") for s in (old_text, new_text))
+    # AI が書いてきた改行（たいてい LF）を、ファイルに合わせてから探す。合わせないと、改行が混ざって、次から直せなくなる
+    old_text, new_text = (s.replace("\r\n", "\n").replace("\n", "\r\n" if crlf else "\n") for s in (old_text, new_text))
+    if old_text == new_text:
+        return "エラー: old_text と new_text が同じなので、何も変わりません。"
     first = old.find(old_text)
     if first == -1:
         return "エラー: old_text が見つかりません。read_file で今の中身を確かめて、空白や改行も同じに書いてください。"
@@ -589,7 +597,7 @@ def edit_file(env: ToolEnv, path: str, old_text: str, new_text: str) -> str:
         count = max(old.count(old_text), 2)
         return f"エラー: old_text が {count} か所以上にあります。前後の行も含めて、1か所に決まるように書いてください。"
     content = old.replace(old_text, new_text, 1)
-    diff = make_diff(path, old.replace("\r\n", "\n"), content.replace("\r\n", "\n"))
+    diff = make_diff(path, old, content)
     risky = _write_danger(env, path, target, new_text)
     if env.settings.get("confirm_write", True) or risky:  # 危ない書き込みは、確認を外していても聞く
         if not env.ask("write_file", {"path": path, "diff": diff, "new_file": False, "tool": "edit_file", "danger": risky}):
@@ -598,7 +606,7 @@ def edit_file(env: ToolEnv, path: str, old_text: str, new_text: str) -> str:
             return CHANGED_WHILE_ASKING.format(path=path)
     _write_raw(target, content)
     _written(env, target, diff)
-    body = diff.splitlines()[2:]  # 頭の2行（--- と +++）は、ファイルの名前
+    body = diff.split("\n")[2:]  # 頭の2行（--- と +++）は、ファイルの名前
     removed = sum(line.startswith("-") for line in body)
     added = sum(line.startswith("+") for line in body)
     return f"{path} の 1 か所を書き換えました（−{removed} 行 +{added} 行）。"

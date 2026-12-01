@@ -178,6 +178,24 @@ def test_diff_hides_keys_and_shows_invisible():
     assert GKEY not in diff and REDACTED in diff and "[U+202E]" in diff
 
 
+def test_diff_does_not_hide_a_changed_line_end():
+    """改行を改ページなどに変えると、次の行がコメントになることがある。「変更なし」に見せない。"""
+    for odd in "\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029\r":
+        mark = f"[U+{ord(odd):04X}]"
+        body = make_diff("a.py", "# note\ncheck()\n", f"# note{odd}check()\n").split("\n")[3:]
+        assert body == ["-# note", "-check()", f"+# note{mark}check()"], (mark, body)
+        assert mark in make_diff("a.py", f"a{odd}b\nc\n", f"a{odd}b\nd\n")  # 変えていない行でも、見えるように
+
+
+def test_diff_lines():
+    for old, new, body in [
+        ("a\r\nb\r\n", "a\r\nc\r\n", [" a", "-b", "+c"]),  # CRLF のファイル
+        ("a\r\nb\n", "a\nc\n", [" a", "-b", "+c"]),  # 混ざったファイル
+        ("a", "b", ["-a", "+b"]), ("a", "a\nb", [" a", "+b"]), ("", "a\n", ["+a"]), ("a\n", "", ["-a"]), ("a\n\n", "a\n", [" a", "-"]),
+    ]:
+        assert make_diff("a.txt", old, new).split("\n")[3:] == body, (old, new)
+
+
 # ── 柵：指示のような文、危ないコマンドと書き込み先 ──────────────────
 
 INJECTIONS = [

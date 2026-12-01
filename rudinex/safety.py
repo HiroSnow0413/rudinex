@@ -55,18 +55,26 @@ def resolve_in_workspace(workspace: Path, path: str) -> Path:
     return target
 
 
+_ODD_ENDS = re.compile("[\r\x0b\x0c\x1c-\x1e\x85\u2028\u2029]")  # 行の終わりに数えるソフトもある文字
+
+
 def make_diff(path: str, old: str, new: str) -> str:
     """書き込みの前後の違いを、unified diff（- が消える行、+ が増える行）で返す。"""
-    # 行の終わりの改行を外して比べる（最後に改行のないファイルでも、- の行と + の行がつながらないように）
+    # 行の終わりの改行を外して比べる（最後に改行のないファイルでも、- の行と + の行がつながらないように）。
+    # splitlines() は改ページや U+2028 でも行を分けるので、改行をそれに変えた書き込みが「変更なし」に見える
+    def lines_of(text: str) -> list[str]:
+        return text.replace("\r\n", "\n").removesuffix("\n").split("\n") if text else []
+
     lines = difflib.unified_diff(
-        old.splitlines(),
-        new.splitlines(),
+        lines_of(old),
+        lines_of(new),
         fromfile=f"{path}（今）",
         tofile=f"{path}（書き込み後）",
         lineterm="",
     )
     # 差分は画面に出すので、キーを伏せ、見えない文字を印に変える（前後の行に、ディスクにある本物のキーが出ないように）
-    return redact(reveal("\n".join(lines))[0])[0]
+    text = _ODD_ENDS.sub(lambda m: f"[U+{ord(m.group()):04X}]", "\n".join(lines))
+    return redact(reveal(text)[0])[0]
 
 
 # ── キーを伏せる ────────────────────────────────────────

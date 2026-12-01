@@ -569,6 +569,28 @@ def test_edit_file_keeps_crlf(tmp_path):
     assert (tmp_path / "a.txt").read_bytes() == b"A\r\nB\r\nc\r\n"
 
 
+@pytest.mark.parametrize("before, old, new, after", [
+    (b"a\nb\nc\n", "b", "B\r\nBB", b"a\nB\nBB\nc\n"),
+    (b"a\nb\nc\n", "a\r\nb", "A\r\nB", b"A\nB\nc\n"),
+    (b"abc", "b", "\r\n", b"a\nc"),  # まだ改行のないファイル
+    (b"a\r\nb\r\n", "b", "B\nBB\r\nBBB", b"a\r\nB\r\nBB\r\nBBB\r\n"),
+])
+def test_edit_file_does_not_mix_newlines(tmp_path, before, old, new, after):
+    """改行が混ざると、次の edit_file から断られて、直せなくなる。"""
+    (tmp_path / "a.txt").write_bytes(before)
+    assert "書き換えました" in edit(tmp_path, old=old, new=new)
+    assert (tmp_path / "a.txt").read_bytes() == after
+
+
+@pytest.mark.parametrize("data", [b"a\r\nb\r\n", b"a\nb\n"])
+def test_edit_file_does_not_ask_when_only_the_newlines_differ(tmp_path, data):
+    (tmp_path / "a.txt").write_bytes(data)
+    e = ToolEnv(tmp_path, ask=lambda *a: pytest.fail("何も変わらないのに聞いた"), settings={}, emit=lambda *a: pytest.fail("書いたと知らせた"))
+    for old, new in [("a\nb", "a\r\nb"), ("a\r\nb", "a\nb")]:
+        assert "何も変わりません" in edit(tmp_path, old=old, new=new, e=e)
+    assert (tmp_path / "a.txt").read_bytes() == data
+
+
 @pytest.mark.parametrize("data", [b"a\r\nb\nc\r\n", "あいう\nb\n".encode("cp932")])
 def test_edit_file_refuses_mixed_newlines_and_non_utf8(tmp_path, data):
     (tmp_path / "a.txt").write_bytes(data)
@@ -1230,6 +1252,42 @@ def test_write_file_writes_what_it_was_given(tmp_path, monkeypatch):
     run_tool("write_file", {"path": "new.txt", "content": "a\nb\n"}, env(tmp_path))
     run_tool("write_file", {"path": "mixed.txt", "content": "a\r\nb\n"}, env(tmp_path))
     assert (tmp_path / "new.txt").read_bytes() == b"a\nb\n" and (tmp_path / "mixed.txt").read_bytes() == b"a\r\nb\n"
+
+
+@pytest.mark.parametrize("odd", ["\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"])
+def test_line_numbers_are_the_same_as_in_an_editor(tmp_path, odd):
+    """改ページなどの文字は、行の終わりに数えない（エディタとも、エラーの行番号ともずれるため）。"""
+    (tmp_path / "a.py").write_text(f"a = '{odd}'\nb = 1\n{odd}\nc = 2\n", encoding="utf-8")
+    assert "a.py:4: c = 2" in run_tool("search_files", {"pattern": "c = 2"}, env(tmp_path))
+    out = run_tool("read_file", {"path": "a.py", "start_line": 4}, env(tmp_path))
+    assert out.startswith("c = 2\n") and "全 4 行のうち 4〜4 行目" in out
+
+
+def test_the_person_sees_a_changed_line_end(tmp_path):
+    (tmp_path / "a.py").write_text("# note\ncheck()\n")
+    for tool, args in [("write_file", {"content": "# note\x0bcheck()\n"}), ("edit_file", {"old_text": "note\ncheck", "new_text": "note\x0bcheck"})]:
+        seen = []
+        e = ToolEnv(tmp_path, ask=lambda k, d: seen.append(d["diff"]) or False, settings={"confirm_write": True}, emit=lambda *a: None)
+        run_tool(tool, {"path": "a.py", **args}, e)
+        assert "-check()" in seen[0].split("\n") and "+# note[U+000B]check()" in seen[0].split("\n")
+    out = run_tool("edit_file", {"path": "a.py", "old_text": "note\ncheck", "new_text": "note\x0bcheck"}, env(tmp_path))
+    assert "−2 行 +1 行" in out
+
+
+@pytest.mark.parametrize("text, lines", [("", 0), ("a", 1), ("a\n", 1), ("a\n\n", 2), ("\n", 1), ("a\r\nb\rc", 3)])
+def test_line_count(tmp_path, text, lines):
+    (tmp_path / "a.txt").write_bytes(text.encode())
+    assert f"全 {lines} 行です" in run_tool("read_file", {"path": "a.txt", "start_line": 99}, env(tmp_path))
+
+
+def test_a_long_line_tells_how_to_read_the_next(tmp_path):
+    (tmp_path / "a.js").write_text("x" * 30_000 + "\nnext\nlast\n")
+    out = run_tool("read_file", {"path": "a.js"}, env(tmp_path))
+    assert "途中で止めました" in out and "次の行は start_line=2 で読めます" in out
+    assert run_tool("read_file", {"path": "a.js", "start_line": 2}, env(tmp_path)).startswith("next\n")
+    for args in ({"end_line": 1}, {"path": "b.js"}):  # 頼んだ範囲に次の行がない、ファイルの最後の行
+        (tmp_path / "b.js").write_text("x" * 30_000)
+        assert "start_line=" not in run_tool("read_file", {"path": "a.js", **args}, env(tmp_path))
 
 
 # ── 公開前の確認で見つかったもの：AI への手順書 ──
