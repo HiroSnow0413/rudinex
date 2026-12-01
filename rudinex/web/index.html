@@ -2518,7 +2518,7 @@ async function saveSetting(body, done) {
   await loadState();  // つなぎ方が変わった（AI が止まっているときだけ受け付ける）。リンク先も描き直す
 }
 // 応援のリンク（Stripe の Payment Link）。空のあいだは押せない。書く場所は、ここと README の「応援」、.github/FUNDING.yml の3つ（docs/design-support.md §4）
-let SUPPORT_URL = "";
+let SUPPORT_URL = "https://buy.stripe.com/6oUfZjgFKcbSdBbdP99IQ02";
 const LAW_URL = "https://wonder-create.jp/legal/transactions/";
 function renderSupport() {
   const link = (attrs, text) => h("a", { target: "_blank", rel: "noopener noreferrer", ...attrs }, text);

@@ -363,7 +363,9 @@ GPT のモデルには、ほかに2つの決まりがあります（2026年12月
 
 Rudinex は無料で使えます。応援しなくても、使える機能は変わりません。開発と保守にはお金がかかるので、役に立ったら応援してもらえるとうれしいです。画面の［設定］の「全般」のタブにある［応援する］も、同じリンクです。
 
-[応援する（準備中）](#)
+[応援する（Stripe）](https://buy.stripe.com/6oUfZjgFKcbSdBbdP99IQ02)
+
+応援は、株式会社 WONDER CREATE が Stripe で受け付けます（[特定商取引法に基づく表記](https://wonder-create.jp/legal/transactions/)）。
 
 ## ライセンス
 
