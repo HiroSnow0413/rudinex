@@ -76,7 +76,9 @@ def _explain(status: int, detail: str) -> str:
     if status == 429:
         return "OpenAI の利用の上限に達したか、残高が足りません（429）。OpenAI のサイトで、使用量と支払いを確かめてください。"
     if status == 404:
-        return f"モデルが見つかりません（404）。{detail}"
+        return f"モデルが見つかりません（404）。画面の上の「モデル」で、ほかのものを選んでください。{detail}"
+    if status >= 500:
+        return f"OpenAI の側で問題が起きています（{status}）。少し待ってから、もう一度送ってください。{detail}"
     return f"OpenAI の呼び出しに失敗しました（{status}）。{detail}"
 
 
@@ -91,7 +93,7 @@ def _post(path: str, body: dict, key: str) -> dict:
             return json.loads(response.read())
     except urllib.error.HTTPError as e:
         try:  # エラーの本文は JSON とは限らない（HTML のエラーページなど）
-            detail = json.loads(e.read())["error"]["message"]
+            detail = json.loads(e.read())["error"]["message"] or ""
         except (ValueError, KeyError, TypeError, OSError, http.client.HTTPException):
             detail = ""
         raise brain.BrainError(_explain(e.code, str(detail).replace(key, "…"))) from e

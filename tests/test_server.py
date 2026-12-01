@@ -515,6 +515,28 @@ def test_state_has_limits(srv):
     assert state["settings"]["limits"]["max_steps"] == 10 and len(state["limits_table"]) == 10
 
 
+def test_saving_settings_at_the_same_time_keeps_every_line(tmp_path, monkeypatch):
+    """.env は「読んで、書き換えて、書く」ので、重なると、先に書いた行（API キーなど）が消える。"""
+    path, names = tmp_path / ".env", [f"RUDINEX_TEST_{n}" for n in range(8)]
+    for name in names:
+        monkeypatch.setenv(name, "")
+    problems = []
+
+    def work(name):
+        try:
+            for n in range(15):
+                server.save_env(path, **{name: str(n)})
+        except Exception as e:
+            problems.append(repr(e))
+
+    threads = [threading.Thread(target=work, args=(name,)) for name in names]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert problems == [] and dict(line.split("=") for line in path.read_text().split()) == {name: "14" for name in names}
+
+
 def test_settings_limits_saved(srv, tmp_path):
     res = request(srv, "POST", "/settings", {"limits": {"max_steps": 20, "command_seconds": 30}})
     assert res.status == 200 and json.loads(res.read())["settings"]["limits"]["max_steps"] == 20

@@ -117,6 +117,35 @@ def test_errors_explained(fake, status, body, expected):
     assert expected in str(e.value) and KEY not in str(e.value)
 
 
+@pytest.mark.parametrize("status, body, expected", [
+    (404, {"error": {"message": None}}, "モデルが見つかりません（404）。画面の上の"),
+    (404, b"", "モデルが見つかりません（404）。画面の上の"),
+    (400, {"error": {"message": None}}, "（400）"),
+    (500, b"", "少し待ってから、もう一度送ってください"),
+    (503, {"error": {"message": "overloaded"}}, "overloaded"),
+    (502, {"error": "text"}, "少し待って"),
+    (400, [], "（400）"),
+])
+def test_errors_without_a_message_still_say_what_to_do(fake, status, body, expected):
+    fake.reply(status, body)
+    with pytest.raises(BrainError) as e:
+        call_openai([], [{"role": "user", "text": "x"}], [], "gpt-6-luna")
+    assert expected in str(e.value) and "None" not in str(e.value)
+
+
+@pytest.mark.parametrize("via", ["api_key", "chatgpt"])
+def test_no_answer_in_time(monkeypatch, via):
+    """つながったのに、返事が来ない。"""
+    with socket.create_server(("127.0.0.1", 0)) as quiet:
+        monkeypatch.setattr(brain_openai, "BASE_URL", f"http://127.0.0.1:{quiet.getsockname()[1]}")
+        monkeypatch.setattr(brain_openai.brain, "TIMEOUT_SECONDS", 0.3)
+        monkeypatch.setattr(brain_openai.brain, "openai_auth", lambda: via)
+        monkeypatch.setattr(chatgpt, "access_token", lambda: "tok-test")
+        monkeypatch.setenv("OPENAI_API_KEY", KEY)
+        with pytest.raises(BrainError, match="0.3 秒たっても返事がありませんでした"):
+            call_openai([], [{"role": "user", "text": "x"}], [], "gpt-6-luna")
+
+
 def test_unreachable(monkeypatch):
     with socket.socket() as s:  # 空いているポートを借りて、すぐ閉じる（誰も待ち受けていない）
         s.bind(("127.0.0.1", 0))
@@ -285,6 +314,9 @@ def test_to_input_skips_other_via():
     assert to_input(history, "gpt-6-luna")[:2] == output  # 同じつなぎ方なら、そのまま送り返す
     assert to_input(history, "gpt-6-luna", via="chatgpt")[0] == {  # 別の鍵では、暗号化された推論を読めないかもしれない
         "type": "function_call", "call_id": "c1", "name": "list_files", "arguments": "{}", "namespace": "rudinex"}
+    history[0]["raw"]["via"] = "chatgpt"  # 逆も同じ（ChatGPT のプランから、API キーに替えた）
+    assert to_input(history, "gpt-6-luna", via="chatgpt")[:2] == output
+    assert to_input(history, "gpt-6-luna")[0] == {"type": "function_call", "call_id": "c1", "name": "list_files", "arguments": "{}"}
     history[0]["raw"] = {"model": "gpt-6-luna", "output": output}  # via のない古い返事は API キーのもの
     assert to_input(history, "gpt-6-luna")[:2] == output
 

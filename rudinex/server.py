@@ -73,14 +73,18 @@ CALLBACK_PAGE = """<!doctype html>
 CONTENT_TYPES = {".png": "image/png", ".gif": "image/gif", ".svg": "image/svg+xml", ".webp": "image/webp"}
 
 
+_saving = threading.Lock()  # .env は「読んで、書き換えて、書く」。重なると、先に書いた行（API キーなど）が消える
+
+
 def save_env(path: Path | None, **values: str) -> None:
     """設定を、いまの起動に効かせ、.env にも書いて次の起動に残す（path が None なら書かない）。"""
-    if path is not None and path.exists():
-        path.chmod(0o600)  # API キーが入るので、書く前に自分だけが読めるようにしておく（新しく作るときは最初から 600）
-    for key, value in values.items():
-        os.environ[key] = value
-        if path is not None:
-            set_key(path, key, value, quote_mode="never")
+    with _saving:
+        if path is not None and path.exists():
+            path.chmod(0o600)  # API キーが入るので、書く前に自分だけが読めるようにしておく（新しく作るときは最初から 600）
+        for key, value in values.items():
+            os.environ[key] = value
+            if path is not None:
+                set_key(path, key, value, quote_mode="never")
 
 
 # ［設定］が .env に書くキーとつなぎ方。シェルの環境変数より .env を優先する（起動し直すたびに、別のキーに戻らないように）
