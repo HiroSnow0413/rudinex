@@ -1451,16 +1451,28 @@ def check_settings_tabs(r: Room):
 @check
 def check_support(r: Room):
     r.open()
+    r.page.evaluate("SUPPORT_URL = ''")  # 公開の日にリンクを書いたあとも、空のときの見え方を確かめる
     r.page.click("#open-settings")
-    assert "Rudinex は無料で使えます" in r.page.text_content("#tab-general")
+    text = r.page.text_content("#tab-general")
+    assert "Rudinex は無料で使えます" in text and "応援しなくても、使える機能は変わりません" in text, "任意だと書いていない"
     assert r.page.evaluate("document.querySelector('#support').tagName") == "BUTTON" and r.page.is_disabled("#support"), "準備中なのに押せる"
     assert r.page.text_content("#support").strip() == "応援する（準備中）"
+    assert not r.page.query_selector("#support-seller") and "株式会社" not in text, "リンクがないのに、会社の行が出ている"
     r.page.click("#settings button[value=close]")
     r.page.evaluate("SUPPORT_URL = 'https://example.com/support'")
+    r.page.set_viewport_size({"width": 400, "height": 800})
     r.page.click("#open-settings")
     assert r.page.evaluate("document.querySelector('#support').tagName") == "A", "URL があるのにリンクにならない"
-    assert r.attr("#support", "href") == "https://example.com/support" and r.attr("#support", "target") == "_blank"
-    assert "noopener" in (r.attr("#support", "rel") or "") and r.page.text_content("#support").strip() == "応援する（Stripe）"
+    assert r.attr("#support", "href") == "https://example.com/support" and r.page.text_content("#support").strip() == "応援する（Stripe）"
+    assert r.page.query_selector("#support-seller"), "受け付ける会社の行がない"
+    assert "株式会社 WONDER CREATE が Stripe で受け付けます" in r.page.text_content("#support-seller")
+    assert r.attr("#support-seller a", "href") == "https://wonder-create.jp/legal/transactions/"
+    assert r.page.text_content("#support-seller a").strip() == "特定商取引法に基づく表記"
+    for sel in ("#support", "#support-seller a"):
+        assert r.attr(sel, "target") == "_blank" and "noopener" in (r.attr(sel, "rel") or ""), f"{sel} が新しいタブで開かない"
+    box, frame = r.page.locator("#support-seller").bounding_box(), r.page.locator("#settings").bounding_box()
+    assert frame["x"] <= box["x"] and box["x"] + box["width"] <= frame["x"] + frame["width"], f"幅の狭い画面で、会社の行がはみ出す: {box} / {frame}"
+    r.page.locator("#support-seller").scroll_into_view_if_needed()
     r.shot()
 
 
