@@ -40,8 +40,9 @@ Rudinex は、その中身を見せるために作りました。名前は、ラ
 
 ## 必要なもの
 
-- Python 3.11 以上
+- Mac か Windows の PC
 - [uv](https://docs.astral.sh/uv/)（おすすめ）または pip
+- Python 3.11 以上（uv を使うなら、uv が自動で入れるので要りません）
 - Gemini を使うための、次のどちらか
   - 方式A：Vertex AI が使える Google Cloud のプロジェクトと、[gcloud CLI](https://cloud.google.com/sdk/docs/install)
   - 方式B：Gemini の API キー（[Google AI Studio](https://aistudio.google.com/) で作れます）
@@ -50,6 +51,46 @@ Rudinex は、その中身を見せるために作りました。名前は、ラ
   - ChatGPT の月額プラン（Plus か Pro）のアカウント。API の料金はかからず、プランの枠で動きます（下の「ChatGPT の月額プランで動かすとき」）
 
 ## セットアップ
+
+### 0. ターミナルと uv を用意する
+
+この先のコマンドは、すべてターミナルに打ちます。uv を使えば、Python は `uv sync` のときに uv が入れるので、自分で入れなくてかまいません。
+
+#### Mac の場合
+
+1. ターミナルを開きます。⌘ + スペースで Spotlight を出し、「ターミナル」と打って Enter を押します。
+2. git があるか確かめます。
+
+   ```bash
+   git --version
+   ```
+
+   バージョンが出れば入っています。入っていないときは、「コマンドライン・デベロッパ・ツール」を入れるか聞く画面が出るので、［インストール］を押します。終わったら、もう一度打って確かめます。
+3. uv を入れます。
+
+   ```bash
+   curl -LsSf https://astral.sh/uv/install.sh | sh
+   ```
+
+   入れ終わったら、ターミナルを一度閉じて開き直します。`uv --version` と打ってバージョンが出れば使えます。
+
+#### Windows の場合
+
+1. PowerShell を開きます。スタートメニューで「PowerShell」と打ち、「Windows PowerShell」を選びます。この先のコマンドは、すべて PowerShell に打ちます。
+2. git を入れます。ZIP で取ってくる場合は、飛ばしてかまいません。
+
+   ```powershell
+   winget install --id Git.Git -e --source winget
+   ```
+
+   winget が見つからないと出たら、[Git for Windows](https://git-scm.com/downloads/win) のインストーラーで入れます。入れ終わったら、PowerShell を開き直します。
+3. uv を入れます。
+
+   ```powershell
+   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+   ```
+
+   入れ終わったら、PowerShell を一度閉じて開き直します。`uv --version` と打ってバージョンが出れば使えます。
 
 ### 1. ダウンロードする
 
@@ -66,21 +107,49 @@ git を使わない場合は、GitHub の「Code」→「Download ZIP」で取�
 uv sync
 ```
 
-pip を使う場合：
+pip を使う場合は、先に [Python](https://www.python.org/downloads/) の 3.11 以上を入れておきます。Windows のインストーラーでは、最初の画面の「Add python.exe to PATH」にチェックを入れてください。
+
+Mac：
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate        # Windows は .venv\Scripts\activate
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -e .
+```
+
+Mac では `python` ではなく `python3` と打ちます。`python` だと「command not found」になることが多いです。
+
+Windows（PowerShell）：
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -e .
+```
+
+`Activate.ps1` で「このシステムではスクリプトの実行が無効になっている」と出て止まったら、次を1回だけ打ってから、もう一度 `.venv\Scripts\Activate.ps1` を打ちます。
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 ```
 
 ### 3. 設定ファイルを作る
 
 `.env.example` をコピーして `.env` という名前にし、中身を書き換えます。
 
+Mac：
+
 ```bash
-cp .env.example .env             # Windows は copy .env.example .env
+cp .env.example .env
 ```
+
+Windows（PowerShell）：
+
+```powershell
+copy .env.example .env
+```
+
+`.env.example` は名前が `.` で始まるので、Finder でもエクスプローラーでも、初めの設定のままでは見えません。上のコマンドでコピーしてください。`.env` を開いて書き換えるときは、Mac は `open -e .env`（テキストエディットで開く）、Windows は `notepad .env`（メモ帳で開く）と打ちます。
 
 **方式A（Vertex AI + ADC）**
 
@@ -121,6 +190,8 @@ gcloud auth application-default login
 ```bash
 uv run rudinex                   # pip の場合は rudinex
 ```
+
+pip の場合は、ターミナルを開き直すたびに、2. の `activate`（Windows は `Activate.ps1`）を打ってから `rudinex` と打ちます。
 
 どのフォルダで起動しても、rudinex フォルダの `.env` と `workspace/` を使います。ポート 8765 をほかのプログラムが使っているときは、`.env` に `RUDINEX_PORT=8766` のように書くか、`uv run rudinex --port 8766` と打って起動します。ブラウザが開いて、部屋の画面が出ます。開かないときは、ターミナルに出た URL（`?token=` で終わるもの）をブラウザに貼ってください。開くと、`?token=` から後ろは URL から消えます。別のタブで開くときは、もう一度ターミナルの URL を使ってください。終了するには、ターミナルで Ctrl+C を押します。
 
