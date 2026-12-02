@@ -413,6 +413,11 @@ class Session:
         return {"path": path, "name": self.workspace.name, "label": folders.labels([p["path"] for p in folders.projects()]).get(path, self.workspace.name),
                 "git": folders.has_git(self.workspace), "agents_md": {k: v for k, v in rules.items() if k != "text"} if rules else None}
 
+    def memory_view(self) -> dict:
+        """部屋の札に出す、業務日誌の項目の数と、Rudinex の外で変わったか。"""
+        view = memory.view(limits.get(self.settings, "memory_chars"))
+        return {"entries": view["entries"], "changed": view["changed"]}
+
     def state(self) -> dict:
         """画面を描き直すための、今の状態のすべて。"""
         with self._lock:
@@ -445,6 +450,7 @@ class Session:
             "project": self.project_view(),
             "projects": self.projects_view(),
             "mcp": self.mcp.view(),
+            "memory": self.memory_view(),
             "version": __version__,
         }
 
@@ -534,11 +540,28 @@ class Handler(BaseHTTPRequestHandler):
             if not self._token_ok(self.headers.get("X-Rudinex-Token")):
                 return self._send(HTTPStatus.FORBIDDEN, FORBIDDEN_TEXT)
             return self._json({"servers": session.mcp.detail()})
+        if url.path == "/memory":
+            if not self._token_ok(self.headers.get("X-Rudinex-Token")):
+                return self._send(HTTPStatus.FORBIDDEN, FORBIDDEN_TEXT)
+            return self._json(memory.view(limits.get(session.settings, "memory_chars")))
         if url.path.startswith("/parts/"):
             if not self._token_ok(self.headers.get("X-Rudinex-Token")):
                 return self._send(HTTPStatus.FORBIDDEN, FORBIDDEN_TEXT)
             return self._parts_list(url.path[len("/parts/"):])
         self._send(HTTPStatus.NOT_FOUND)
+
+    def _memory(self, path: str, body: dict) -> None:
+        """人が業務日誌を保存する（/memory）か、Rudinex の外で変わった中身を確かめて使う（/memory/accept）。"""
+        text, sha = body.get("text"), body.get("sha256")
+        if not isinstance(sha, str) or (path == "/memory" and not isinstance(text, str)):
+            return self._send(HTTPStatus.BAD_REQUEST, "text と sha256 は文字で送ってください".encode())
+        try:
+            memory.save(text, sha) if path == "/memory" else memory.accept(sha)
+        except memory.Stale as e:
+            return self._send(HTTPStatus.CONFLICT, str(e).encode())
+        except memory.JournalError as e:
+            return self._send(HTTPStatus.BAD_REQUEST, str(e).encode())
+        return self._json({"ok": True})
 
     def _parts_list(self, kind: str) -> None:
         """部品の一覧と中身。workspace の直下から読む（作業フォルダを変えても同じものを使う）。"""
@@ -674,6 +697,8 @@ class Handler(BaseHTTPRequestHandler):
             if status == HTTPStatus.BAD_REQUEST:
                 return self._send(status, "縮める会話がありません".encode())
             return self._json({"ok": True})
+        if path in ("/memory", "/memory/accept"):  # AI が動いている間も受け付ける（効くのは次の指示から）
+            return self._memory(path, body)
         if path == "/settings":
             return self._settings(body)
         if path == "/allow_all":

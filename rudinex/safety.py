@@ -376,7 +376,7 @@ DANGER_PATTERNS = [
     ("プログラムを入れます",
      r"\b(pip3?|npm|pnpm|yarn|brew|apt|apt-get|gem|cargo|winget|choco)\s+(install|add|i)\b|\buv\s+(add|pip\s+install|tool\s+install)\b"),
     ("外に公開します", rf"\bgit\s+push\b|{_GIT}push\b|\bnpm\s+publish\b|\btwine\s+upload\b"),
-    ("Rudinex のログイン情報か、保存した会話に触れます", r"\.config[/\\]rudinex\b|chatgpt\.json"),
+    ("Rudinex のログイン情報か、保存した会話か、業務日誌に触れます", r"\.config[/\\]rudinex\b|chatgpt\.json"),
 ]
 _DANGERS = [(reason, re.compile(pattern, re.IGNORECASE | re.MULTILINE)) for reason, pattern in DANGER_PATTERNS]
 

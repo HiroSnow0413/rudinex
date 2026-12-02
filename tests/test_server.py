@@ -1879,3 +1879,34 @@ def test_session_trusts_the_journal_at_start(tmp_path):
     assert not memory.changed()
     memory.PATH.write_text(memory.HEADER + "\n- 動いている間に外で書いた\n", encoding="utf-8")
     assert memory.changed()
+
+
+
+# ── 業務日誌（memory） ──
+
+def test_memory_view_save_accept(srv):
+    from rudinex import memory
+    view = get_json(srv, "/memory")
+    assert view["text"] == "" and view["entries"] == 0 and view["place"] == "~/.config/rudinex/MEMORY.md" and view["limit"] == 4000
+    r = request(srv, "POST", "/memory", {"text": memory.HEADER + "\n- 人が書いた\n", "sha256": view["sha256"]})
+    assert r.status == 200 and memory.entries(memory.PATH.read_text(encoding="utf-8")) == ["人が書いた"]
+    assert get_json(srv, "/state")["memory"] == {"entries": 1, "changed": False}
+    r = request(srv, "POST", "/memory", {"text": "- 古い画面から\n", "sha256": view["sha256"]})
+    assert r.status == 409
+    now = get_json(srv, "/memory")["sha256"]
+    r = request(srv, "POST", "/memory", {"text": "- キーは sk-" + "a1b2c3d4" * 4 + "\n", "sha256": now})
+    assert r.status == 400 and "キー" in r.read().decode()
+    assert request(srv, "POST", "/memory", {"text": 5, "sha256": now}).status == 400
+    memory.PATH.write_text("- 外で書いた\n", encoding="utf-8")
+    assert get_json(srv, "/state")["memory"]["changed"] is True
+    assert request(srv, "POST", "/memory/accept", {"sha256": now}).status == 409
+    view = get_json(srv, "/memory")
+    assert view["changed"] is True
+    assert request(srv, "POST", "/memory/accept", {"sha256": view["sha256"]}).status == 200
+    assert get_json(srv, "/state")["memory"] == {"entries": 1, "changed": False}
+
+
+def test_memory_needs_token(srv):
+    assert request(srv, "GET", "/memory", token=None).status == 403
+    assert request(srv, "POST", "/memory", {"text": "", "sha256": ""}, token=None).status == 403
+    assert request(srv, "POST", "/memory/accept", {"sha256": ""}, token=None).status == 403
