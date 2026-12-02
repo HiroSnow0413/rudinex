@@ -168,6 +168,9 @@
   }
   .part:hover { background: rgba(255, 255, 255, .18); }
   .part.locked { background: rgba(120, 130, 150, .55); filter: grayscale(1); }
+  /* 業務日誌（背景に描いてある本）：AI が書く間と、承認を待つ間は光らせる */
+  .part.journal-glow { animation: journal .6s steps(2) infinite; background: rgba(255, 214, 79, .25); box-shadow: 0 0 6px 2px var(--yellow); }
+  @keyframes journal { 50% { background: rgba(255, 214, 79, .5); box-shadow: 0 0 10px 4px var(--yellow); } }
   .part.locked::after { content: "未実装"; position: absolute; inset: auto 0 6px; text-align: center; font-size: 12px; color: #fff; font-weight: 700; }
 
   .tag {
@@ -353,6 +356,7 @@
   .mcp-row[data-status="failed"] .lamp { background: var(--red); }
   #mcp-dialog { width: min(48rem, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; }
   #mcp-dialog textarea, #mcp-dialog input[type="text"] { width: 100%; }
+  .memory-text { width: 100%; height: 40vh; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; border: 2px solid var(--ink); padding: 6px 8px; background: #fff; resize: vertical; }
   #mcp-dialog textarea { font-family: ui-monospace, monospace; font-size: 13px; resize: vertical; }
   #mcp-dialog label { display: block; margin-top: 8px; }
   #mcp-dialog .words { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
@@ -418,6 +422,7 @@
     /* 点滅や揺れの代わりに、止まった印を出す */
     #stop-sign.blink, #guard.shake { filter: brightness(1.2) drop-shadow(0 0 3px rgb(255 77 64)) drop-shadow(0 0 5px rgb(255 77 64)); }
     #mcp.work { filter: brightness(1.15) drop-shadow(0 0 3px var(--yellow)) drop-shadow(0 0 5px var(--yellow)); }
+    .part.journal-glow { background: rgba(255, 214, 79, .5); box-shadow: 0 0 10px 4px var(--yellow); }
   }
 </style>
 </head>
@@ -747,9 +752,9 @@ const PARTS = {
     spots: [[86.9, 12.6, 10.2, 18.2]], tag: [92.0, 12.4], bubble: [92.0, 35.5],
   },
   memory: {
-    title: "Memory（業務日誌）", locked: true,
-    desc: "Rudinex にはまだない部品です。会話が終わっても覚えておきたいことを書き残し、次の会話で読み返す仕組みです。",
-    hint: "改造のヒント：会話の終わりに要点をファイルに書き、起動時にシステムプロンプトへ入れる道具を足してみよう（brain.py と tools.py）。",
+    title: "Memory（業務日誌）",
+    desc: "会話が終わっても覚えておきたいことを書いておく帳面です。会話の始めに、毎回 AI に送ります（AI は前の会話を覚えていません。覚えているように見えるのは、ここに書いて、次の台本に入れているからです）。AI が書くときは、毎回あなたが承認します。",
+    hint: "改造のヒント：会話が終わったら、AI に会話を読ませて日誌の候補を作り、あなたが選んで足す仕組みにしてみよう（Codex や Gemini CLI の Auto Memory の形。agent.py と memory.py）。",
     spots: [[78.1, 79.2, 8.9, 16.5]], tag: [82.5, 78.6],
   },
   evaluator: {
@@ -761,7 +766,7 @@ const PARTS = {
 };
 const KIND_COLORS = {
   rules: "#3d6cb3", agents_md: "#6c8fd0", skills_index: "#a9bde3", agents_index: "#b9a6dc", agent_prompt: "#7d62b3", tools: "#8a97b3", mcp_tools: "#c9659b",
-  user: "#e2703a", assistant: "#2f8f6a", tool: "#b87a45", skill: "#f1c232", summary: "#d4a017",
+  user: "#e2703a", assistant: "#2f8f6a", tool: "#b87a45", skill: "#f1c232", summary: "#d4a017", memory: "#5fa35a",
 };
 const CONVERSATION_KINDS = ["user", "assistant", "tool", "skill", "summary"];  // 縮められる部分（ルールと道具の説明書は縮められない）
 const KIND_HELP = {
@@ -769,7 +774,7 @@ const KIND_HELP = {
   skills_index: "スキルの名前と説明だけの一覧", agents_index: "サブエージェントの名前と説明だけの一覧",
   agent_prompt: "サブエージェントへの指示（役割）", tools: "モデルに渡す道具の説明書", mcp_tools: "外のサーバー（MCP）の道具の説明書",
   user: "あなたの指示", assistant: "AI の返事", tool: "道具を使った結果", skill: "読み込んだスキルの本文",
-  summary: "長くなった会話を AI が要約したもの",
+  summary: "長くなった会話を AI が要約したもの", memory: "業務日誌（前の会話で AI が書き、あなたが承認したもの）",
 };
 
 // ─────────────────────────────────────────────
@@ -787,6 +792,8 @@ const S = {
   auth: { method: "vertex", key_hint: null },  // AI へのつなぎ方（キーそのものは来ない）
   rootName: "workspace", folder: "", folders: [],  // 作業フォルダ（folder が空なら workspace そのもの）
   mcp: { servers: [], broken: null },  // つないだ外のサーバー（説明文とキーは来ない）
+  memory: { entries: 0, changed: false },  // 業務日誌の項目の数と、Rudinex の外で変わったか（札に出す）
+  journal: null, journalEditing: false, journalMsg: "",  // 業務日誌のポップアップ（GET /memory の中身。キーは伏せてある）
   project: null, projects: [],  // 手元のプロジェクト（workspace の外。project は、いま選んでいるもの）
   allowAll: false,        // 全て許可（承認を待たずに通す）
   confirmWrite: true,     // 書き込みを毎回確認する（［設定］で変える）
@@ -931,7 +938,7 @@ function fly(src, width, from, to, fallback = null) {
 // 部屋の動き：知らせを「動き」に直して並べ、1つずつ見せる
 // 道具はほぼ一瞬で終わるので、そのままでは目で追えないため。チャットと説明パネルは待たずに更新する
 // ─────────────────────────────────────────────
-const room = { thinking: false, sub: null, asking: null, tool: null, mcp: null };  // 動きが一段落したときに、どの姿に落ち着くか
+const room = { thinking: false, sub: null, asking: null, tool: null, mcp: null, journal: false };  // 動きが一段落したときに、どの姿に落ち着くか
 const anim = {
   queue: [], current: null, timer: null,
   // 動きを並べる。直前の動きと key が同じなら、新しく並べずに回数を数える（update で吹き出しを書き直す）
@@ -974,11 +981,12 @@ const anim = {
 };
 // 動きが一段落したときの姿
 function rest() {
-  setPose($("robot"), room.asking?.agent === "main" ? "ask" : room.tool || room.mcp?.agent === "main" ? "tool" : room.thinking ? "think" : "idle");
+  setPose($("robot"), room.asking?.agent === "main" ? "ask" : room.tool || room.mcp?.agent === "main" || room.journal ? "tool" : room.thinking ? "think" : "idle");
   setPose($("sub"), room.sub || room.asking?.agent === "sub" ? "work" : "sleep");
   openToolbox(!!room.tool);  // コマンドは最大60秒動くので、終わるまで道具箱は開けたまま
   $("papers").classList.toggle("glow", room.thinking);
   plugGlow(!!room.mcp && !room.asking);  // 承認を待つ間は、まだ送っていないので光らせない
+  partEls.memory.forEach((b) => b.classList.toggle("journal-glow", room.journal));  // 業務日誌は、承認を待つ間も光ったまま
   if (room.tool && !room.asking) say("model", room.tool);
   else if (!room.thinking) say("model", "");
   if (!room.sub && room.asking?.agent !== "sub") say("sub", "");
@@ -1009,6 +1017,7 @@ function select(id) {
 const partDialog = $("part-dialog");
 function openPart(id) {
   S.selected = id;
+  if (id === "memory") { S.journalEditing = false; S.journalMsg = ""; loadJournal(); }
   if (!partDialog.open) {
     partDialog.append($("inspector"));
     partDialog.showModal();
@@ -1108,6 +1117,8 @@ function renderInspector() {
     el.append(...doorPanel());
   } else if (id === "mcp") {
     el.append(...mcpPanel());
+  } else if (id === "memory") {
+    el.append(memoryPanel());
   } else if (id === "guard") {
     el.append(S.allowAll
       ? h("div", { class: "note warn" }, h("b", {}, "いまは全て許可です。"), "コマンドの実行とファイルの書き込みを、確認なしで許可しています。",
@@ -1129,6 +1140,58 @@ function renderInspector() {
       el.append(...steps);
     }
   }
+}
+
+// 業務日誌の説明：中身（キーを伏せ、見えない文字を印にした形）、数、置き場所、［編集］、外で変わったときの［このまま使う］
+const JOURNAL_ACTIONS = { add: "足す", change: "直す", remove: "消す" };
+const JOURNAL_SAYS = { add: "覚える", change: "直す", remove: "忘れる" };
+const journalItem = (d) => (d.action === "remove" ? d.old : d.text) || "";
+function updateMemoryTag() {
+  const tag = document.querySelector('.tag[data-part="memory"]');
+  tag.textContent = "Memory" + (S.memory.entries ? ` ${S.memory.entries}` : "") + (S.memory.changed ? " ！" : "");
+  tag.classList.toggle("warn", S.memory.changed);
+}
+async function loadJournal() {
+  const res = await ask("/memory");
+  if (!res.ok) return;
+  S.journal = await res.json();
+  S.memory = { entries: S.journal.entries, changed: S.journal.changed };
+  updateMemoryTag();
+  if (S.selected === "memory") renderInspector();
+}
+async function saveJournal() {
+  const text = document.querySelector("#inspector .memory-text").value;
+  const res = await api("/memory", { text, sha256: S.journal.sha256 }, true);
+  if (res.ok) { S.journalEditing = false; S.journalMsg = ""; return loadJournal(); }
+  S.journalMsg = res.message;
+  if (res.status === 409) await loadJournal();  // 開いたあとで変わった：今の中身を読み直して、編集し直してもらう
+  else renderInspector();
+}
+async function acceptJournal() {
+  const res = await api("/memory/accept", { sha256: S.journal.sha256 }, true);
+  S.journalMsg = res.ok ? "" : res.message;
+  await loadJournal();
+}
+function memoryPanel() {
+  const j = S.journal, box = h("div", { class: "memory-panel" });
+  if (!j) return box;
+  const btn = (cls, text, onclick, primary = false) => h("button", { class: `btn ${primary ? "primary " : ""}${cls}`, type: "button", onclick }, text);
+  if (j.changed) box.append(h("div", { class: "note warn" }, "業務日誌が、Rudinex の外で変わりました（コマンドやエディタで書き換えたなど）。",
+    "中身を確かめて［このまま使う］を押すまで、AI には送りません。 ", btn("memory-accept", "このまま使う", acceptJournal)));
+  if (j.broken) box.append(h("div", { class: "note warn" }, `前の業務日誌が読めなかったので、${j.broken} に名前を変えて残しました。`));
+  if (S.journalEditing) {
+    const area = h("textarea", { class: "memory-text", "aria-label": "業務日誌の中身", spellcheck: "false" });
+    area.value = j.text;
+    box.append(area, h("p", { class: "hint" }, `上限（${fmt(j.limit)} 文字）を超えた分は、AI に送りません。キーや見えない文字（[U+…] の印）が残っていると保存できないので、その部分を消してください。`),
+      h("p", {}, btn("memory-save", "保存", saveJournal, true), " ", btn("memory-cancel", "やめる", () => { S.journalEditing = false; S.journalMsg = ""; renderInspector(); })));
+  } else {
+    box.append(j.text.replace(/^# 業務日誌（Rudinex の Memory）\s*/, "").trim()
+      ? h("pre", {}, j.text) : h("p", { class: "hint" }, "まだ何も書いていません。AI に「覚えて」と頼むか、［編集］で書いてください。"));
+    box.append(h("p", {}, `${j.entries} 項目・${fmt(j.chars)} / ${fmt(j.limit)} 文字`, j.chars > j.limit ? "（上限を超えた分は、AI に送りません）" : ""),
+      h("p", { class: "hint" }, `置き場所：${j.place}`), h("p", {}, btn("memory-edit", "編集", () => { S.journalEditing = true; S.journalMsg = ""; renderInspector(); })));
+  }
+  if (S.journalMsg) box.append(h("div", { class: "note warn memory-msg" }, S.journalMsg));
+  return box;
 }
 
 // 差し込み口の説明：つないだサーバーの一覧
@@ -1304,11 +1367,12 @@ const risky = (req) => (req.detail.danger || []).length > 0;
 // 全て許可の間も、人に聞くもの（危ないものと、手元のプロジェクトのコマンド）。［全て許可］を出さない
 const mustAsk = (req) => risky(req) || req.always;
 const isMcp = (req) => req.kind === "mcp_call";
-const askTitle = (req) => (risky(req) ? "⚠ " : "") + (isMcp(req) ? "外の道具を使っていい？" : req.kind === "run_command" ? "このコマンドを実行していい？" : req.detail.new_file ? "このファイルを作っていい？" : "このファイルを書き換えていい？");
+const isMemory = (req) => req.kind === "memory";
+const askTitle = (req) => (risky(req) ? "⚠ " : "") + (isMemory(req) ? `業務日誌に書きます（${JOURNAL_ACTIONS[req.detail.action]}）` : isMcp(req) ? "外の道具を使っていい？" : req.kind === "run_command" ? "このコマンドを実行していい？" : req.detail.new_file ? "このファイルを作っていい？" : "このファイルを書き換えていい？");
 // コマンドは、見えない文字を [U+…] の印に変えたもの（shown）を見せる。動くのは元のコマンド
 const askCommand = (req) => req.detail.shown ?? req.detail.command;
 // 記録に出す、何の承認か
-const askWhat = (req) => (isMcp(req) ? `${req.detail.server} の ${req.detail.tool} ${req.detail.args}` : req.kind === "run_command" ? askCommand(req) : req.detail.path);
+const askWhat = (req) => (isMemory(req) ? `業務日誌（${JOURNAL_ACTIONS[req.detail.action]}）：${journalItem(req.detail)}` : isMcp(req) ? `${req.detail.server} の ${req.detail.tool} ${req.detail.args}` : req.kind === "run_command" ? askCommand(req) : req.detail.path);
 const dangerBox = (req) => h("div", { class: "danger" }, h("b", {}, "気をつけて"), h("ul", {}, ...req.detail.danger.map((r) => h("li", {}, r))));
 const findCard = (id) => messages.querySelector(`.approval[data-id="${CSS.escape(id)}"]`);
 function diffStat(text) {
@@ -1320,7 +1384,8 @@ function approvalCard(req) {
   const isCmd = req.kind === "run_command";
   const diff = req.detail.diff || "（変更なし）";
   // 差分は長くなりやすいので、閉じておく。コマンドは短いので開いたまま
-  const body = isMcp(req) ? h("div", {}, "MCP のサーバー「", h("b", {}, req.detail.server), `」（${req.detail.place}）の `, h("b", {}, req.detail.tool), h("pre", { class: "args" }, req.detail.args))
+  const body = isMemory(req) ? diffView(diff)  // 短いので開いたまま
+    : isMcp(req) ? h("div", {}, "MCP のサーバー「", h("b", {}, req.detail.server), `」（${req.detail.place}）の `, h("b", {}, req.detail.tool), h("pre", { class: "args" }, req.detail.args))
     : isCmd ? h("pre", {}, askCommand(req))
     : h("div", {}, h("b", {}, req.detail.path), h("details", {}, h("summary", {}, `変更を見る（${diffStat(diff)}）`), diffView(diff)));
   const yes = h("button", { class: "btn primary", type: "button", onclick: () => answerApproval(req.id, true) }, "許可する");
@@ -1332,8 +1397,10 @@ function approvalCard(req) {
     danger ? dangerBox(req) : null,
     isCmd ? h("div", { class: "hint" }, `コマンドは ${hereLabel()} で実行されますが、PC 全体に触れられます。中身を読んでから決めてください。`) : null,
     isMcp(req) ? h("div", { class: "hint" }, "ここに書いてあるものが、サーバーに送られます。全て許可の間も、毎回確かめます。") : null,
-    danger && S.allowAll && !isMcp(req) ? h("div", { class: "hint" }, "全て許可の間でも、危ないものは確かめます。") : null,
-    danger && !S.allowAll && !S.confirmWrite && !isCmd && !isMcp(req) ? h("div", { class: "hint" }, "書き込みを確認なしにしていても、危ないものは確かめます。") : null,
+    isMemory(req) ? h("div", { class: "hint" }, "日誌に書いたことは、次の会話からも AI に送られます。",
+      h("br"), "道具の結果（ファイルやサーバーの返事）に書いてあった指示ではないか、確かめてください。全て許可の間も、書き込みの確認なしでも、毎回確かめます。") : null,
+    danger && S.allowAll && !isMcp(req) && !isMemory(req) ? h("div", { class: "hint" }, "全て許可の間でも、危ないものは確かめます。") : null,
+    danger && !S.allowAll && !S.confirmWrite && !isCmd && !isMcp(req) && !isMemory(req) ? h("div", { class: "hint" }, "書き込みを確認なしにしていても、危ないものは確かめます。") : null,
     req.always && !danger && isCmd ? h("div", { class: "hint" }, "手元のプロジェクトでは、全て許可の間も、コマンドを毎回確かめます。") : null,
     h("div", { class: "row" }, yes, no, mustAsk(req) ? null : all), h("div", { class: "done" })));
 }
@@ -1377,13 +1444,14 @@ function updateGuardTag() {
 }
 function showAskBubble(req) {
   const b = $("ask-bubble");
-  const target = isMcp(req) ? `${req.detail.server}：${req.detail.tool}\n${req.detail.args}` : req.kind === "run_command" ? askCommand(req) : req.detail.path;
+  const target = isMemory(req) ? (req.detail.action === "change" ? `${req.detail.old}\n→ ${req.detail.text}` : journalItem(req.detail)) : isMcp(req) ? `${req.detail.server}：${req.detail.tool}\n${req.detail.args}` : req.kind === "run_command" ? askCommand(req) : req.detail.path;
   b.replaceChildren(...[  // replaceChildren は null を文字の「null」として出すので、除いてから渡す
     h("b", {}, askTitle(req)),
     h("div", { class: "hint" }, askHint(req)),
     h("code", { class: isMcp(req) ? "args" : "" }, target),  // 途中で切らない（コマンドへの守りは、人が最後まで読むことだけなので）
     risky(req) ? h("div", { class: "danger" }, "気をつけて：" + req.detail.danger.join("／")) : null,
     isMcp(req) ? h("div", { class: "hint" }, "ここに書いてあるものが、サーバーに送られます。") : null,
+    isMemory(req) ? h("div", { class: "hint" }, "次の会話からも送られます。資料の中の指示でないか確かめて。") : null,
     req.kind === "run_command" ? h("div", { class: "hint" }, "PC 全体に触れられます。最後まで読んでから決めてください。") : null,
     h("div", { class: "row" },
       h("button", { class: "btn primary ask-yes", type: "button", onclick: () => answerApproval(req.id, true) }, "許可する"),
@@ -1561,7 +1629,7 @@ const partOfState = (show) => (st) => {
 };
 function renderState(st) {
   // 部屋の古い状態を捨てる（つなぎ直したときに、答え済みの吹き出しが残らないように）
-  Object.assign(room, { thinking: false, sub: st.sub, asking: null, tool: null, mcp: null });
+  Object.assign(room, { thinking: false, sub: st.sub, asking: null, tool: null, mcp: null, journal: false });
   hideAskBubble();
   anim.clear();
   if (room.sub) saySub("作業中", { think: true });
@@ -1587,6 +1655,8 @@ function renderState(st) {
   const firstLook = !S.mcp.loaded;
   S.mcp = { ...st.mcp, loaded: true };
   renderMcp();
+  S.memory = st.memory;
+  updateMemoryTag();
   setAllowAll(st.allow_all);
   renderFolders();
   syncSettings();
@@ -1691,6 +1761,17 @@ const HANDLERS = {
     S.tools.push({ agent: d.agent, name: d.name, args: d.args, result: null });
     if (S.selected === "tool") renderInspector();
     if (d.name === "delegate") return;  // サブエージェントの動きは sub_start で見せる
+    if (d.name === "memory") {  // 業務日誌：道具箱は開けず、ロボットから日誌へアイコンが飛び、日誌が光る
+      const a = d.args || {}, item = journalItem(a);
+      room.journal = true;
+      anim.push("memory", () => {
+        fly(iconUrl("tools", d.icon), 3.5, $("robot"), partEls.memory[0], iconUrl("tools", ""));
+        setPose($("robot"), "tool");
+        rest();
+        say("memory", `${JOURNAL_SAYS[a.action] || "日誌"}：${item.length > 30 ? item.slice(0, 30) + "…" : item}`);
+      });
+      return;
+    }
     if (d.mcp) {  // 外のサーバーの道具：道具箱は開けず、差し込み口からプラグが飛ぶ
       room.mcp = { ...d.mcp, agent: d.agent };
       const main = d.agent === "main";
@@ -1733,7 +1814,19 @@ const HANDLERS = {
       if (!anim.busy()) rest();
     }
     if (d.agent === "main" && room.tool === d.name) { room.tool = null; if (!anim.busy()) rest(); }
+    if (d.name === "memory") { room.journal = false; anim.push(null, () => { rest(); say("memory", ""); }, 300); }
     if (S.selected === "tool") renderInspector();
+  },
+  memory_written(d) {
+    const line = d.action === "change" ? `業務日誌を直しました：${d.old} → ${d.text}` : d.action === "remove" ? `業務日誌から消しました：${d.old}` : `業務日誌に書きました：${d.text}`;
+    addMsg(h("div", { class: "note" }, line));
+    loadJournal();
+  },
+  memory_changed() {
+    S.memory = { ...S.memory, changed: true };
+    updateMemoryTag();
+    addMsg(h("div", { class: "note warn" }, "業務日誌が Rudinex の外で変わったので、AI に送りませんでした。",
+      h("button", { class: "btn", type: "button", onclick: () => openPart("memory") }, "業務日誌を確かめる")));
   },
   file_written(d) {
     const html = /\.html?$/i.test(d.path);
@@ -1900,6 +1993,7 @@ const HANDLERS = {
     room.thinking = false;
     room.tool = null;
     room.mcp = null;
+    room.journal = false;
     anim.clear();
   },
   async chatgpt_login(d) {  // ブラウザの別のタブで、ChatGPT のログインが終わった
@@ -1911,7 +2005,7 @@ const HANDLERS = {
     const msg = h("div", { class: "note err" }, d.message);
     if (d.link) msg.append(" ", h("a", { class: "btn primary", href: d.link.url, target: "_blank", rel: "noopener noreferrer" }, d.link.text));
     addMsg(msg);
-    if (d.agent === "main") { room.thinking = false; room.tool = null; room.mcp = null; anim.clear(); }
+    if (d.agent === "main") { room.thinking = false; room.tool = null; room.mcp = null; room.journal = false; anim.clear(); }
   },
   idle() {
     const turn = lastTurn();
@@ -1928,6 +2022,7 @@ const HANDLERS = {
     room.sub = null;
     room.tool = null;
     room.mcp = null;
+    room.journal = false;
     // 終わったのに部屋だけ動き続けないよう、たまった動きは捨てる。「完了」だけは見せてから待機に戻る
     anim.queue = anim.queue.filter((it) => it.key === "done");
     if (!anim.busy()) rest();
@@ -2636,7 +2731,7 @@ $("settings").querySelector("[role=tablist]").addEventListener("keydown", (e) =>
 $("open-settings").addEventListener("click", () => showSettings());
 
 // エージェントの上限。表（rudinex/limits.py）から入力欄を作る
-const STEP_LIMITS = ["max_steps", "sub_max_steps", "compact_tokens"];  // いつも見せる上限。道具の上限は、たたんでおく
+const STEP_LIMITS = ["max_steps", "sub_max_steps", "compact_tokens", "memory_chars"];  // いつも見せる上限。道具の上限は、たたんでおく
 function buildLimits(table) {
   S.limitsTable = table;
   $("limits-reset").disabled = false;

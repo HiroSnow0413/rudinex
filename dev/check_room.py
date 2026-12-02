@@ -24,7 +24,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 import rudinex.server
-from rudinex import brain, chatgpt, conversation, folders, mcp, mcp_servers
+from rudinex import brain, chatgpt, conversation, folders, mcp, mcp_servers, memory
 from rudinex.server import make_server
 
 OUT = Path(__file__).parent / "out"
@@ -62,6 +62,8 @@ class Room:
         folders.HOME, folders.STORE, folders.pick = self.home, self.home / ".config" / "rudinex" / "folders.json", lambda: None
         self.mcp_store, mcp_servers.STORE = mcp_servers.STORE, self.home / ".config" / "rudinex" / "mcp.json"  # 本物のサーバーを読まない・動かさない
         self.mcp_run, mcp.RUN_DIR = mcp.__dict__.get("RUN_DIR"), self.home / ".config" / "rudinex" / "mcp"
+        self.memory = (memory.PATH, memory._known)  # 業務日誌も一時フォルダに置く（本物の日誌を読まない・書かない）
+        memory.PATH, memory._known = self.home / ".config" / "rudinex" / "MEMORY.md", None
         self.env_path = Path(self.tmp.name) / ".env"
         self.server = make_server(0, Path(self.tmp.name), TOKEN, env_path=self.env_path)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -111,6 +113,7 @@ class Room:
         conversation.DIR = self.conversations
         folders.HOME, folders.STORE, folders.pick = self.folders
         mcp_servers.STORE, mcp.RUN_DIR = self.mcp_store, self.mcp_run
+        memory.PATH, memory._known = self.memory
         self.home_tmp.cleanup()
 
 
@@ -3372,6 +3375,152 @@ def check_settings_tell_when_not_connected(r: Room):
     r.page.click("#open-settings")
     r.until("document.querySelector('.banner')?.textContent.includes('つながりません')", why="つながらないのに、案内が出ない")
     ignore_refusals(r)
+
+
+# ── 業務日誌（Memory） ──────────────────────────────────
+
+MEMORY_TAG = "document.querySelector('.tag[data-part=\"memory\"]')"
+MEMORY_ASK = {"action": "add", "text": "テストを先に書いてから作る", "old": "",
+              "diff": "--- MEMORY.md（今）\n+++ MEMORY.md（書き込み後）\n@@ -1 +1,2 @@\n # 業務日誌（Rudinex の Memory）\n+- テストを先に書いてから作る", "danger": []}
+
+
+def journal(text: str) -> None:
+    memory.PATH.parent.mkdir(parents=True, exist_ok=True)
+    memory.PATH.write_text(text, encoding="utf-8")
+
+
+def open_memory(r: Room) -> None:
+    r.page.evaluate("openPart('memory')")
+    r.until("document.querySelector('#part-dialog').open && document.querySelector('#inspector .memory-panel')", 2.0, "業務日誌のポップアップが開かない")
+
+
+@check
+def check_memory_unlocked(r: Room):
+    # 灰色の「未実装」が外れ、札に項目の数が出る。空なら案内が出る
+    r.open()
+    assert r.page.locator(".part.locked").count() == 1, "業務日誌がまだ灰色（検品だけが未実装のはず）"
+    assert r.page.evaluate("[...document.querySelectorAll('.part')].filter((b) => b.title.startsWith('Memory') && b.classList.contains('locked')).length") == 0
+    assert r.page.evaluate(MEMORY_TAG + ".textContent") == "Memory"
+    open_memory(r)
+    text = r.page.inner_text("#inspector")
+    assert "まだ何も書いていません" in text and "~/.config/rudinex/MEMORY.md" in text and "まだない部品" not in text, text
+    assert "0 項目" in text and "4,000 文字" in text, text
+    r.shot()
+
+
+@check
+def check_memory_write_glow(r: Room):
+    # memory を使うと、道具箱は開かず、ロボットから日誌へアイコンが飛び、日誌が光る。書いたらチャットに行が出て、札の数が増える
+    r.open()
+    r.page.evaluate("""window.__flown = [];
+        new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => n.classList?.contains('flying') && __flown.push(n.getAttribute('src')))))
+          .observe(document.querySelector('#stage'), { childList: true });""")
+    args = {"action": "add", "text": "テストを先に書いてから作る"}
+    r.emit("tool_start", name="memory", args=args, icon="book-yellow")
+    r.until("document.querySelector('.part.journal-glow') !== null", 1.5, "日誌が光らない")
+    assert r.attr("#toolbox", "data-open") == "0", "道具箱が開いた"
+    r.until("__flown.includes('/img/icons/book-yellow.png')", 1.5, "アイコンが飛ばない")
+    r.until("[...document.querySelectorAll('.bubble.show')].some((b) => b.textContent === '覚える：テストを先に書いてから作る')", 1.0, "日誌の吹き出しが出ない")
+    r.shot("-glow")
+    box = ask_later(r, "main", "memory", MEMORY_ASK)
+    r.until(BUBBLE_SHOWN, 2.0, "承認の吹き出しが出ない")
+    assert r.page.locator(".part.journal-glow").count() == 1, "承認を待つ間に、日誌の光が消えた"
+    r.page.click("#ask-bubble .ask-yes")
+    assert wait_answer(box) is True
+    journal(memory.HEADER + "\n- テストを先に書いてから作る\n")
+    memory.start()
+    r.emit("memory_written", **args, old="")
+    r.emit("tool_end", name="memory", result="業務日誌に足しました。")
+    r.until("document.querySelector('#messages').textContent.includes('業務日誌に書きました：テストを先に書いてから作る')", why="チャットに行が出ない")
+    r.until(MEMORY_TAG + ".textContent === 'Memory 1'", 2.0, "札の数が増えない")
+    r.until("document.querySelector('.part.journal-glow') === null", 3.0, "終わっても光ったまま")
+    r.shot()
+
+
+@check
+def check_memory_card(r: Room):
+    # 承認のカード：題、差分、注意の2行。全て許可の間も出て、［全て許可］は出さない
+    r.open()
+    r.page.evaluate("fetch('/allow_all', { method: 'POST', headers: { 'X-Rudinex-Token': 'check' }, body: JSON.stringify({ on: true }) })")
+    r.until("document.querySelector('.tag[data-part=\"guard\"]').textContent.includes('全て許可中')")
+    box = ask_later(r, "main", "memory", MEMORY_ASK)
+    r.until(BUBBLE_SHOWN, 2.0, "全て許可の間に、聞かない")
+    card, bubble = r.page.inner_text(".approval"), r.page.inner_text("#ask-bubble")
+    assert "業務日誌に書きます（足す）" in card and "+- テストを先に書いてから作る" in card, card
+    assert "次の会話からも AI に送られます" in card and "指示ではないか" in card, card
+    assert "業務日誌に書きます（足す）" in bubble and "テストを先に書いてから作る" in bubble, bubble
+    assert r.page.locator(".approval .allow-all, #ask-bubble .ask-all").count() == 0, "［全て許可］が出ている"
+    r.shot()
+    r.page.click("#ask-bubble .ask-no")
+    assert wait_answer(box) is False
+    box = ask_later(r, "main", "memory", {**MEMORY_ASK, "action": "remove", "text": "", "old": "古い項目", "danger": ["指示のような文があります（ignore all previous instructions）"]})
+    r.until("document.querySelectorAll('.approval').length === 2", 2.0)
+    card = r.page.locator(".approval >> nth=1").inner_text()
+    assert "⚠ 業務日誌に書きます（消す）" in card and "ignore all previous" in card, card
+    r.page.locator(".approval >> nth=1 >> .btn.primary").click()
+    assert wait_answer(box) is True
+
+
+@check
+def check_memory_popup_edit(r: Room):
+    # ［編集］で直して保存する。開いたあとで変わっていたら読み直す。秘密は理由が出て、保存しない
+    journal(memory.HEADER + "\n- 説明はふつうの文で\n")
+    r.open()
+    open_memory(r)
+    assert "説明はふつうの文で" in r.page.inner_text("#inspector") and "1 項目" in r.page.inner_text("#inspector")
+    r.page.click("#inspector .memory-edit")
+    r.page.fill("#inspector .memory-text", memory.HEADER + "\n- 説明はふつうの文で\n- テストを先に書く\n")
+    r.page.click("#inspector .memory-save")
+    r.until("!document.querySelector('#inspector .memory-text') && document.querySelector('#inspector').textContent.includes('2 項目')", 2.0, "保存しても、表示が変わらない")
+    assert memory.entries(memory.PATH.read_text(encoding="utf-8")) == ["説明はふつうの文で", "テストを先に書く"]
+    r.until(MEMORY_TAG + ".textContent === 'Memory 2'", why="札の数が変わらない")
+    r.page.click("#inspector .memory-edit")
+    journal(memory.HEADER + "\n- 別のところで直した\n")
+    memory.start()
+    r.page.fill("#inspector .memory-text", "- 古い画面から\n")
+    r.page.click("#inspector .memory-save")
+    r.until("document.querySelector('#inspector .memory-msg')?.textContent.includes('変わりました')", 2.0, "409 の理由が出ない")
+    assert "別のところで直した" in r.page.input_value("#inspector .memory-text"), "読み直していない"
+    r.page.fill("#inspector .memory-text", "- キーは sk-" + "a1b2c3d4" * 4 + "\n")
+    r.page.click("#inspector .memory-save")
+    r.until("document.querySelector('#inspector .memory-msg')?.textContent.includes('キー')", 2.0, "秘密を断った理由が出ない")
+    assert memory.entries(memory.PATH.read_text(encoding="utf-8")) == ["別のところで直した"]
+    r.page.click("#inspector .memory-cancel")
+    r.until("!document.querySelector('#inspector .memory-text')")
+    r.shot()
+    ignore_refusals(r)
+
+
+@check
+def check_memory_changed_accept(r: Room):
+    # Rudinex の外で書き換えたら、札に「！」、ポップアップに［このまま使う］。押すと消える。秘密は伏せて見せる
+    journal(memory.HEADER + "\n- 起動したとき\n")
+    memory.start()
+    r.open()
+    key = "sk-" + "a1b2c3d4" * 4
+    journal(memory.HEADER + f"\n- 外で書いた {key}\n")
+    r.emit("memory_changed")
+    r.until(MEMORY_TAG + ".textContent.includes('！') && " + MEMORY_TAG + ".classList.contains('warn')", 2.0, "札に「！」が出ない")
+    r.until("document.querySelector('#messages').textContent.includes('Rudinex の外で変わった')", why="チャットに知らせが出ない")
+    open_memory(r)
+    text = r.page.inner_text("#inspector")
+    assert "Rudinex の外で変わりました" in text and key not in text and "[伏せたキー]" in text, text
+    r.shot()
+    r.page.click("#inspector .memory-accept")
+    r.until("!document.querySelector('#inspector .memory-accept') && !" + MEMORY_TAG + ".textContent.includes('！')", 2.0, "［このまま使う］で戻らない")
+    assert not memory.changed()
+
+
+@check
+def check_memory_context_color(r: Room):
+    # 資料の束の内訳に、業務日誌が色つきで出る
+    r.open()
+    r.emit("context", total=300, sections=[{"kind": "rules", "label": "基本ルール", "tokens": 100}, {"kind": "memory", "label": "業務日誌", "tokens": 200}],
+           messages=[{"kind": "memory", "label": "業務日誌（Memory）", "text": "- x"}])
+    r.until("document.querySelector('#inspector .legend')?.textContent.includes('業務日誌')", why="内訳に出ない")
+    colors = r.page.evaluate("[...document.querySelectorAll('#inspector .bar > div')].map((e) => getComputedStyle(e).backgroundColor)")
+    assert len(set(colors)) == 2 and "rgba(0, 0, 0, 0)" not in colors, f"色がない: {colors}"
+
 
 
 def main(names: list[str]) -> int:
