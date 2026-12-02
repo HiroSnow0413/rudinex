@@ -279,7 +279,7 @@ FETCH_REASON = "ネットからプログラムを取ってきて動かすこと�
 INVISIBLE_REASON = "見えない文字が入っています（見た目と、動くものがちがうかもしれません）"
 
 # コマンドの始まり（「echo ping」や「python set.py」のような、途中の語に当てない）。字下げ、then や do のあと、FOO=1 のあとも
-_START = r"(?:(?:^|[;&|(`{!])[ \t]*|\b(?:do|then|else|time|command|exec|nohup)[ \t]+)(?:[a-z_]\w{0,999}+=\S{0,1000}+[ \t]++){0,40}"
+_START = r"(?:(?:^|[;&|(`{!])[ \t]*|\b(?:do|then|else|time|command|exec|nohup)[ \t]+)(?:[a-z_]\w{0,999}+=\S{0,500}+[ \t]++){0,40}"
 _END = r"(?=[ \t]*(?:$|[|&;>)`}]|\d>))"  # コマンドの終わり（引数がない）
 # ── 消すコマンドの表の部品。長い文や崩した文で止まらないように、くり返しには上限を付け、++ と {0,999}+ は後戻りしない。
 # くり返しの中の「|」は、同じ文字に2つが当たらないようにする（両方に当たると、試す数が2倍ずつ増えて終わらなくなる）
@@ -372,7 +372,7 @@ DANGER_PATTERNS = [
     ("PC の設定やディスクを変えます",
      r"\bchmod\b[^\n]{0,999}\s-[a-z]*R|\bchown\b|\bmkfs|\bdd\s+if=|\b(shutdown|reboot|halt|diskutil)\b|\bformat\s+[a-z]:"),
     (TOO_LONG_REASON,  # 上の表のくり返しの上限（終わらなくならないように付けたもの）を超えたら、見ないで通さずに聞く
-     r"(?:^|[ \t;&|(`{!])(?:[a-z_]\w{0,999}+=\S{0,1000}+[ \t]++){40}[a-z_]|(?:^|[;&|(`{!])[ \t]*[a-z_]\w{0,99}+=[^\s;&|]{1000}|\.git[/\\]\S{2000}"),
+     r"(?:^|[ \t;&|(`{!])(?:[a-z_]\w{0,999}+=\S{0,500}+[ \t]++){40}[a-z_]|(?:^|[;&|(`{!])[ \t]*[a-z_]\w{0,99}+=[^\s;&|]{500}|\.git[/\\]\S{2000}"),
     ("プログラムを入れます",
      r"\b(pip3?|npm|pnpm|yarn|brew|apt|apt-get|gem|cargo|winget|choco)\s+(install|add|i)\b|\buv\s+(add|pip\s+install|tool\s+install)\b"),
     ("外に公開します", rf"\bgit\s+push\b|{_GIT}push\b|\bnpm\s+publish\b|\btwine\s+upload\b"),
@@ -465,9 +465,12 @@ def refuse_args(args, *, port: int | None) -> str | None:
     # 127.1 や 0x7f.1 のような書き方もあるので、URL なら、ホストを問わずポートで見る。
     # URL の中のタブと改行は、読む側が取り除く。http:127.1 のように // がなくても、読む側は URL として読む。
     # \ を / と読むソフトと、そのまま読むソフトがあるので、両方で見る（http://a\@127.1:8766/ の行き先は、読み方で変わる）
-    local = rf"(?:://|\b(?:https?|wss?|ftp):/*+)[^/\s]{{0,1500}}:0*{port}(?!\d)|(127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0):0*{port}(?!\d)"
-    if port and any(re.search(local, t, re.IGNORECASE) for leaf in parts + slashed for t in (leaf, re.sub(r"[\t\r\n]", "", leaf))):
-        return "Rudinex の画面の場所は、引数に使えません。"
+    head, end = r"(?:://|\b(?:https?|wss?|ftp):/*+)", rf":0*{port}(?!\d)"
+    local = rf"{head}[^/\s]{{0,500}}{end}|(127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0){end}"
+    for text in (t for leaf in parts + slashed for t in (leaf, re.sub(r"[\t\r\n]", "", leaf))):
+        # くり返しの上限（終わらなくならないように付けたもの）を超えて長いときは、ポートがあるだけで断る
+        if port and (re.search(local, text, re.IGNORECASE) or (re.search(end, text) and re.search(rf"{head}[^/\s]{{500}}", text, re.IGNORECASE))):
+            return "Rudinex の画面の場所は、引数に使えません。"
     return None
 
 

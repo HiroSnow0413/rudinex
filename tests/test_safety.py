@@ -885,14 +885,14 @@ def test_danger_knows_more_ways_outside():
 
 def test_danger_is_not_fooled_by_padding():
     for command, reason in [("A=1 " * 10 + "npx evil", "ネットからプログラムを取ってきて動かすことがあります"), ("A=1 " * 40 + "npx evil", "ネットからプログラムを取ってきて動かすことがあります"), ("X=" + "a" * 301 + " npx evil", "ネットからプログラムを取ってきて動かすことがあります"),
-                            ("X=" + "a" * 1000 + " npx evil", "ネットからプログラムを取ってきて動かすことがあります"), ("X" * 200 + "=1 npx evil", "ネットからプログラムを取ってきて動かすことがあります"), ("A=1 " * 12 + "cd", OUTSIDE), ("A=1 " * 12 + "ls /", OUTSIDE),
+                            ("X=" + "a" * 500 + " npx evil", "ネットからプログラムを取ってきて動かすことがあります"), ("X" * 200 + "=1 npx evil", "ネットからプログラムを取ってきて動かすことがあります"), ("A=1 " * 12 + "cd", OUTSIDE), ("A=1 " * 12 + "ls /", OUTSIDE),
                             ("A=1 " * 12 + "gh gist create a", "ネットにつなぎます（中身を外に送れます）"), ("cat .git/" + "./" * 160 + "config", SECRET_REASON), ("cat .git/" + "a/../" * 200 + "config", SECRET_REASON), ("echo %" + "A" * 150 + "KEY%", SECRET_REASON)]:
         assert reason in danger(command), command[:60]
 
 
 def test_danger_asks_when_it_cannot_see_to_the_end():
     """くり返しの上限を超えたものは、見ないで通さずに、人に聞く。"""
-    for command in ["A=1 " * 41 + "npx evil", "A=1 " * 150 + "env", "X=" + "a" * 1001 + " npx evil", "cat .git/" + "./" * 1500 + "config", "x && " + "A=1 " * 60 + "cd"]:
+    for command in ["A=1 " * 41 + "npx evil", "A=1 " * 150 + "env", "X=" + "a" * 501 + " npx evil", "X=" + "a" * 9000 + " npx evil", "cat .git/" + "./" * 1500 + "config", "x && " + "A=1 " * 60 + "cd"]:
         assert "長すぎて、柵では確かめきれません" in danger(command), command[:40]
     for command in ["A=1 B=2 npm start", "FOO=" + "a" * 300 + " node app.js", "cat > a.js <<EOF\n" + "a0=f(0);x0=b;" * 2000 + "\nEOF", "python a.py --x=" + "a" * 3000, "echo " + "a" * 5000, "cat > .env.example <<EOF\n" + "A=1\n" * 60 + "EOF"]:
         assert "長すぎて、柵では確かめきれません" not in danger(command), command[:40]
@@ -991,7 +991,8 @@ def test_danger_knows_more_ways_to_lose_work():
         assert DELETES in danger(command), command
     for command in ['sqlite3 app.db "DROP TABLE users"', "sqlite3 app.db 'drop table if exists users;'", 'psql -c "DROP DATABASE x"', 'mysql -e "truncate table t"', 'sqlite3 app.db "DELETE FROM users"', 'sqlite3 app.db "delete from users;"',
                     "dropdb app", "sqlite3 a.db <<EOF\nDELETE FROM a;\nSELECT * FROM b WHERE x;\nEOF", 'psql -c "DROP SCHEMA public CASCADE"', "python manage.py flush", "python manage.py reset_db", "npx prisma migrate reset", "rails db:drop", "npm run db:reset", 'psql -c "TRUNCATE users"', 'psql -c "truncate users, posts cascade;"', "psql -c 'TRUNCATE a RESTART IDENTITY'", "supabase db reset", "npx prisma db push --force-reset",
-                    "php artisan migrate:fresh", "php artisan migrate:refresh --seed", "php artisan migrate:reset", "mysql -e 'TRUNCATE users'", "sqlite3 a.db 'DELETE FROM $T'", "sqlite3 a.db \"DELETE FROM ${T}\"", "redis-cli flushall", "redis-cli FLUSHDB", "mongosh --eval 'db.dropDatabase()'", "django-admin flush",
+                    "php artisan migrate:fresh", "php artisan migrate:refresh --seed", "php artisan migrate:reset", "cat <<EOF | x\nTRUNCATE users;\nEOF", "python -c \"db.run('TRUNCATE TABLE users')\"", "x 'truncate a, b cascade'", "x 'truncate a restart identity'",
+                    *[f"{client} -c 'truncate users'" for client in ("psql", "mysql", "mariadb", "sqlite3", "sqlcmd", "pgcli", "mycli")], "mysql -e 'TRUNCATE users'", "sqlite3 a.db 'DELETE FROM $T'", "sqlite3 a.db \"DELETE FROM ${T}\"", "redis-cli flushall", "redis-cli FLUSHDB", "mongosh --eval 'db.dropDatabase()'", "django-admin flush",
                     'sqlite3 a.db "DELETE FROM users" && grep where x', 'sqlite3 a.db "DELETE FROM users -- " ; echo where', "sqlite3 a.db 'DELETE FROM \"users\"'", "sqlite3 a.db 'DELETE FROM \"users\";' && grep where x"]:
         assert DATABASE in danger(command), command
     for command in ["git merge dev", "git rebase --continue", "git tag v1", "git tag -l", "git tag -a v1 -m 'delete old'", "docker compose down", "docker compose up -d", "docker compose logs -f", "docker ps", "docker volume ls", "docker run -d -v data:/data a",
@@ -1018,9 +1019,9 @@ def test_redact_leaves_css_class_names():
 def test_refuse_args_sees_through_other_spellings():
     for bad in ["~/.config/./rudinex/mcp.json", "~/.config//.//rudinex", "C:\\Users\\me\\.config\\.\\rudinex", "~/.config/x/../rudinex/a", "http://127.1:87\t66/", "http://127.1:8\n766/", "http:127.1:8766/state", "http:/127.1:8766/", "ws://127.1:8766",
                 "ht\ttp://127.1:8766/", "http:\\\\127.1:8766\\state", "http://a\\@127.1:8766/", "http://x\\@0x7f.1:8766/state", "http://u\\p@2130706433:8766/",
-                "~/.config/rudinex/../x", "http://127.1:8766\n5", "http://127.1:8766\t5", "http:" + "/" * 10 + "127.1:8766/", "http:" + "/" * 500 + "127.1:8766/", "http://" + "a" * 301 + "@127.1:8766/", "http://" + "a" * 1400 + "@127.1:8766/", "x/../.config/rudinex", ".config\\rudinex"]:
+                "~/.config/rudinex/../x", "http://127.1:8766\n5", "http://127.1:8766\t5", "http:" + "/" * 10 + "127.1:8766/", "http:" + "/" * 500 + "127.1:8766/", "http://" + "a" * 301 + "@127.1:8766/", "http://" + "a" * 499 + "@127.1:8766/", "http://" + "a" * 500 + "@127.1:8766/", "http://" + "a" * 90_000 + "@127.1:8766/", "ws:" + "a" * 900 + "@127.1:08766", "x/../.config/rudinex", ".config\\rudinex"]:
         assert refuse_args({"q": bad}, port=8766), bad
-    for good in ["~/.config/app/rudinex.json", "http://example.com/a:8766", "https://a.example/?t=1:8766", "比 1:8766", "a\nhttp://b.example/\n8766", "note: 8766"]:
+    for good in ["http://example.com/" + "a" * 900 + ":8766", "a" * 900 + ":8766", "http://" + "a" * 900 + ":87660/", "~/.config/app/rudinex.json", "http://example.com/a:8766", "https://a.example/?t=1:8766", "比 1:8766", "a\nhttp://b.example/\n8766", "note: 8766"]:
         assert refuse_args({"q": good}, port=8766) is None, good
     assert refuse_args({"a": "http://127.1:87", "b": "66/"}, port=8766) is None  # 別の引数は、つながない
 
