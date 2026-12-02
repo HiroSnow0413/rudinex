@@ -37,7 +37,7 @@ from urllib.parse import parse_qs, urlparse
 from dotenv import dotenv_values, set_key
 
 from rudinex import __version__, chatgpt, conversation, folders, limits, mcp, mcp_servers
-from rudinex.agent import UNSEEN_TOOLS, can_compact, compact, conversation_tokens, run_agent, sub_tools
+from rudinex.agent import PARENT_ONLY, UNSEEN_TOOLS, can_compact, compact, conversation_tokens, run_agent, sub_tools
 from rudinex.brain import (
     auth_method, available_models, key_hint, maker, model_name, openai_auth, openai_key_hint, price_page, reset_client,
 )
@@ -549,7 +549,7 @@ class Handler(BaseHTTPRequestHandler):
         if kind == "agents":
             subs = sub_tools(root) + outside.declarations()
             known, models = [d["name"] for d in subs], available_models()
-            every = [d["name"] for d in DECLARATIONS if d["name"] != "delegate"] + list(custom_tools(root)) + outside.names()  # オフのものも含む
+            every = [d["name"] for d in DECLARATIONS if d["name"] not in PARENT_ONLY] + list(custom_tools(root)) + outside.names()  # オフのものも含む
             items = []
             for name, a in load_agents(root).items():
                 mapped, unknown = map_tools(a["tools"], known)

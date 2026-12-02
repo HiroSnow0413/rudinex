@@ -561,6 +561,21 @@ def test_mcp_call_is_asked_even_when_all_allowed():
     assert got == [True]
 
 
+def test_memory_asks_even_when_all_allowed():
+    events = []
+    a = Approvals(lambda e, d: events.append((e, d)))
+    a.allow_all(True)
+    got = []
+    t = threading.Thread(target=lambda: got.append(a.ask("main", "memory", {"danger": []})))
+    t.start()
+    wait_until(lambda: a.pending())
+    request = a.pending()[0]
+    assert request["always"] is True and events[-1][0] == "approval_request"
+    a.answer(request["id"], False)
+    t.join(2)
+    assert got == [False]
+
+
 # ── MCP の引数の見張り ──────────────────────────────────
 
 def test_redact_is_not_slow_on_many_private_key_heads():

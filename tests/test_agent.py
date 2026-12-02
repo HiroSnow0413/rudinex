@@ -865,3 +865,9 @@ def test_letters_that_cannot_be_sent_are_replaced(tmp_path):
     assert h[1]["text"] == "a\ufffd" and h[1]["tool_calls"][0]["args"]["content"] == "x\ufffdy" and h[1]["raw"] is None
     assert h[1]["tool_calls"][0]["args"]["n"] == [{"k\ufffd": "\ufffd"}] and h[-1]["text"] == "😀終わり"
     json.dumps(events, ensure_ascii=False, default=str).encode()
+
+
+def test_sub_tools_have_no_memory(tmp_path):
+    from rudinex.agent import sub_tools
+    names = [d["name"] for d in sub_tools(tmp_path)]
+    assert "memory" not in names and "delegate" not in names and "read_file" in names

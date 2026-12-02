@@ -19,9 +19,12 @@ from rudinex.safety import Approvals, Seen, inspect, sendable
 from rudinex.tools import ToolEnv, declarations, run_tool, tool_icon
 
 
+PARENT_ONLY = ("delegate", "memory")  # 親だけの道具
+
+
 def sub_tools(root: Path) -> list[dict]:
-    """サブエージェントに渡せる道具。delegate は渡さない（子がさらに子を作れないように）。"""
-    return [d for d in declarations(root) if d["name"] != "delegate"]
+    """サブエージェントに渡せる道具。delegate（子がさらに子を作れないように）と memory（業務日誌に書くのは親だけ）は渡さない。"""
+    return [d for d in declarations(root) if d["name"] not in PARENT_ONLY]
 
 # 1つの指示で AI に問い合わせる回数の上限は rudinex/limits.py にある（親は max_steps、サブエージェントは sub_max_steps）
 

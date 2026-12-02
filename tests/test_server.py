@@ -439,7 +439,7 @@ TOOL = {"name": "count-lines", "kind": "custom", "description": "行を数える
 
 def test_parts_tools_list(srv):
     items = get_json(srv, "/parts/tools")["items"]
-    assert [i["name"] for i in items] == ["list_files", "search_files", "read_file", "edit_file", "write_file", "run_command", "use_skill", "delegate"]
+    assert [i["name"] for i in items] == ["list_files", "search_files", "read_file", "edit_file", "write_file", "run_command", "use_skill", "delegate", "memory"]
     rc = next(i for i in items if i["name"] == "run_command")
     assert (rc["kind"], rc["enabled"], rc["icon"], rc["description"], rc["parameters"]) == (
         "builtin", True, "terminal", "", {"command": "実行するコマンド"})

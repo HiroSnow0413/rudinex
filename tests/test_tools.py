@@ -24,7 +24,7 @@ def env(tmp_path, approve=True, confirm=True, events=None, limits=None):
 
 def test_declarations_order():
     names = [d["name"] for d in DECLARATIONS]
-    assert names == ["list_files", "search_files", "read_file", "edit_file", "write_file", "run_command", "use_skill", "delegate"]
+    assert names == ["list_files", "search_files", "read_file", "edit_file", "write_file", "run_command", "use_skill", "delegate", "memory"]
 
 
 def test_write_then_read(tmp_path):
@@ -1487,3 +1487,33 @@ def test_use_skill_does_not_read_git_config_through_a_folder(tmp_path):
     (tmp_path / "skills/t").symlink_to("../proj/.git")
     out = run_tool("use_skill", {"name": "t", "file": "config"}, env(tmp_path))
     assert out.startswith("エラー") and "pass" not in out
+
+
+# ── 業務日誌（memory） ──────────────────────────────────
+
+def test_memory_tool_always_asks(tmp_path):
+    from rudinex import memory
+    events, asked = [], []
+    e = ToolEnv(tmp_path, ask=lambda kind, detail: asked.append((kind, detail)) or True, settings={"confirm_write": False, "limits": {}},
+                emit=lambda name, data: events.append((name, data)))
+    assert run_tool("memory", {"action": "add", "text": "テストを先に書く"}, e) == "業務日誌に足しました。"
+    assert asked[0][0] == "memory" and asked[0][1]["text"] == "テストを先に書く"
+    assert memory.entries(memory.PATH.read_text(encoding="utf-8")) == ["テストを先に書く"]
+    assert ("memory_written", {"agent": "main", "action": "add", "text": "テストを先に書く", "old": ""}) in events
+    assert tools.tool_icon(tmp_path, "memory") == "book-yellow"
+
+
+def test_memory_refused_for_sub_agent(tmp_path):
+    from rudinex import memory
+    e = ToolEnv(tmp_path, ask=lambda kind, detail: True, settings={}, emit=lambda *a: None, agent="sub")
+    assert run_tool("memory", {"action": "add", "text": "x"}, e).startswith("エラー") and not memory.PATH.exists()
+
+
+def test_memory_uses_the_limit(tmp_path):
+    out = run_tool("memory", {"action": "add", "text": "あ" * 200}, env(tmp_path, limits={"memory_chars": 100}))
+    assert out.startswith("日誌がいっぱいです。")
+
+
+def test_memory_off_in_tools_screen(tmp_path):
+    save_builtin(tmp_path, name="memory", description="", enabled=False, builtin_names=BUILTIN_NAMES)
+    assert "memory" not in [d["name"] for d in declarations(tmp_path)]

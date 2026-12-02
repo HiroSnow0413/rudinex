@@ -556,8 +556,8 @@ class Approvals:
         self.ask_commands = False  # 手元のプロジェクトのとき True。全て許可の間も、コマンドは毎回聞く（見張りの表では、秘密を読むコマンドを防ぎきれないため）
 
     def ask(self, agent: str, kind: str, detail: dict) -> bool:
-        # always：全て許可の間も、人に聞くもの（危ないもの、外のサーバー（MCP）の道具、手元のプロジェクトのコマンド）
-        always = bool(detail.get("danger")) or kind == "mcp_call" or (self.ask_commands and kind == "run_command")
+        # always：全て許可の間も、人に聞くもの（危ないもの、外のサーバー（MCP）の道具、業務日誌、手元のプロジェクトのコマンド）
+        always = bool(detail.get("danger")) or kind in ("mcp_call", "memory") or (self.ask_commands and kind == "run_command")
         request = {"id": uuid.uuid4().hex[:8], "agent": agent, "kind": kind, "detail": detail, "always": always}
         slot = {"event": threading.Event(), "ok": False, "request": request}
         with self._lock:

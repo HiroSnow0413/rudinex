@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Callable
 
 from rudinex import limits
+from rudinex import memory as journal  # 道具の名前 memory と分けるため
 from rudinex.parts import NOT_READ, check_template, load_builtin, load_custom_tools, load_skills
 from rudinex.safety import (
     INVISIBLE_REASON, MARK, REDACTED, SECRET_ENV, SandboxError, SecretFileError, Seen, bare, danger, danger_path, make_diff, redact,
@@ -133,12 +134,25 @@ DECLARATIONS = [
             ["task"],
         ),
     },
+    {
+        "name": "memory",
+        "description": "業務日誌（会話をまたいで覚えておく帳面）に、1項目を足す・直す・消す。書くたびに人が承認する。"
+        "直す・消すときは、old に日誌の項目と同じ文を書く。",
+        "parameters": _params(
+            {
+                "action": {"type": "string", "enum": ["add", "change", "remove"], "description": "add（足す）、change（直す）、remove（消す）"},
+                "text": _text("日誌に書く1項目（1行、200 文字まで）。add と change で使う。"),
+                "old": _text("日誌にある今の項目と同じ文。change と remove で使う。"),
+            },
+            ["action"],
+        ),
+    },
 ]
 
 
 # 部屋で飛ばす、道具のアイコン（rudinex/web/img/icons/ の名前）。新しい道具は、選んだアイコン（なければ工具）
 BUILTIN_ICONS = {"list_files": "folder", "search_files": "magnifier", "read_file": "scroll", "edit_file": "scissors", "write_file": "pencil", "run_command": "terminal",
-                 "use_skill": "book-blue", "delegate": "robot-blue"}
+                 "use_skill": "book-blue", "delegate": "robot-blue", "memory": "book-yellow"}
 DEFAULT_TOOL_ICON = "wrench"
 MCP_ICON = "plug"  # 外のサーバー（MCP）の道具
 
@@ -793,7 +807,17 @@ def use_skill(env: ToolEnv, name: str, file: str = "") -> str:
     return text
 
 
-_TOOLS = {f.__name__: f for f in (list_files, search_files, read_file, edit_file, write_file, run_command, use_skill)}
+def memory(env: ToolEnv, action: str, text: str = "", old: str = "") -> str:
+    """業務日誌に書く（rudinex/memory.py）。書けるのは親だけ。いつも承認を聞く（確認なしの設定でも、全て許可でも）。"""
+    if env.agent != "main":
+        return "エラー: 業務日誌に書けるのは、親のエージェントだけです。"
+    result = journal.edit(action, text, old, limit=limits.get(env.settings, "memory_chars"), ask=lambda detail: env.ask("memory", detail))
+    if result in journal.DONE.values():
+        env.emit("memory_written", {"agent": env.agent, "action": action, "text": (text or "").strip(), "old": (old or "").strip()})
+    return result
+
+
+_TOOLS = {f.__name__: f for f in (list_files, search_files, read_file, edit_file, write_file, run_command, use_skill, memory)}
 
 
 def _hide_place(text: str, env: ToolEnv) -> str:
