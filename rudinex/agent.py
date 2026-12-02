@@ -12,7 +12,7 @@ import threading
 from pathlib import Path
 from typing import Callable
 
-from rudinex import brain, limits
+from rudinex import brain, limits, memory
 from rudinex.conversation import trim
 from rudinex.parts import NOT_READ, load_agents, map_tools
 from rudinex.safety import Approvals, Seen, inspect, sendable
@@ -32,6 +32,7 @@ def sub_tools(root: Path) -> list[dict]:
 KIND_LABELS = {
     "rules": "基本ルール",
     "agents_md": "AGENTS.md",
+    "memory": "業務日誌",
     "skills_index": "スキルの一覧",
     "agents_index": "サブエージェントの一覧",
     "agent_prompt": "サブエージェントの指示",
@@ -124,7 +125,8 @@ def run_agent(
     def say(event: str, **data) -> None:  # 画面への知らせ。どのエージェントのものかを必ず付ける
         emit(event, {"agent": agent, **data})
 
-    tools = declarations(rules) if agent == "main" else sub_tools(rules)  # 画面の［ツール］の設定を重ねた説明書
+    every = declarations(rules)  # 画面の［ツール］の設定を重ねた説明書
+    tools = every if agent == "main" else [d for d in every if d["name"] not in PARENT_ONLY]
     tools = tools + (mcp.declarations() if mcp else [])
     if profile and profile["tools"] is not None:  # 名前のあるサブエージェントは、選んだ道具だけ
         tools = [d for d in tools if d["name"] in profile["tools"]]
@@ -132,10 +134,18 @@ def run_agent(
     env = ToolEnv(workspace, ask=lambda kind, detail: approvals.ask(agent, kind, detail), settings=settings, emit=emit, agent=agent, stop=stop, rules=rules,
                   project=project, mcp=mcp, seen=seen)
     folder = "" if project or workspace.resolve() == rules.resolve() else workspace.name
+    notes = ""  # 業務日誌。［ツール］で memory をオフにしたら、親にもサブエージェントにも入れない
+    if any(d["name"] == "memory" for d in every):
+        if memory.changed():  # Rudinex の外で書き換えた。人が画面で確かめるまで入れない
+            if agent == "main":
+                say("memory_changed")
+        elif notes := memory.prompt_text(limits.get(settings, "memory_chars")):
+            seen.add("業務日誌", notes)  # その人の情報を、黙って外のサーバーに渡さないため
     system = brain.build_system_prompt(rules, folder=folder, with_agents=agent == "main" and "delegate" in given,
                                        with_skills="use_skill" in given, with_edit="edit_file" in given,
                                        with_search="search_files" in given, project=project,
-                                       with_mcp=any(name.startswith("mcp__") for name in given))
+                                       with_mcp=any(name.startswith("mcp__") for name in given),
+                                       memory=notes, with_memory_tool="memory" in given)
     if profile:  # 台本の最後に、そのサブエージェントへの指示（役割）を足す
         system.append(brain.section("agent_prompt", f"サブエージェント {profile['name']} の指示", profile["body"]))
     history.append({"role": "user", "text": instruction})

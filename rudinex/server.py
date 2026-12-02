@@ -36,7 +36,7 @@ from urllib.parse import parse_qs, urlparse
 
 from dotenv import dotenv_values, set_key
 
-from rudinex import __version__, chatgpt, conversation, folders, limits, mcp, mcp_servers
+from rudinex import __version__, chatgpt, conversation, folders, limits, mcp, mcp_servers, memory
 from rudinex.agent import PARENT_ONLY, UNSEEN_TOOLS, can_compact, compact, conversation_tokens, run_agent, sub_tools
 from rudinex.brain import (
     auth_method, available_models, key_hint, maker, model_name, openai_auth, openai_key_hint, price_page, reset_client,
@@ -161,6 +161,7 @@ class Session:
         self.seen = Seen()  # AI がこの会話で読んだもの（外のサーバーに渡す引数を見張る）
         self.mcp = mcp_servers.Servers(self.emit, writable=self.writable, port=lambda: self.port)  # 作るだけでは、どのサーバーも動かない
         self.sub: dict | None = None  # いま動いているサブエージェントの {name, icon}（再読み込みしても、部屋で寝た姿に戻らないように）
+        memory.start()  # 起動したときの業務日誌は信じる。このあと外で変わったら、人が確かめるまで台本に入れない
         self._restore()
 
     def _restore(self) -> None:

@@ -1869,3 +1869,13 @@ def test_port_zero_shows_the_real_url(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(server.signal, "signal", lambda *a: None)
     server.main(["--port", "0", "--no-browser"])
     assert "http://127.0.0.1:0/" not in capsys.readouterr().out
+
+
+def test_session_trusts_the_journal_at_start(tmp_path):
+    from rudinex import memory
+    memory.PATH.parent.mkdir(parents=True, exist_ok=True)
+    memory.PATH.write_text(memory.HEADER + "\n- 起動前に人が書いた\n", encoding="utf-8")
+    server.Session(tmp_path)
+    assert not memory.changed()
+    memory.PATH.write_text(memory.HEADER + "\n- 動いている間に外で書いた\n", encoding="utf-8")
+    assert memory.changed()

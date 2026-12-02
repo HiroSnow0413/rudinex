@@ -434,3 +434,22 @@ def test_vertex_without_project_does_not_use_the_key_of_the_shell(monkeypatch):
     monkeypatch.delenv("GOOGLE_API_KEY")
     brain._get_client()  # キーがなければ、gcloud の既定のプロジェクトに任せる
     assert made[0]["vertexai"] is True and not made[0].get("project")
+
+
+def test_memory_section_order_and_head(tmp_path):
+    from rudinex.brain import MEMORY_RULE
+    (tmp_path / "AGENTS.md").write_text("ルール", encoding="utf-8")
+    (tmp_path / "skills/s").mkdir(parents=True)
+    (tmp_path / "skills/s/SKILL.md").write_text("---\nname: s\ndescription: 説明\n---\n本文\n", encoding="utf-8")
+    sections = build_system_prompt(tmp_path, memory="# 業務日誌\n- テストを先に書く", with_memory_tool=True)
+    assert [s["kind"] for s in sections] == ["rules", "agents_md", "memory", "skills_index"]
+    part = sections[2]
+    assert part["label"] == "業務日誌（Memory）" and part["text"].startswith("（業務日誌です。") and "人が承認して残したもの" in part["text"]
+    assert part["text"].endswith("- テストを先に書く") and MEMORY_RULE in sections[0]["text"]
+
+
+def test_memory_rule_only_with_tool(tmp_path):
+    from rudinex.brain import MEMORY_RULE
+    sections = build_system_prompt(tmp_path, memory="- 項目")
+    assert MEMORY_RULE not in sections[0]["text"] and [s["kind"] for s in sections] == ["rules", "memory"]
+    assert [s["kind"] for s in build_system_prompt(tmp_path, with_memory_tool=True)] == ["rules"]  # 空の日誌は入れない

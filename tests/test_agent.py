@@ -871,3 +871,71 @@ def test_sub_tools_have_no_memory(tmp_path):
     from rudinex.agent import sub_tools
     names = [d["name"] for d in sub_tools(tmp_path)]
     assert "memory" not in names and "delegate" not in names and "read_file" in names
+
+
+# ── 業務日誌（memory） ──
+
+def capture_systems():
+    systems = []
+
+    def call(system, hist, tools, model):
+        systems.append((system, [t["name"] for t in tools]))
+        return reply(text="はい")
+
+    return systems, call
+
+
+def journal(text):
+    from rudinex import memory
+    memory.PATH.parent.mkdir(parents=True, exist_ok=True)
+    memory.PATH.write_text(text, encoding="utf-8")
+
+
+def test_run_agent_sends_journal(tmp_path):
+    from rudinex import memory
+    from rudinex.brain import MEMORY_RULE
+    journal(memory.HEADER + "\n- テストを先に書く\n")
+    memory.start()
+    systems, call = capture_systems()
+    seen = Seen()
+    run_agent("x", [], **deps(tmp_path), call=call, seen=seen)
+    system, tools = systems[0]
+    part = next(s for s in system if s["kind"] == "memory")
+    assert "テストを先に書く" in part["text"] and MEMORY_RULE in system[0]["text"] and "memory" in tools
+    assert "業務日誌" in [label for label, _, _ in seen.read]
+
+
+def test_run_agent_skips_changed_journal(tmp_path):
+    from rudinex import memory
+    journal(memory.HEADER + "\n- 起動したとき\n")
+    memory.start()
+    journal(memory.HEADER + "\n- 外で書いた\n")
+    events = []
+    systems, call = capture_systems()
+    run_agent("x", [], **deps(tmp_path, events), call=call)
+    assert "memory" not in [s["kind"] for s in systems[0][0]]
+    assert ("memory_changed", {"agent": "main"}) in events
+
+
+def test_memory_off_sends_nothing(tmp_path):
+    from rudinex import memory
+    from rudinex.brain import MEMORY_RULE
+    from rudinex.parts import save_builtin
+    from rudinex.tools import DECLARATIONS
+    journal(memory.HEADER + "\n- 項目\n")
+    save_builtin(tmp_path, name="memory", description="", enabled=False, builtin_names=[d["name"] for d in DECLARATIONS])
+    systems, call = capture_systems()
+    run_agent("x", [], **deps(tmp_path), call=call)
+    system, tools = systems[0]
+    assert "memory" not in [s["kind"] for s in system] and MEMORY_RULE not in system[0]["text"] and "memory" not in tools
+
+
+def test_sub_agent_reads_journal_without_rule(tmp_path):
+    from rudinex import memory
+    from rudinex.brain import MEMORY_RULE
+    journal(memory.HEADER + "\n- 項目\n")
+    write_agent(tmp_path, "checker", "")
+    seen, call = delegating("checker")
+    run_agent("x", [], **deps(tmp_path), call=call)
+    sub_system, sub_tools, _ = seen[1]
+    assert "memory" in [s["kind"] for s in sub_system] and MEMORY_RULE not in sub_system[0]["text"] and "memory" not in sub_tools
