@@ -512,7 +512,7 @@ def test_parts_agents_marks_disabled_tools(srv, tmp_path):
 
 def test_state_has_limits(srv):
     state = json.loads(request(srv, "GET", "/state").read())
-    assert state["settings"]["limits"]["max_steps"] == 10 and len(state["limits_table"]) == 10
+    assert state["settings"]["limits"]["max_steps"] == 10 and len(state["limits_table"]) == 11
 
 
 def test_saving_settings_at_the_same_time_keeps_every_line(tmp_path, monkeypatch):

@@ -32,6 +32,8 @@ LIMITS = {
     "mcp_seconds": Limit("外の道具（MCP）を待つ時間", "秒", 60, 5, 600, "RUDINEX_MCP_SECONDS"),
     # 会話の部分（人の指示、AI の返事、道具の結果）がこれを超えたら、次の指示の前に AI に要約させて縮める
     "compact_tokens": Limit("会話を自動で縮めるトークン数（会話の部分）", "トークン", 40_000, 10_000, 1_000_000, "RUDINEX_COMPACT_TOKENS"),
+    # 業務日誌（~/.config/rudinex/MEMORY.md）を毎回 AI に送る長さ。超えた分は送らず、AI は新しく足せない
+    "memory_chars": Limit("業務日誌の長さ", "文字", 4_000, 1_000, 25_000, "RUDINEX_MEMORY_CHARS"),
 }
 
 

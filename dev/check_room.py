@@ -1316,7 +1316,7 @@ def check_limits_in_settings(r: Room):
     # ［設定］で上限を変えると、次の指示から使われ、.env に残る。範囲の外は断って、入力欄を戻す
     r.open()
     open_settings(r, "limits")
-    assert r.page.locator("#limits input[type=number]").count() == 10, "上限の入力欄が10こない"
+    assert r.page.locator("#limits input[type=number]").count() == 11, "上限の入力欄が11こない"
     assert r.page.locator("#step-limits #limit-compact_tokens").count() == 1, "縮めるしきいが、いつも見える側にない"
     assert r.page.locator("#tool-limits input[type=number]").count() == 7, "道具の上限が、たたむ所に入っていない"
     assert r.page.input_value("#limit-max_steps") == "10", "今の値が入っていない"

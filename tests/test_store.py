@@ -228,3 +228,22 @@ def test_writing_at_the_same_time_does_not_mix(tmp_path, kind):
     assert problems == [] and [p.name for p in path.parent.glob("*.tmp")] == []
     if kind == "手元のプロジェクト":  # 読んでから書くまでの間に、ほかの人が足したものを消さない
         assert len(folders.projects()) == 6
+
+
+def test_set_aside_keeps_the_suffix(tmp_path):
+    path = tmp_path / "MEMORY.md"
+    path.write_bytes(b"\xff")
+    assert store.set_aside(path) == tmp_path / "MEMORY.broken.md"
+    path.write_bytes(b"\xfe")
+    assert store.set_aside(path) == tmp_path / "MEMORY.broken-2.md"
+
+
+@posix
+def test_write_text_is_private_and_exact(tmp_path):
+    path = tmp_path / "new" / "MEMORY.md"
+    store.write_text(path, "# 見出し\r\n- 日本語\n")
+    assert path.read_bytes() == "# 見出し\r\n- 日本語\n".encode("utf-8")
+    assert path.stat().st_mode & 0o777 == 0o600 and path.parent.stat().st_mode & 0o777 == 0o700
+    with pytest.raises(UnicodeEncodeError):
+        store.write_text(path, "\ud800")
+    assert path.read_text(encoding="utf-8") == "# 見出し\n- 日本語\n" and os.listdir(path.parent) == ["MEMORY.md"]
