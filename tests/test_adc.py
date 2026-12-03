@@ -142,3 +142,27 @@ def test_explain_blocked_dll():
                     name="_cffi_backend")
     msg = _explain(e)
     assert "Windows" in msg and "_cffi_backend" in msg and "API キー" in msg
+
+
+def english(text: str) -> bool:
+    from rudinex import lang
+    return bool(text) and lang.JAPANESE.search(text) is None
+
+
+def test_adc_messages_in_english(monkeypatch, login):
+    monkeypatch.setenv("RUDINEX_LANG", "en")
+    login["path"].write_text(json.dumps({"type": "service_account", "private_key": "-----BEGIN"}), encoding="utf-8")
+    with pytest.raises(adc.AdcError) as e:
+        adc.Credentials()
+    assert english(_explain(e.value)) and "gcloud auth application-default login" in _explain(e.value)
+
+
+@pytest.mark.parametrize("answer", [(400, {"error": "invalid_grant", "error_description": SECRET}), (0, {})])
+def test_adc_refresh_failures_in_english(monkeypatch, login, answer):
+    cred = adc.Credentials()
+    monkeypatch.setenv("RUDINEX_LANG", "en")
+    login["answer"]["value"] = answer
+    with pytest.raises(Exception) as e:
+        cred.token
+    msg = _explain(e.value)
+    assert english(msg) and english(str(e.value)) and SECRET not in msg

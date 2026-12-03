@@ -20,6 +20,7 @@ import urllib.error
 import urllib.request
 
 from rudinex import brain, chatgpt
+from rudinex.lang import t
 
 BASE_URL = "https://api.openai.com/v1"  # つなぎ先
 NAMESPACE = "rudinex"  # ChatGPT のプランで動かすとき、道具を包む束の名前
@@ -68,18 +69,24 @@ def to_input(history: list[dict], model: str, via: str = "api_key") -> list[dict
 
 # ── 呼び出し ────────────────────────────────────────────
 
+NAMESPACE_DESCRIPTION = "Rudinex の道具"  # AI に渡す道具の説明書の一部（英語対応の 3 で扱う）
+
 
 def _explain(status: int, detail: str) -> str:
     """HTTP の失敗を、画面に出す日本語の案内に変える。"""
     if status == 401:
-        return "OpenAI の API キーが正しくありません（401）。画面の右上の［設定］で、OpenAI API キーを入れ直してください。"
+        return t("OpenAI の API キーが正しくありません（401）。画面の右上の［設定］で、OpenAI API キーを入れ直してください。",
+                 "The OpenAI API key is not valid (401). Enter the OpenAI API key again in [Settings] at the top right.")
     if status == 429:
-        return "OpenAI の利用の上限に達したか、残高が足りません（429）。OpenAI のサイトで、使用量と支払いを確かめてください。"
+        return t("OpenAI の利用の上限に達したか、残高が足りません（429）。OpenAI のサイトで、使用量と支払いを確かめてください。",
+                 "You have reached the OpenAI usage limit, or your balance is too low (429). Check usage and billing on the OpenAI site.")
     if status == 404:
-        return f"モデルが見つかりません（404）。画面の上の「モデル」か、サブエージェントのモデルを、ほかのものにしてください。{detail}"
+        return t(f"モデルが見つかりません（404）。画面の上の「モデル」か、サブエージェントのモデルを、ほかのものにしてください。{detail}",
+                 f"Model not found (404). Choose another model under \"Model\" at the top of the screen, or another model for the sub-agent. {detail}")
     if status >= 500:
-        return f"OpenAI の側で問題が起きています（{status}）。少し待ってから、もう一度送ってください。{detail}"
-    return f"OpenAI の呼び出しに失敗しました（{status}）。{detail}"
+        return t(f"OpenAI の側で問題が起きています（{status}）。少し待ってから、もう一度送ってください。{detail}",
+                 f"OpenAI has a problem on its side ({status}). Wait a moment and send it again. {detail}")
+    return t(f"OpenAI の呼び出しに失敗しました（{status}）。{detail}", f"The OpenAI call failed ({status}). {detail}")
 
 
 def _post(path: str, body: dict, key: str) -> dict:
@@ -98,25 +105,30 @@ def _post(path: str, body: dict, key: str) -> dict:
             detail = ""
         raise brain.BrainError(_explain(e.code, str(detail).replace(key, "…"))) from e
     except http.client.HTTPException as e:  # 返事の本文が途中で切れた（IncompleteRead など）
-        raise brain.BrainError("OpenAI からの返事が途中で切れました。インターネットにつながっているかを確かめて、もう一度送ってください。") from e
+        raise brain.BrainError(t("OpenAI からの返事が途中で切れました。インターネットにつながっているかを確かめて、もう一度送ってください。",
+                                 "The reply from OpenAI was cut off. Check your internet connection and send it again.")) from e
     except (urllib.error.URLError, OSError) as e:
         raise _unreachable(e) from e
     except ValueError as e:  # 200 なのに JSON でない
-        raise brain.BrainError("OpenAI から、読めない返事が届きました。もう一度送ってください。") from e
+        raise brain.BrainError(t("OpenAI から、読めない返事が届きました。もう一度送ってください。",
+                                 "OpenAI sent a reply that could not be read. Send it again.")) from e
 
 
 def _unreachable(e: OSError) -> brain.BrainError:
     """時間切れか、つながらないときの案内。"""
     if isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError):
         return brain.BrainError(
-            f"AI から {brain.TIMEOUT_SECONDS} 秒たっても返事がありませんでした。インターネットにつながっているかを確かめて、もう一度送ってください。"
+            t(f"AI から {brain.TIMEOUT_SECONDS} 秒たっても返事がありませんでした。インターネットにつながっているかを確かめて、もう一度送ってください。",
+              f"No reply from the AI after {brain.TIMEOUT_SECONDS} seconds. Check your internet connection and send it again.")
         )
-    return brain.BrainError("AI のサーバーにつながりません。インターネットにつながっているかを確かめて、もう一度送ってください。")
+    return brain.BrainError(t("AI のサーバーにつながりません。インターネットにつながっているかを確かめて、もう一度送ってください。",
+                              "Cannot reach the AI server. Check your internet connection and send it again."))
 
 
 # ── ChatGPT のプランで呼ぶ（ストリーム） ─────────────────
 
-CUT = "ChatGPT からの返事が途中で切れました。インターネットにつながっているかを確かめて、もう一度送ってください。"
+CUT = ("ChatGPT からの返事が途中で切れました。インターネットにつながっているかを確かめて、もう一度送ってください。",
+       "The reply from ChatGPT was cut off. Check your internet connection and send it again.")
 
 
 def _plan_error(status: int | None, error: dict, token: str) -> brain.BrainError:
@@ -124,16 +136,22 @@ def _plan_error(status: int | None, error: dict, token: str) -> brain.BrainError
     code, message = error.get("code"), str(error.get("message") or "")
     if code == "subscription_sharing_usage_limit_exceeded":
         return brain.BrainError(
-            "ChatGPT のプランの利用の上限に達しました。いつ戻るかは ChatGPT の使用量の画面で確かめてください。"
-            "急ぐときは［設定］で API キーのつなぎ方に切り替えられます。", link=USAGE_LINK)
+            t("ChatGPT のプランの利用の上限に達しました。いつ戻るかは ChatGPT の使用量の画面で確かめてください。"
+              "急ぐときは［設定］で API キーのつなぎ方に切り替えられます。",
+              "You have reached the usage limit of your ChatGPT plan. Check when it resets on the ChatGPT usage page. "
+              "If you are in a hurry, switch to the API key connection in [Settings]."), link=USAGE_LINK)
     if code == "subscription_sharing_user_not_eligible":
-        text = f"このアカウントのプランでは、ほかのアプリから ChatGPT を使えません（OpenAI の説明：{message}）。"
+        text = t(f"このアカウントのプランでは、ほかのアプリから ChatGPT を使えません（OpenAI の説明：{message}）。",
+                 f"This account's plan does not allow using ChatGPT from other apps (OpenAI says: {message}).")
         return brain.BrainError(text.replace(token, "…"), link=USAGE_LINK)
     if code == "subscription_sharing_usage_unavailable":
-        return brain.BrainError("ChatGPT のプランの確認が一時的にできません。少し待ってから、もう一度送ってください。")
+        return brain.BrainError(t("ChatGPT のプランの確認が一時的にできません。少し待ってから、もう一度送ってください。",
+                                  "Your ChatGPT plan cannot be checked right now. Wait a moment and send it again."))
     if code == "subscription_sharing_unsupported_capability":
-        return brain.BrainError(f"Rudinex が、ChatGPT のプランでは使えない項目（{error.get('param')}）を送りました。Rudinex の不具合です。")
-    text = f"ChatGPT の呼び出しに失敗しました（{status}）。{message}" if status else f"ChatGPT が途中で失敗しました：{message}"
+        return brain.BrainError(t(f"Rudinex が、ChatGPT のプランでは使えない項目（{error.get('param')}）を送りました。Rudinex の不具合です。",
+                                  f"Rudinex sent a field the ChatGPT plan does not support ({error.get('param')}). This is a bug in Rudinex."))
+    text = t(f"ChatGPT の呼び出しに失敗しました（{status}）。{message}", f"The ChatGPT call failed ({status}). {message}") if status else t(f"ChatGPT が途中で失敗しました：{message}",
+                                                                                                                             f"ChatGPT failed partway: {message}")
     return brain.BrainError(text.replace(token, "…"))
 
 
@@ -170,13 +188,14 @@ def _stream(path: str, body: dict, token: str) -> dict:
             chatgpt.forget_tokens()
             raise brain.BrainError(chatgpt.EXPIRED) from e
         if isinstance(data.get("detail"), str):
-            raise brain.BrainError(f"ChatGPT からの返事（{e.code}）：{data['detail']}".replace(token, "…")) from e
+            raise brain.BrainError(t(f"ChatGPT からの返事（{e.code}）：{data['detail']}",
+                                     f"Reply from ChatGPT ({e.code}): {data['detail']}").replace(token, "…")) from e
         raise _plan_error(e.code, data.get("error") if isinstance(data.get("error"), dict) else {}, token) from e
     except http.client.HTTPException as e:
-        raise brain.BrainError(CUT) from e
+        raise brain.BrainError(t(*CUT)) from e
     except (urllib.error.URLError, OSError) as e:
         raise _unreachable(e) from e
-    raise brain.BrainError(CUT)  # 終わりの知らせが来ないまま閉じた
+    raise brain.BrainError(t(*CUT))  # 終わりの知らせが来ないまま閉じた
 
 
 def call_openai(system: list[dict], history: list[dict], tools: list[dict], model: str) -> dict:
@@ -193,10 +212,11 @@ def call_openai(system: list[dict], history: list[dict], tools: list[dict], mode
     else:
         key = os.getenv("OPENAI_API_KEY")
         if not key:
-            raise brain.BrainError("OpenAI の API キーがありません。画面の右上の［設定］で、OpenAI API キーを入れてください。")
+            raise brain.BrainError(t("OpenAI の API キーがありません。画面の右上の［設定］で、OpenAI API キーを入れてください。",
+                                     "There is no OpenAI API key. Enter an OpenAI API key in [Settings] at the top right."))
     functions = [{"type": "function", **t} for t in tools]  # 道具の説明書。Gemini と同じ JSON Schema をそのまま渡せる
     if via == "chatgpt" and functions:
-        functions = [{"type": "namespace", "name": NAMESPACE, "description": "Rudinex の道具", "tools": functions}]
+        functions = [{"type": "namespace", "name": NAMESPACE, "description": NAMESPACE_DESCRIPTION, "tools": functions}]
     body = {
         "model": model,
         "instructions": "\n\n".join(s["text"] for s in system),
@@ -232,7 +252,7 @@ def call_openai(system: list[dict], history: list[dict], tools: list[dict], mode
     }
     status = data.get("status")
     reason = (data.get("incomplete_details") or {}).get("reason")
-    finish_reason = None if status in (None, "completed") else status + (f"（{reason}）" if reason else "")
+    finish_reason = None if status in (None, "completed") else status + (t(f"（{reason}）", f" ({reason})") if reason else "")
     result = {"text": "".join(texts), "tool_calls": tool_calls, "raw": {"model": model, "via": via, "output": output},
               "usage": usage, "finish_reason": finish_reason}
     return {**result, "plan": True} if via == "chatgpt" else result

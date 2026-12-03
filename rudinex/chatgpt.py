@@ -31,6 +31,7 @@ import uuid
 from pathlib import Path
 
 from rudinex import safety, store
+from rudinex.lang import t
 
 AUTH_BASE = "https://auth.openai.com"  # ログインの行き先
 ISSUER = "https://auth.openai.com"  # トークンを出した人（ID トークンの iss）
@@ -46,23 +47,42 @@ REFRESH_MARGIN = 300  # 期限の何秒前から更新するか
 TOKENS = ("access_token", "refresh_token", "id_token")
 KEEP = ("client_id", "host_id")  # ログアウトしても残すもの（次のログインで、同じ Rudinex として登録し直さないため）
 
-NOT_LOGGED_IN = "ChatGPT にログインしていません。［設定］で Continue with ChatGPT を押すか、API キーのつなぎ方に切り替えてください。"
-NO_PLAN = "ChatGPT のプランの利用が許可されていません。［設定］で Continue with ChatGPT を押して、許可してください。"
-EXPIRED = "ChatGPT のログインが切れました。［設定］で Continue with ChatGPT を押して、ログインし直してください。"
-UNREACHABLE = "ChatGPT のサーバーにつながりません。インターネットにつながっているかを確かめて、もう一度送ってください。"
+# 画面に出す文（日本語, English）。chatgpt.EXPIRED のように読むと、そのときの言語の文になる（下の __getattr__）
+TEXTS = {
+    "NOT_LOGGED_IN": ("ChatGPT にログインしていません。［設定］で Continue with ChatGPT を押すか、API キーのつなぎ方に切り替えてください。",
+                      "You are not logged in to ChatGPT. Press Continue with ChatGPT in [Settings], or switch to the API key connection."),
+    "NO_PLAN": ("ChatGPT のプランの利用が許可されていません。［設定］で Continue with ChatGPT を押して、許可してください。",
+                "Use of your ChatGPT plan is not allowed. Press Continue with ChatGPT in [Settings] and allow it."),
+    "EXPIRED": ("ChatGPT のログインが切れました。［設定］で Continue with ChatGPT を押して、ログインし直してください。",
+                "Your ChatGPT login has expired. Press Continue with ChatGPT in [Settings] and log in again."),
+    "UNREACHABLE": ("ChatGPT のサーバーにつながりません。インターネットにつながっているかを確かめて、もう一度送ってください。",
+                    "Cannot reach the ChatGPT server. Check your internet connection and send it again."),
+    "LOGGED_IN": ("ChatGPT にログインしました。このタブを閉じて、Rudinex の画面に戻ってください。",
+                  "You are logged in to ChatGPT. Close this tab and go back to the Rudinex screen."),
+    "LOGGED_IN_NO_PLAN": ("ChatGPT にログインしましたが、プランの利用が許可されていません。"
+                          "Rudinex の画面から、もう一度 Continue with ChatGPT を押して、許可してください。",
+                          "You are logged in to ChatGPT, but use of your plan is not allowed. "
+                          "On the Rudinex screen, press Continue with ChatGPT again and allow it."),
+    "NOT_OURS": ("このログインは Rudinex が始めたものではないか、もう使われました。"
+                 "Rudinex の画面から、もう一度 Continue with ChatGPT を押してください。",
+                 "This login was not started by Rudinex, or it has already been used. "
+                 "On the Rudinex screen, press Continue with ChatGPT again."),
+    "TIMED_OUT": ("時間が切れました。Rudinex の画面から、もう一度 Continue with ChatGPT を押してください。",
+                  "Time ran out. On the Rudinex screen, press Continue with ChatGPT again."),
+    "DENIED": ("ログインをやめました。", "The login was cancelled."),
+    "UNVERIFIED": ("ChatGPT からの返事を確かめられませんでした。もう一度ログインしてください。",
+                   "The reply from ChatGPT could not be verified. Log in again."),
+}
 
-LOGGED_IN = "ChatGPT にログインしました。このタブを閉じて、Rudinex の画面に戻ってください。"
-LOGGED_IN_NO_PLAN = (
-    "ChatGPT にログインしましたが、プランの利用が許可されていません。"
-    "Rudinex の画面から、もう一度 Continue with ChatGPT を押して、許可してください。"
-)
-NOT_OURS = (
-    "このログインは Rudinex が始めたものではないか、もう使われました。"
-    "Rudinex の画面から、もう一度 Continue with ChatGPT を押してください。"
-)
-TIMED_OUT = "時間が切れました。Rudinex の画面から、もう一度 Continue with ChatGPT を押してください。"
-DENIED = "ログインをやめました。"
-UNVERIFIED = "ChatGPT からの返事を確かめられませんでした。もう一度ログインしてください。"
+
+def text(name: str) -> str:
+    return t(*TEXTS[name])
+
+
+def __getattr__(name: str) -> str:
+    if name in TEXTS:
+        return text(name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 class ChatGPTError(Exception):
@@ -233,29 +253,32 @@ def finish_login(query: dict[str, str]) -> dict:
     # state は、ログインを始めたときに作った乱数。合わない戻りは、ほかのページが作った偽物かもしれない。
     # 始めたログインは消さない（偽物の戻りで、本物のログインを止められないように）
     if pending is None or not hmac.compare_digest(str(query.get("state") or "").encode(), pending["state"].encode()):
-        return fail(NOT_OURS)
+        return fail(text("NOT_OURS"))
     _pending = None  # 合った戻りは1回で使い切る
     if time.time() - pending["started"] > LOGIN_TTL:
-        return fail(TIMED_OUT)
+        return fail(text("TIMED_OUT"))
     if query.get("error"):
-        return fail(DENIED if query["error"] == "access_denied" else f"ログインできませんでした（{query['error']}）。")
+        return fail(text("DENIED") if query["error"] == "access_denied" else t(f"ログインできませんでした（{query['error']}）。",
+                                                                               f"Could not log in ({query['error']})."))
     if query.get("iss", ISSUER) != ISSUER or not query.get("code"):
-        return fail(UNVERIFIED)
+        return fail(text("UNVERIFIED"))
     client = query.get("client_id") or pending["client_id"]  # 初めての登録なら、Rudinex 用の client_id が付いてくる
     status_code, token = _post_form(f"{AUTH_BASE}/api/accounts/oauth/token", {
         "grant_type": "authorization_code", "code": query["code"], "client_id": client,
         "code_verifier": pending["verifier"], "redirect_uri": pending["redirect_uri"], "resource": RESOURCE,
     })
     if status_code == 0:
-        return fail("ChatGPT のサーバーにつながりませんでした。インターネットにつながっているかを確かめて、もう一度ログインしてください。")
+        return fail(t("ChatGPT のサーバーにつながりませんでした。インターネットにつながっているかを確かめて、もう一度ログインしてください。",
+                      "Could not reach the ChatGPT server. Check your internet connection and log in again."))
     if status_code != 200 or not isinstance(token.get("access_token"), str):
-        return fail(f"トークンを受け取れませんでした（{status_code}）。もう一度ログインしてください。")
+        return fail(t(f"トークンを受け取れませんでした（{status_code}）。もう一度ログインしてください。",
+                      f"Could not receive the token ({status_code}). Log in again."))
     claims = _claims(token.get("id_token") or "")
     audience = claims.get("aud") if isinstance(claims.get("aud"), list) else [claims.get("aud")]
     expires = claims.get("exp")
     if (claims.get("iss") != ISSUER or client not in audience or not isinstance(expires, (int, float))
             or expires < time.time() or claims.get("nonce") != pending["nonce"]):
-        return fail(UNVERIFIED)
+        return fail(text("UNVERIFIED"))
     fields = _token_fields(token)
     plan = _has_plan(fields)
     try:
@@ -266,8 +289,9 @@ def finish_login(query: dict[str, str]) -> dict:
                 data["models"] = _fetch_models(fields["access_token"])
             save(data)
     except OSError:
-        return fail("ログイン情報を保存できませんでした。~/.config/rudinex/ に書き込めるかを確かめて、もう一度ログインしてください。")
-    return {"ok": True, "plan": plan, "account": _mask(claims.get("email")), "message": LOGGED_IN if plan else LOGGED_IN_NO_PLAN}
+        return fail(t("ログイン情報を保存できませんでした。~/.config/rudinex/ に書き込めるかを確かめて、もう一度ログインしてください。",
+                      "Could not save the login. Check that ~/.config/rudinex/ is writable, then log in again."))
+    return {"ok": True, "plan": plan, "account": _mask(claims.get("email")), "message": text("LOGGED_IN") if plan else text("LOGGED_IN_NO_PLAN")}
 
 
 # ── トークン ────────────────────────────────────────────
@@ -294,9 +318,9 @@ def access_token() -> str:
     with _lock:
         data = load()  # 毎回読み直す（ほかの Rudinex が更新していれば、その新しいトークンを使う）
         if not data.get("access_token"):
-            raise ChatGPTError(NOT_LOGGED_IN)
+            raise ChatGPTError(text("NOT_LOGGED_IN"))
         if not _has_plan(data):
-            raise ChatGPTError(NO_PLAN)
+            raise ChatGPTError(text("NO_PLAN"))
         if not _needs_refresh(data):
             return data["access_token"]
         sent = data.get("refresh_token")
@@ -308,14 +332,15 @@ def access_token() -> str:
             save(data)
             return data["access_token"]
         if status_code == 0:
-            raise ChatGPTError(UNREACHABLE)
+            raise ChatGPTError(text("UNREACHABLE"))
         if status_code not in (400, 401):  # 断られたのではない（混んでいる、止められた、など）。ログインは消さない
-            raise ChatGPTError(f"ChatGPT のログインの更新が一時的にできません（{status_code}）。少し待ってから、もう一度送ってください。")
+            raise ChatGPTError(t(f"ChatGPT のログインの更新が一時的にできません（{status_code}）。少し待ってから、もう一度送ってください。",
+                                 f"The ChatGPT login cannot be renewed right now ({status_code}). Wait a moment and send it again."))
         newer = load()  # 断られた（refresh_token_reused など）。ほかの Rudinex が先に更新していれば、それを使う
         if newer.get("access_token") and newer.get("refresh_token") not in (None, sent):
             return newer["access_token"]
         _forget(newer)
-        raise ChatGPTError(EXPIRED)
+        raise ChatGPTError(text("EXPIRED"))
 
 
 def _forget(data: dict) -> None:

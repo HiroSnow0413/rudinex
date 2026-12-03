@@ -394,3 +394,25 @@ def test_models_tolerates_bad_shape(fake):
     assert chatgpt.models() == []
     write_store({"models": [5, {"slug": 3}, {"slug": "gpt-6-luna"}]})
     assert chatgpt.models() == ["gpt-6-luna"]
+
+
+def english(text: str) -> bool:
+    from rudinex import lang
+    return bool(text) and lang.JAPANESE.search(text) is None
+
+
+def test_chatgpt_messages_in_english(fake, monkeypatch):
+    monkeypatch.setenv("RUDINEX_LANG", "en")
+    with pytest.raises(chatgpt.ChatGPTError) as e:
+        chatgpt.access_token()
+    assert english(str(e.value)) and str(e.value) == chatgpt.NOT_LOGGED_IN
+    q = begin()
+    assert english(chatgpt.finish_login({"state": q["state"], "error": "access_denied"})["message"])
+    q = begin()
+    assert english(chatgpt.finish_login({"state": q["state"], "error": "server_error"})["message"])
+    assert english(chatgpt.finish_login({"state": "not-ours", "code": "c"})["message"])
+    for name in ("NOT_LOGGED_IN", "NO_PLAN", "EXPIRED", "UNREACHABLE", "LOGGED_IN", "LOGGED_IN_NO_PLAN", "NOT_OURS",
+                 "TIMED_OUT", "DENIED", "UNVERIFIED"):
+        assert english(getattr(chatgpt, name)), name
+    monkeypatch.setenv("RUDINEX_LANG", "ja")
+    assert chatgpt.DENIED == "ログインをやめました。"

@@ -466,3 +466,58 @@ def test_memory_rule_only_with_tool(tmp_path):
     sections = build_system_prompt(tmp_path, memory="- 項目")
     assert MEMORY_RULE not in sections[0]["text"] and [s["kind"] for s in sections] == ["rules", "memory"]
     assert [s["kind"] for s in build_system_prompt(tmp_path, with_memory_tool=True)] == ["rules"]  # 空の日誌は入れない
+
+
+# ── 言語（英語対応その1） ─────────────────────────────
+
+def english(text: str) -> bool:
+    from rudinex import lang
+    return bool(text) and lang.JAPANESE.search(text) is None
+
+
+def _errors_to_explain():
+    import httpx2
+    dll = ImportError("DLL load failed while importing _cffi_backend: blocked", name="_cffi_backend")
+    return [
+        (errors.ClientError(403, {"error": {"code": 403, "message": "Permission denied", "status": "PERMISSION_DENIED"}}),
+         ["Settings", "Agent Platform API", "aiplatform.googleapis.com", "gcloud auth application-default login"]),
+        (ValueError("No API key was provided. Please pass a valid API key."), ["Settings"]),
+        (errors.ClientError(400, {"error": {"code": 400, "message": "API key not valid.", "status": "INVALID_ARGUMENT"}}), ["API key"]),
+        (errors.ClientError(404, {"error": {"code": 404, "message": "x", "status": "NOT_FOUND"}}), ["404"]),
+        (errors.ClientError(429, {"error": {"code": 429, "message": "x", "status": "RESOURCE_EXHAUSTED"}}), ["429"]),
+        (errors.ServerError(503, {"error": {"code": 503, "message": "x", "status": "UNAVAILABLE"}}), ["503"]),
+        (RefreshError("Reauthentication is needed"), ["gcloud auth application-default login"]),
+        (dll, ["_cffi_backend", "Windows"]),
+        (httpx2.ReadTimeout("timed out"), ["internet"]),
+        (httpx2.ConnectError("no"), ["internet"]),
+        (RuntimeError("boom"), ["boom"]),
+    ]
+
+
+def test_explain_in_english(monkeypatch):
+    monkeypatch.setenv("RUDINEX_LANG", "en")
+    monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "my-typo-project")
+    for e, words in _errors_to_explain():
+        msg = _explain(e)
+        assert english(msg), msg
+        assert all(w in msg for w in words), (msg, words)
+
+
+def test_placeholder_project_in_english(monkeypatch):
+    monkeypatch.setenv("RUDINEX_LANG", "en")
+    monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", "true")
+    monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "your-project-id")
+    monkeypatch.setattr(brain, "_client", None)
+    with pytest.raises(BrainError) as e:
+        brain._get_client()
+    assert english(str(e.value)) and "your-project-id" in str(e.value)
+
+
+def test_system_prompt_answer_line_follows_lang(tmp_path, monkeypatch):
+    ja = build_system_prompt(tmp_path)[0]["text"]
+    monkeypatch.setenv("RUDINEX_LANG", "en")
+    sections = build_system_prompt(tmp_path)
+    en = sections[0]["text"]
+    assert "英語で（in English）、短く分かりやすく答えてください。" in en and "日本語で、短く" not in en
+    assert en.replace("英語で（in English）、短く分かりやすく答えてください。", "日本語で、短く分かりやすく答えてください。") == ja
+    assert english(sections[0]["label"])

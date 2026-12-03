@@ -109,7 +109,8 @@ def load_env(path: Path) -> None:
             if value is not None and (name not in os.environ or (name in ENV_FIRST and value)):
                 os.environ[name] = value
     except ValueError:  # UTF-8 でない、NUL がある（UTF-16 で保存した）
-        raise SystemExit(t(f"{path} を読めません。文字コードを UTF-8 にして、保存し直してください。", f"Cannot read {path}. Save it again with the UTF-8 encoding."))
+        raise SystemExit(t(f"{path} を読めません。文字コードを UTF-8 にして、保存し直してください。",
+                           f"Cannot read {path}. Save it again with the UTF-8 encoding."))
 
 
 def icon_names() -> list[str]:
@@ -238,7 +239,8 @@ class Session:
             self._write()
         except (OSError, ValueError) as e:  # ValueError：UTF-8 で書けない文字がある（ここで落ちると「実行中」のまま戻らない）
             why = getattr(e, "strerror", None) or type(e).__name__
-            self.emit("error", {"agent": "main", "message": t(f"会話を保存できませんでした（{why}）。起動し直すと、この会話は戻りません。", f"Could not save the conversation ({why}). If you restart, this conversation will not come back.")})
+            self.emit("error", {"agent": "main", "message": t(f"会話を保存できませんでした（{why}）。起動し直すと、この会話は戻りません。",
+                                                              f"Could not save the conversation ({why}). If you restart, this conversation will not come back.")})
 
     @property
     def outside(self) -> bool:
@@ -354,7 +356,8 @@ class Session:
         try:
             self._compact(auto=False)
         except Exception as e:  # 想定外のエラーでも、画面が固まらないようにする
-            self.emit("error", {"agent": "main", "message": t(f"想定外のエラー: {type(e).__name__}: {e}", f"Unexpected error: {type(e).__name__}: {e}")})
+            self.emit("error", {"agent": "main", "message": t(f"想定外のエラー: {type(e).__name__}: {e}",
+                                                              f"Unexpected error: {type(e).__name__}: {e}")})
         finally:
             self.save()
             self.running = False
@@ -382,7 +385,8 @@ class Session:
                 mcp=self.mcp, seen=self.seen,
             )
         except Exception as e:  # 想定外のエラーでも、画面が固まらないようにする
-            self.emit("error", {"agent": "main", "message": t(f"想定外のエラー: {type(e).__name__}: {e}", f"Unexpected error: {type(e).__name__}: {e}")})
+            self.emit("error", {"agent": "main", "message": t(f"想定外のエラー: {type(e).__name__}: {e}",
+                                                              f"Unexpected error: {type(e).__name__}: {e}")})
         finally:
             self.save()  # 「実行中」を外す前に書く（外したあとだと、リセットと重なるため）
             self.running = False
@@ -491,7 +495,8 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             if self.answered:
                 raise
-            text = t(f"Rudinex の中でエラーが起きました（{type(e).__name__}: {e}）", f"An error occurred inside Rudinex ({type(e).__name__}: {e})")
+            text = t(f"Rudinex の中でエラーが起きました（{type(e).__name__}: {e}）",
+                     f"An error occurred inside Rudinex ({type(e).__name__}: {e})")
             self._send(HTTPStatus.INTERNAL_SERVER_ERROR, redact(sendable(text))[0].encode())
 
     def do_GET(self) -> None:
@@ -681,9 +686,11 @@ class Handler(BaseHTTPRequestHandler):
             if not text:
                 return self._send(HTTPStatus.BAD_REQUEST, t("指示が空です", "The request is empty").encode())
             if session.outside and not folders.still(session.workspace, root=session.root) and os.path.isdir(session.workspace):
-                return self._send(HTTPStatus.CONFLICT, t("作業フォルダが、選んだときと変わりました（リンクに変わったなど）。作業フォルダを選び直してください", "The work folder has changed since you chose it (for example, it became a link). Choose the work folder again").encode())
+                return self._send(HTTPStatus.CONFLICT, t("作業フォルダが、選んだときと変わりました（リンクに変わったなど）。作業フォルダを選び直してください",
+                                                         "The work folder has changed since you chose it (for example, it became a link). Choose the work folder again").encode())
             if not os.path.isdir(session.workspace):  # 消された、外付けのディスクが外れた（書き込みで、空のフォルダを作り直さないように）
-                return self._send(HTTPStatus.CONFLICT, t("作業フォルダが見つかりません。消されたか、ディスクが外れているかもしれません。作業フォルダを選び直してください", "The work folder was not found. It may have been deleted, or its disk may be disconnected. Choose the work folder again").encode())
+                return self._send(HTTPStatus.CONFLICT, t("作業フォルダが見つかりません。消されたか、ディスクが外れているかもしれません。作業フォルダを選び直してください",
+                                                         "The work folder was not found. It may have been deleted, or its disk may be disconnected. Choose the work folder again").encode())
             if not session.start(text):
                 return self._send(HTTPStatus.CONFLICT, t("まだ前の指示を実行中です", "The previous request is still running").encode())
             return self._json({"ok": True})
@@ -724,11 +731,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._look(body)
         if path in ("/folder/pick", "/folder/rules", "/folder/forget"):
             if session.running:
-                return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、作業フォルダを変えられません", "You cannot change the work folder while the AI is running").encode())
+                return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、作業フォルダを変えられません",
+                                                         "You cannot change the work folder while the AI is running").encode())
             return {"/folder/pick": self._pick, "/folder/rules": self._rules, "/folder/forget": self._forget}[path](body)
         if path in ("/chatgpt/login", "/chatgpt/logout"):
             if session.running:
-                return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、つなぎ方を変えられません", "You cannot change the connection while the AI is running").encode())
+                return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、つなぎ方を変えられません",
+                                                         "You cannot change the connection while the AI is running").encode())
             if path == "/chatgpt/login":
                 return self._json({"url": chatgpt.start_login(self.server.server_address[1])})
             chatgpt.logout()
@@ -764,7 +773,8 @@ class Handler(BaseHTTPRequestHandler):
             if action == "look":  # 見るだけ。何も変えない
                 return self._json(mcp_servers.look(self._mcp_config(body), writable=session.writable(), port=session.port))
             if not session.begin():
-                return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、MCP のサーバーと道具を変えられません", "You cannot change MCP servers or tools while the AI is running").encode())
+                return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、MCP のサーバーと道具を変えられません",
+                                                         "You cannot change MCP servers or tools while the AI is running").encode())
             try:
                 actions[action](session.mcp, body)
             finally:
@@ -772,7 +782,8 @@ class Handler(BaseHTTPRequestHandler):
         except mcp_servers.SetupError as e:
             return self._send(HTTPStatus.BAD_REQUEST, str(e).encode())
         except OSError as e:
-            return self._send(HTTPStatus.INTERNAL_SERVER_ERROR, t(f"保存できませんでした（{e.strerror or type(e).__name__}）", f"Could not save ({e.strerror or type(e).__name__})").encode())
+            return self._send(HTTPStatus.INTERNAL_SERVER_ERROR, t(f"保存できませんでした（{e.strerror or type(e).__name__}）",
+                                                                  f"Could not save ({e.strerror or type(e).__name__})").encode())
         return self._json({"ok": True})
 
     def _mcp_add(self, servers: mcp_servers.Servers, body: dict) -> None:
@@ -829,14 +840,16 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     tools, model = body.get("tools", []), body.get("model", "")
                     if not isinstance(tools, list) or not all(isinstance(t, str) and TOOL_NAME.fullmatch(t) and t.strip() == t for t in tools):
-                        return bad(t("道具は、名前のリストで送ってください（名前にカンマや改行は使えません）", "Send tools as a list of names (names cannot contain commas or line breaks)"))
+                        return bad(t("道具は、名前のリストで送ってください（名前にカンマや改行は使えません）",
+                                     "Send tools as a list of names (names cannot contain commas or line breaks)"))
                     if not isinstance(model, str) or (model and not MODEL_NAME.fullmatch(model)):
                         return bad(t("そのモデルの名前は使えません", "That model name cannot be used"))
                     save_agent(session.root, **fields, tools=tools, model=model, create=create)
         except PartError as e:
             return self._send(e.status, e.message.encode())
         except OSError as e:
-            return self._send(HTTPStatus.INTERNAL_SERVER_ERROR, t(f"保存できませんでした（{e.strerror or e}）", f"Could not save ({e.strerror or e})").encode())
+            return self._send(HTTPStatus.INTERNAL_SERVER_ERROR, t(f"保存できませんでした（{e.strerror or e}）",
+                                                                  f"Could not save ({e.strerror or e})").encode())
         session.emit("parts_changed", {"agent": "main", "kind": kind})
         return self._json({"ok": True})
 
@@ -845,12 +858,14 @@ class Handler(BaseHTTPRequestHandler):
         session = self.server.session
         bad = lambda text: self._send(HTTPStatus.BAD_REQUEST, text.encode())  # noqa: E731
         if session.running:
-            return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、作業フォルダを変えられません", "You cannot change the work folder while the AI is running").encode())
+            return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、作業フォルダを変えられません",
+                                                     "You cannot change the work folder while the AI is running").encode())
         name = str(body.get("name") or "").strip()
         target = session.root
         if name:
             if not FOLDER_NAME.fullmatch(name) or name.casefold() in PART_FOLDERS:  # casefold：toolſ も tools とみなす
-                return bad(t("フォルダの名前に使えるのは、文字と数字と「-」「_」と空白です（50文字まで）", "A folder name may use letters, digits, \"-\", \"_\" and spaces (up to 50 characters)"))
+                return bad(t("フォルダの名前に使えるのは、文字と数字と「-」「_」と空白です（50文字まで）",
+                             "A folder name may use letters, digits, \"-\", \"_\" and spaces (up to 50 characters)"))
             try:
                 target = resolve_in_workspace(session.root, name)  # リンクで外を指していたら、ここで弾く
             except SandboxError:
@@ -861,7 +876,8 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     target.mkdir(exist_ok=True)
                 except OSError:
-                    return bad(t("そのフォルダを作れませんでした（同じ名前のファイルがあるかもしれません）", "Could not create that folder (a file with the same name may exist)"))
+                    return bad(t("そのフォルダを作れませんでした（同じ名前のファイルがあるかもしれません）",
+                                 "Could not create that folder (a file with the same name may exist)"))
             elif not target.is_dir():
                 return bad(t("そのフォルダはありません", "That folder does not exist"))
             target = session.root / folders.real(target).name  # ディスク上の表記にそろえる（Weather と打っても、weather の会話に）
@@ -874,9 +890,11 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 session.switch(target)
             except BusyError:
-                return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、作業フォルダを変えられません", "You cannot change the work folder while the AI is running").encode())
+                return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、作業フォルダを変えられません",
+                                                         "You cannot change the work folder while the AI is running").encode())
             except OSError as e:
-                text = t(f"保存できないので、作業フォルダを変えませんでした（{e.strerror or type(e).__name__}）", f"Could not save, so the work folder was not changed ({e.strerror or type(e).__name__})")
+                text = t(f"保存できないので、作業フォルダを変えませんでした（{e.strerror or type(e).__name__}）",
+                         f"Could not save, so the work folder was not changed ({e.strerror or type(e).__name__})")
                 return self._send(HTTPStatus.INTERNAL_SERVER_ERROR, text.encode())
         return self._json({"ok": True, "folder": session.folder_name()})
 
@@ -902,7 +920,8 @@ class Handler(BaseHTTPRequestHandler):
         """手元のプロジェクトを作業フォルダにする。初めてなら、人が確かめた印（confirm）と、AGENTS.md に従わせるかが要る。"""
         session = self.server.session
         if session.running:
-            return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、作業フォルダを変えられません", "You cannot change the work folder while the AI is running").encode())
+            return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、作業フォルダを変えられません",
+                                                     "You cannot change the work folder while the AI is running").encode())
         path = self._checked(body.get("project"))
         if path is None:
             return None
@@ -920,7 +939,8 @@ class Handler(BaseHTTPRequestHandler):
         """AGENTS.md に従わせるかを覚える。人が見た中身（SHA-256）と、いまの中身がちがえば断る。"""
         decision = decision if isinstance(decision, dict) else {}
         if not rules or not rules["sha256"] or decision.get("sha256") != rules["sha256"]:
-            self._send(HTTPStatus.CONFLICT, t("AGENTS.md が変わったか、まだ決めていません。中身を見て、決めてください", "AGENTS.md has changed, or you have not decided yet. Read it, then decide").encode())
+            self._send(HTTPStatus.CONFLICT, t("AGENTS.md が変わったか、まだ決めていません。中身を見て、決めてください",
+                                              "AGENTS.md has changed, or you have not decided yet. Read it, then decide").encode())
             return False
         if not isinstance(decision.get("use"), bool):
             self._send(HTTPStatus.BAD_REQUEST, t("AGENTS.md に従わせるかを、選んでください", "Choose whether the AI should follow AGENTS.md").encode())
@@ -929,7 +949,8 @@ class Handler(BaseHTTPRequestHandler):
             folders.remember(path)
             folders.decide(path, rules["sha256"], decision["use"])
         except OSError as e:
-            self._send(HTTPStatus.INTERNAL_SERVER_ERROR, t(f"保存できませんでした（{e.strerror or type(e).__name__}）", f"Could not save ({e.strerror or type(e).__name__})").encode())
+            self._send(HTTPStatus.INTERNAL_SERVER_ERROR, t(f"保存できませんでした（{e.strerror or type(e).__name__}）",
+                                                           f"Could not save ({e.strerror or type(e).__name__})").encode())
             return False
         return True
 
@@ -937,9 +958,11 @@ class Handler(BaseHTTPRequestHandler):
         """いまの手元のプロジェクトの AGENTS.md に、従わせるかを決め直す。"""
         session = self.server.session
         if not session.outside:
-            return self._send(HTTPStatus.BAD_REQUEST, t("手元のプロジェクトを選んでいるときだけ、決められます", "You can decide this only while a local project is chosen").encode())
+            return self._send(HTTPStatus.BAD_REQUEST, t("手元のプロジェクトを選んでいるときだけ、決められます",
+                                                        "You can decide this only while a local project is chosen").encode())
         if not folders.still(session.workspace, root=session.root):
-            return self._send(HTTPStatus.CONFLICT, t("作業フォルダが、見つからないか、選んだときと変わりました。選び直してください", "The work folder is missing or has changed since you chose it. Choose it again").encode())
+            return self._send(HTTPStatus.CONFLICT, t("作業フォルダが、見つからないか、選んだときと変わりました。選び直してください",
+                                                     "The work folder is missing or has changed since you chose it. Choose it again").encode())
         if not self._decide(session.workspace, folders.rules(session.workspace), body):
             return None
         session.emit("folder", {"agent": "main"})  # ほかのタブのドアの説明も、描き直す
@@ -955,20 +978,24 @@ class Handler(BaseHTTPRequestHandler):
                 session.switch(session.root)
             folders.forget(path)
         except BusyError:
-            return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、作業フォルダを変えられません", "You cannot change the work folder while the AI is running").encode())
+            return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、作業フォルダを変えられません",
+                                                     "You cannot change the work folder while the AI is running").encode())
         except OSError as e:
-            return self._send(HTTPStatus.INTERNAL_SERVER_ERROR, t(f"保存できませんでした（{e.strerror or type(e).__name__}）", f"Could not save ({e.strerror or type(e).__name__})").encode())
+            return self._send(HTTPStatus.INTERNAL_SERVER_ERROR, t(f"保存できませんでした（{e.strerror or type(e).__name__}）",
+                                                                  f"Could not save ({e.strerror or type(e).__name__})").encode())
         session.emit("folder", {"agent": "main"})
         return self._json({"ok": True})
 
     def _pick(self, body: dict) -> None:
         """OS の、フォルダを選ぶ窓を開き、選ぶまで待つ。窓は1つだけ。"""
         if not self.server.pick_lock.acquire(blocking=False):
-            return self._send(HTTPStatus.CONFLICT, t("フォルダを選ぶ窓が、もう開いています（ほかの窓の後ろかもしれません）", "The folder picker is already open (it may be behind another window)").encode())
+            return self._send(HTTPStatus.CONFLICT, t("フォルダを選ぶ窓が、もう開いています（ほかの窓の後ろかもしれません）",
+                                                     "The folder picker is already open (it may be behind another window)").encode())
         try:
             path = folders.pick()
         except folders.PickUnavailable:
-            return self._send(HTTPStatus.NOT_IMPLEMENTED, t("この PC では、フォルダを選ぶ窓を出せません。場所（パス）を貼ってください", "This PC cannot show a folder picker. Paste the path instead").encode())
+            return self._send(HTTPStatus.NOT_IMPLEMENTED, t("この PC では、フォルダを選ぶ窓を出せません。場所（パス）を貼ってください",
+                                                            "This PC cannot show a folder picker. Paste the path instead").encode())
         finally:
             self.server.pick_lock.release()
         return self._json({"path": str(path)} if path else {"cancelled": True})
@@ -983,7 +1010,8 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 target = resolve_in_workspace(session.workspace, str(path))
                 if not target.exists():
-                    return self._send(HTTPStatus.NOT_FOUND, t("ファイルが見つかりません。消されたか、名前が変わったのかもしれません", "File not found. It may have been deleted or renamed").encode())
+                    return self._send(HTTPStatus.NOT_FOUND, t("ファイルが見つかりません。消されたか、名前が変わったのかもしれません",
+                                                              "File not found. It may have been deleted or renamed").encode())
                 reveal = not (target.is_file() and target.suffix.lower() in (".html", ".htm"))
             open_in_os(target, reveal)
         except SandboxError:
@@ -1016,43 +1044,52 @@ class Handler(BaseHTTPRequestHandler):
         new_limits = None
         if "limits" in body:
             if session.running:  # 動いている途中で変わると、どこから効いたのかが分からなくなる
-                return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、上限を変えられません", "You cannot change the limits while the AI is running").encode())
+                return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、上限を変えられません",
+                                                         "You cannot change the limits while the AI is running").encode())
             try:
                 new_limits = limits.check(body["limits"])
             except ValueError as e:
                 return bad(str(e))
         if key is not None or auth is not None:
             if session.running:
-                return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、つなぎ方を変えられません", "You cannot change the connection while the AI is running").encode())
+                return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、つなぎ方を変えられません",
+                                                         "You cannot change the connection while the AI is running").encode())
             if key is not None:
                 key = key.strip() if isinstance(key, str) else ""
                 if not API_KEY_FORM.fullmatch(key):
-                    return bad(t("API キーの形が正しくありません。コピーし直して、もう一度貼り付けてください", "That does not look like an API key. Copy it again and paste it once more"))
+                    return bad(t("API キーの形が正しくありません。コピーし直して、もう一度貼り付けてください",
+                                 "That does not look like an API key. Copy it again and paste it once more"))
             if auth not in (None, "vertex", "api_key"):
                 return bad(t("そのつなぎ方は選べません", "That connection is not available"))
             if auth == "api_key" and key is None and not os.getenv("GEMINI_API_KEY"):
                 return bad(t("先に API キーを入れてください", "Enter an API key first"))
         if project is not None:
             if session.running:
-                return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、つなぎ方を変えられません", "You cannot change the connection while the AI is running").encode())
+                return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、つなぎ方を変えられません",
+                                                         "You cannot change the connection while the AI is running").encode())
             project = project.strip() if isinstance(project, str) else ""
             if project == PLACEHOLDER_PROJECT:
-                return bad(t("それは見本のプロジェクト ID です。Google Cloud のコンソールで、自分のプロジェクトの ID を確かめてください", "That is the sample project ID. Check your own project ID in the Google Cloud console"))
+                return bad(t("それは見本のプロジェクト ID です。Google Cloud のコンソールで、自分のプロジェクトの ID を確かめてください",
+                             "That is the sample project ID. Check your own project ID in the Google Cloud console"))
             if not PROJECT_FORM.fullmatch(project):
-                return bad(t("プロジェクト ID の形が正しくありません。小文字の英字で始まる 6〜30 文字（小文字、数字、-）です。名前ではなく ID を入れてください", "That does not look like a project ID. It is 6 to 30 characters (lowercase letters, digits, -) and starts with a lowercase letter. Enter the ID, not the name"))
+                return bad(t("プロジェクト ID の形が正しくありません。小文字の英字で始まる 6〜30 文字（小文字、数字、-）です。名前ではなく ID を入れてください",
+                             "That does not look like a project ID. It is 6 to 30 characters (lowercase letters, digits, -) and starts with a lowercase letter. Enter the ID, not the name"))
         if openai_method is not None:
             if session.running:
-                return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、つなぎ方を変えられません", "You cannot change the connection while the AI is running").encode())
+                return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、つなぎ方を変えられません",
+                                                         "You cannot change the connection while the AI is running").encode())
             if openai_method not in OPENAI_AUTHS:
                 return bad(t("そのつなぎ方は選べません", "That connection is not available"))
             if openai_method == "chatgpt" and not chatgpt.status()["plan"]:
                 return bad(t("先に Continue with ChatGPT でログインしてください", "Log in with Continue with ChatGPT first"))
         if openai_key is not None:
             if session.running:
-                return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、キーを変えられません", "You cannot change the key while the AI is running").encode())
+                return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、キーを変えられません",
+                                                         "You cannot change the key while the AI is running").encode())
             openai_key = openai_key.strip() if isinstance(openai_key, str) else ""
             if not API_KEY_FORM.fullmatch(openai_key):
-                return bad(t("API キーの形が正しくありません。コピーし直して、もう一度貼り付けてください", "That does not look like an API key. Copy it again and paste it once more"))
+                return bad(t("API キーの形が正しくありません。コピーし直して、もう一度貼り付けてください",
+                             "That does not look like an API key. Copy it again and paste it once more"))
 
         if "model" in body:
             session.settings["model"] = body["model"]
@@ -1121,23 +1158,28 @@ def main(argv: list[str] | None = None) -> None:
     env_path = home / ".env"
     load_env(env_path)
 
-    parser = argparse.ArgumentParser(prog="rudinex", description=t("教育用 AI コーディングエージェント Rudinex", "Rudinex, an AI coding agent for learning"))
+    parser = argparse.ArgumentParser(prog="rudinex", description=t("教育用 AI コーディングエージェント Rudinex",
+                                                                   "Rudinex, an AI coding agent for learning"))
     port = (os.getenv("RUDINEX_PORT") or "8765").strip()
     if not (port.isascii() and port.isdigit() and int(port) <= 65535):
-        raise SystemExit(t(f".env の RUDINEX_PORT（今は {port}）を、8766 のような 65535 までの数に直してください。", f"Set RUDINEX_PORT in .env (now {port}) to a number up to 65535, such as 8766."))
+        raise SystemExit(t(f".env の RUDINEX_PORT（今は {port}）を、8766 のような 65535 までの数に直してください。",
+                           f"Set RUDINEX_PORT in .env (now {port}) to a number up to 65535, such as 8766."))
     parser.add_argument("--port", type=int, default=int(port),
-                        help=t("待ち受けるポート（既定は .env の RUDINEX_PORT。なければ 8765）", "port to listen on (default: RUDINEX_PORT in .env, or 8765)"))
+                        help=t("待ち受けるポート（既定は .env の RUDINEX_PORT。なければ 8765）",
+                               "port to listen on (default: RUDINEX_PORT in .env, or 8765)"))
     parser.add_argument("--no-browser", action="store_true", help=t("ブラウザを自動で開かない", "do not open the browser automatically"))
     args = parser.parse_args(argv)
     if not 0 <= args.port <= 65535:
-        raise SystemExit(t(f"ポート {args.port} は使えません。--port 8766 のように、65535 までの数にしてください。", f"Port {args.port} cannot be used. Use a number up to 65535, such as --port 8766."))
+        raise SystemExit(t(f"ポート {args.port} は使えません。--port 8766 のように、65535 までの数にしてください。",
+                           f"Port {args.port} cannot be used. Use a number up to 65535, such as --port 8766."))
     workspace = home / "workspace"
     workspace.mkdir(exist_ok=True)
     token = secrets.token_urlsafe(16)
     try:
         server = make_server(args.port, workspace, token, env_path)
     except OSError:
-        raise SystemExit(t(f"ポート {args.port} はほかのプログラムが使っています。--port 8766 のように別の番号で起動してください。", f"Port {args.port} is used by another program. Start with another number, such as --port 8766."))
+        raise SystemExit(t(f"ポート {args.port} はほかのプログラムが使っています。--port 8766 のように別の番号で起動してください。",
+                           f"Port {args.port} is used by another program. Start with another number, such as --port 8766."))
 
     url = f"http://127.0.0.1:{server.server_address[1]}/?token={token}"
     print(both(f"Rudinex {__version__} を起動しました（モデル: {model_name()}）", f"Started Rudinex {__version__} (model: {model_name()})"))

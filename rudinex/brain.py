@@ -26,6 +26,7 @@ from google.genai import errors, types
 from rudinex import adc, chatgpt
 from rudinex.parts import NOT_READ, load_agents, load_skills, read_part
 from rudinex.safety import redact, reveal
+from rudinex.lang import t
 
 # 画面で選べるモデル。会社ごとに、性能と料金の違う2つを並べて、トークン数と値段を比べられるようにしています。
 MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gpt-6.1-sol", "gpt-6-luna"]
@@ -127,7 +128,7 @@ def available_models() -> list[str]:
 # ── システムプロンプト（AI への台本） ─────────────────────
 
 BASE_RULES = """あなたは Rudinex（ルディネックス）です。プログラミングを学ぶ人と一緒にアプリを作る AI エージェントです。
-- 日本語で、短く分かりやすく答えてください。
+- {answer}
 - 画面は Markdown を表示できません。** や ### などの記号は使わず、ふつうの文章と「・」の箇条書きで書いてください。
 - ファイルを触れるのは作業フォルダの中だけです。パスは作業フォルダからの相対パスで書いてください。
 - この PC の OS は {os} です。コマンドはこの書き方に合わせてください。
@@ -178,6 +179,11 @@ MEMORY_HEAD = """（業務日誌です。前の会話で AI が書き、人が�
 
 {text}"""
 
+# 台本で言語に合わせるのは、この1行だけ（English でも日本語の台本の中の1行なので、日本語で書く）
+ANSWER_LINE = ("日本語で、短く分かりやすく答えてください。", "英語で（in English）、短く分かりやすく答えてください。")
+SKILLS_HEAD = "使えるスキル（必要になったら use_skill で本文を読み込むこと）:\n"
+AGENTS_HEAD = "任せられるサブエージェント（delegate の agent に名前を書くと、その相手に任せる。省くと、名前のないサブエージェントに任せる）:\n"
+
 
 def build_system_prompt(workspace: Path, folder: str = "", with_agents: bool = False, with_skills: bool = True,
                         with_edit: bool = False, with_search: bool = False, project: dict | None = None, with_mcp: bool = False,
@@ -191,35 +197,35 @@ def build_system_prompt(workspace: Path, folder: str = "", with_agents: bool = F
     with_edit と with_search は、edit_file と search_files を渡すときだけ、その使い方の行を入れる。with_mcp は、外のサーバーの道具を渡すとき。
     memory は台本に入れる業務日誌（空なら入れない）。with_memory_tool は、道具 memory を渡すとき（使い方の行を入れる）。
     """
-    rules = BASE_RULES.format(os=OS_NAMES.get(platform.system(), platform.system()))
+    rules = BASE_RULES.format(os=OS_NAMES.get(platform.system(), platform.system()), answer=t(*ANSWER_LINE))
     rules += (EDIT_RULE if with_edit else "") + (SEARCH_RULE if with_search else "") + (MCP_RULE if with_mcp else "") + (MEMORY_RULE if with_memory_tool else "")
     if folder:
         rules += FOLDER_RULE.format(path=f"{workspace.name}/{folder}")
     # 名前は借りたフォルダの作者が決められるので、文にならないように、文字と数字と - _ . 空白だけにする（「」や句点を除く）
-    name = re.sub(r"[^\w\-. ]", "", project["name"])[:50].strip() or "（名前なし）" if project else ""
+    name = re.sub(r"[^\w\-. ]", "", project["name"])[:50].strip() or t("（名前なし）", "(no name)") if project else ""
     if project:
         rules += PROJECT_RULE.format(name=name)
-    sections = [{"kind": "rules", "label": "基本ルール", "text": rules}]
+    sections = [{"kind": "rules", "label": t("基本ルール", "Base rules"), "text": rules}]
     agents_md = workspace / "AGENTS.md"
     if project:
         if project["agents_md"]:
             text = PROJECT_AGENTS_MD.format(name=name, text=project["agents_md"])
-            sections.append({"kind": "agents_md", "label": f"AGENTS.md（{name}）", "text": text})
+            sections.append({"kind": "agents_md", "label": t(f"AGENTS.md（{name}）", f"AGENTS.md ({name})"), "text": text})
     elif agents_md.is_file():
         text = read_part(workspace, agents_md)
         sections.append({"kind": "agents_md", "label": "AGENTS.md", "text": NOT_READ if text is None else text})
     if memory:  # AGENTS.md（人が書いた決まり）のあと。基本ルールより下に置く
-        sections.append({"kind": "memory", "label": "業務日誌（Memory）", "text": MEMORY_HEAD.format(text=memory)})
+        sections.append({"kind": "memory", "label": t("業務日誌（Memory）", "Work journal (Memory)"), "text": MEMORY_HEAD.format(text=memory)})
     skills = load_skills(workspace) if with_skills else {}
     if skills:
         lines = [f"- {name}: {skill['description']}" for name, skill in skills.items()]
-        text = "使えるスキル（必要になったら use_skill で本文を読み込むこと）:\n" + "\n".join(lines)
-        sections.append({"kind": "skills_index", "label": "スキルの一覧", "text": text})
+        text = SKILLS_HEAD + "\n".join(lines)
+        sections.append({"kind": "skills_index", "label": t("スキルの一覧", "Skill list"), "text": text})
     agents = load_agents(workspace) if with_agents else {}
     if agents:
         lines = [f"- {name}: {a['description']}" for name, a in agents.items()]
-        text = "任せられるサブエージェント（delegate の agent に名前を書くと、その相手に任せる。省くと、名前のないサブエージェントに任せる）:\n" + "\n".join(lines)
-        sections.append({"kind": "agents_index", "label": "サブエージェントの一覧", "text": text})
+        text = AGENTS_HEAD + "\n".join(lines)
+        sections.append({"kind": "agents_index", "label": t("サブエージェントの一覧", "Sub-agent list"), "text": text})
     return [section(**s) for s in sections]
 
 
@@ -282,16 +288,18 @@ def _get_client() -> genai.Client:
         given = {k: os.environ[name] for k, name in names.items() if os.getenv(name)}
         if vertex and given.get("project") == "your-project-id":  # .env.example の見本の値。送ると 403 になる
             raise BrainError(
-                "プロジェクト ID が見本の値（your-project-id）のままです。画面の右上の［設定］の「AI へのつなぎ方」で、"
-                "自分のプロジェクト ID を入れてください。ID は、Google Cloud のコンソールで画面の上のプロジェクト名を押すと出る一覧の「ID」の列にあります。"
+                t("プロジェクト ID が見本の値（your-project-id）のままです。画面の右上の［設定］の「AI へのつなぎ方」で、"
+                  "自分のプロジェクト ID を入れてください。ID は、Google Cloud のコンソールで画面の上のプロジェクト名を押すと出る一覧の「ID」の列にあります。",
+                  "The project ID is still the sample value (your-project-id). In [Settings] at the top right, under \"Connect to AI\", "
+                  "enter your own project ID. In the Google Cloud console, click the project name at the top of the page; the ID is in the \"ID\" column of the list.")
             )
         if vertex and "project" not in given and os.getenv("GOOGLE_API_KEY"):
-            raise ValueError("project: GOOGLE_CLOUD_PROJECT がありません")  # 渡さないと、SDK は GOOGLE_API_KEY を使う
+            raise ValueError(t("project: GOOGLE_CLOUD_PROJECT がありません", "project: GOOGLE_CLOUD_PROJECT is missing"))  # 渡さないと、SDK は GOOGLE_API_KEY を使う
         if vertex and adc.blocked():  # Windows のアプリ制御で cryptography が止められた PC。ログインは adc.py が受け持つ
             given["credentials"] = adc.Credentials()
             given.setdefault("project", given["credentials"].quota_project_id)
             if not given["project"]:
-                raise ValueError("project: GOOGLE_CLOUD_PROJECT がありません")  # 渡さないと、SDK は google-auth でプロジェクトを探して止まる
+                raise ValueError(t("project: GOOGLE_CLOUD_PROJECT がありません", "project: GOOGLE_CLOUD_PROJECT is missing"))  # 渡さないと、SDK は google-auth でプロジェクトを探して止まる
         _client = genai.Client(vertexai=vertex, http_options=types.HttpOptions(timeout=TIMEOUT_SECONDS * 1000), **given)  # ミリ秒で渡す
     return _client
 
@@ -303,56 +311,64 @@ def reset_client() -> None:
 
 
 def _explain(e: Exception) -> str:
-    """よくある失敗を、画面に出す日本語の案内に変える。"""
-    login = (
-        "Vertex AI 方式なら、ターミナルで「gcloud auth application-default login」を実行してください。"
-        "画面の右上の［設定］で API キーを入れて、API キー方式に切り替えることもできます。"
-    )
-    env_help = (
-        "設定が足りません。画面の右上の［設定］の「AI へのつなぎ方」で、Google Cloud にログインして使うならプロジェクト ID を、"
-        "API キーで使うなら Gemini API キーを入れてください。"
-    )
+    """よくある失敗を、画面に出す案内に変える。"""
+    login = t("Vertex AI 方式なら、ターミナルで「gcloud auth application-default login」を実行してください。"
+              "画面の右上の［設定］で API キーを入れて、API キー方式に切り替えることもできます。",
+              "With the Google Cloud login, run \"gcloud auth application-default login\" in the terminal. "
+              "You can also enter an API key in [Settings] at the top right and switch to the API key connection.")
+    env_help = t("設定が足りません。画面の右上の［設定］の「AI へのつなぎ方」で、Google Cloud にログインして使うならプロジェクト ID を、"
+                 "API キーで使うなら Gemini API キーを入れてください。",
+                 "Some settings are missing. In [Settings] at the top right, under \"Connect to AI\", enter a project ID "
+                 "to use your Google Cloud login, or a Gemini API key to use an API key.")
     if isinstance(e, adc.AdcError):
         return str(e)
     if isinstance(e, ImportError) and "DLL load failed" in str(e):
-        return (
-            f"Windows のセキュリティ機能（スマート アプリ コントロールなど）が、Python の部品（{e.name or '名前不明'}）を止めました。"
-            "画面の右上の［設定］で API キー方式に切り替えてください。"
-        )
+        return t(f"Windows のセキュリティ機能（スマート アプリ コントロールなど）が、Python の部品（{e.name or '名前不明'}）を止めました。"
+                 "画面の右上の［設定］で API キー方式に切り替えてください。",
+                 f"A Windows security feature (such as Smart App Control) blocked a Python part ({e.name or 'unknown'}). "
+                 "Switch to the API key connection in [Settings] at the top right.")
     names = {c.__name__ for c in type(e).__mro__}  # HTTP の部品（httpx2 など）に依らず、例外の名前で見分ける
     if "TimeoutException" in names:
-        return (
-            f"AI から {TIMEOUT_SECONDS} 秒たっても返事がありませんでした。"
-            "インターネットにつながっているかを確かめて、もう一度送ってください。"
-        )
+        return t(f"AI から {TIMEOUT_SECONDS} 秒たっても返事がありませんでした。"
+                 "インターネットにつながっているかを確かめて、もう一度送ってください。",
+                 f"No reply from the AI after {TIMEOUT_SECONDS} seconds. Check your internet connection and send it again.")
     if names & {"ConnectError", "TransportError"}:
-        return "AI のサーバーにつながりません。インターネットにつながっているかを確かめて、もう一度送ってください。"
+        return t("AI のサーバーにつながりません。インターネットにつながっているかを確かめて、もう一度送ってください。",
+                 "Cannot reach the AI server. Check your internet connection and send it again.")
     if type(e).__name__ == "DefaultCredentialsError":
-        return "Google Cloud にログインしていません。" + login
+        return t("Google Cloud にログインしていません。", "You are not logged in to Google Cloud. ") + login
     if type(e).__name__ == "RefreshError":
-        return "Google Cloud のログインの期限が切れています。" + login
+        return t("Google Cloud のログインの期限が切れています。", "Your Google Cloud login has expired. ") + login
     if isinstance(e, errors.ClientError) and e.code == 400 and "api key" in (e.message or "").lower():
-        return "API キーが正しくありません（400）。画面の右上の［設定］で、API キーを入れ直してください。"
+        return t("API キーが正しくありません（400）。画面の右上の［設定］で、API キーを入れ直してください。",
+                 "The API key is not valid (400). Enter the API key again in [Settings] at the top right.")
     if isinstance(e, errors.ClientError):
         if e.code in (401, 403):
+            project = os.getenv("GOOGLE_CLOUD_PROJECT")
             return (
-                f"AI を使う権限がありません（{e.code}）。画面の右上の［設定］の"
-                f"プロジェクト ID（今は {os.getenv('GOOGLE_CLOUD_PROJECT') or '未設定'}）が正しいかを確かめてください。"
-                + login + "プロジェクトで Agent Platform API（旧 Vertex AI API）が有効かも確かめてください："
-                "https://console.cloud.google.com/apis/library/aiplatform.googleapis.com"
+                t(f"AI を使う権限がありません（{e.code}）。画面の右上の［設定］の"
+                  f"プロジェクト ID（今は {project or '未設定'}）が正しいかを確かめてください。",
+                  f"No permission to use the AI ({e.code}). Check that the project ID in [Settings] at the top right "
+                  f"(now {project or 'not set'}) is correct. ")
+                + login
+                + t("プロジェクトで Agent Platform API（旧 Vertex AI API）が有効かも確かめてください：",
+                    " Also check that the Agent Platform API (formerly Vertex AI API) is enabled for the project: ")
+                + "https://console.cloud.google.com/apis/library/aiplatform.googleapis.com"
             )
         if e.code == 404:
-            return (
-                f"モデルかプロジェクトが見つかりません（404）。.env の RUDINEX_MODEL（今は {model_name()}）、"
-                "GOOGLE_CLOUD_PROJECT、GOOGLE_CLOUD_LOCATION=global を確かめてください。"
-            )
+            return t(f"モデルかプロジェクトが見つかりません（404）。.env の RUDINEX_MODEL（今は {model_name()}）、"
+                     "GOOGLE_CLOUD_PROJECT、GOOGLE_CLOUD_LOCATION=global を確かめてください。",
+                     f"Model or project not found (404). Check RUDINEX_MODEL in .env (now {model_name()}), "
+                     "GOOGLE_CLOUD_PROJECT and GOOGLE_CLOUD_LOCATION=global.")
         if e.code == 429:
-            return "AI の利用の上限に達しました（429）。少し待ってから、もう一度試してください。"
+            return t("AI の利用の上限に達しました（429）。少し待ってから、もう一度試してください。",
+                     "You have reached the AI usage limit (429). Wait a moment and try again.")
     if isinstance(e, errors.ServerError):
-        return f"AI のサーバー側で一時的な問題が起きています（{e.code}）。少し待ってから、もう一度試してください。"
+        return t(f"AI のサーバー側で一時的な問題が起きています（{e.code}）。少し待ってから、もう一度試してください。",
+                 f"The AI server has a temporary problem ({e.code}). Wait a moment and try again.")
     if isinstance(e, ValueError) and ("project" in str(e).lower() or "api key" in str(e).lower()):
         return env_help
-    return f"AI の呼び出しに失敗しました: {type(e).__name__}: {e}"
+    return t(f"AI の呼び出しに失敗しました: {type(e).__name__}: {e}", f"The AI call failed: {type(e).__name__}: {e}")
 
 
 def call_model(system: list[dict], history: list[dict], tools: list[dict], model: str | None = None) -> dict:

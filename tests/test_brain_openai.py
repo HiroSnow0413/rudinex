@@ -347,3 +347,35 @@ def test_to_input_restored_history_with_summary():
         {"type": "function_call", "call_id": "c1", "name": "list_files", "arguments": "{}"},
         {"type": "function_call_output", "call_id": "c1", "output": "a.txt"},
     ]
+
+
+def english(text: str) -> bool:
+    from rudinex import lang
+    return bool(text) and lang.JAPANESE.search(text) is None
+
+
+@pytest.mark.parametrize("status, body", [
+    (401, {"error": {"message": "Incorrect API key"}}),
+    (429, {"error": {"message": "quota"}}),
+    (404, {"error": {"message": "no model"}}),
+    (500, b""),
+])
+def test_openai_errors_in_english(fake, monkeypatch, status, body):
+    monkeypatch.setenv("RUDINEX_LANG", "en")
+    fake.reply(status, body)
+    with pytest.raises(BrainError) as e:
+        call_openai([], [{"role": "user", "text": "x"}], [], "gpt-6-luna")
+    assert english(str(e.value)), str(e.value)
+
+
+@pytest.mark.parametrize("status, body", [
+    (429, {"error": {"code": "subscription_sharing_usage_limit_exceeded", "message": "limit"}}),
+    (503, {"error": {"code": "subscription_sharing_usage_unavailable", "message": "x"}}),
+    (401, {"detail": "Unauthorized"}),
+])
+def test_chatgpt_plan_errors_in_english(plan, monkeypatch, status, body):
+    monkeypatch.setenv("RUDINEX_LANG", "en")
+    plan.reply(status, body)
+    with pytest.raises(BrainError) as e:
+        call_openai([], [{"role": "user", "text": "x"}], [], "gpt-6-luna")
+    assert english(str(e.value)), str(e.value)
