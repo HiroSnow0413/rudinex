@@ -972,6 +972,6 @@ def test_compact_rules_follow_lang(tmp_path, monkeypatch):
     monkeypatch.setenv("RUDINEX_LANG", "en")
     compact(done_turn(), [], CTX, **deps(tmp_path, []), auto=False, call=capture(seen_en, "s"))
     ja, en = seen_ja["system"][0]["text"], seen_en["system"][0]["text"]
-    assert "英語で（in English）、2,000 字くらいまでにしてください。" in en and "日本語で、2,000 字" not in en
-    assert en.replace("英語で（in English）、2,000 字くらいまでにしてください。", "日本語で、2,000 字くらいまでにしてください。") == ja
+    assert "英語で（in English）、見出しも英語に訳して、2,000 字くらいまでにしてください。" in en and "日本語で、2,000 字" not in en
+    assert en.replace("英語で（in English）、見出しも英語に訳して、2,000 字くらいまでにしてください。", "日本語で、2,000 字くらいまでにしてください。") == ja
     assert english(seen_en["system"][0]["label"])
