@@ -665,6 +665,118 @@ def check_lang_static_switch(r: Room):
         raise AssertionError(f"日本語に戻すと、前と違う: {diff[:10]}")
 
 
+
+# 見えている文と title などのうち日本語のもの（人や AI やサーバーが書いた文の入れ物 data-free-text を除く）
+VISIBLE_JAPANESE = f"""(() => {{ const jp = {JP_JS}, out = [];
+    const c = document.body.cloneNode(true);
+    c.querySelectorAll('[data-free-text], script, style').forEach((e) => e.remove());
+    const w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
+    while (w.nextNode()) if (jp.test(w.currentNode.data)) out.push(w.currentNode.data.trim().slice(0, 50));
+    for (const e of c.querySelectorAll('[title], [placeholder], [aria-label], [label]'))
+      for (const a of ['title', 'placeholder', 'aria-label', 'label']) if (jp.test(e.getAttribute(a) || '')) out.push(a + ': ' + e.getAttribute(a).slice(0, 40));
+    const locked = document.querySelector('.part.locked');
+    if (locked && jp.test(getComputedStyle(locked, '::after').content)) out.push('::after');
+    return out; }})()"""
+# 言語を行き来しても変わらないはずの文（チャットと、操作の結果の一行を除く）
+STAYING_TEXT = PAGE_TEXT.replace("[data-free-text], .msg-line, script", "[data-free-text], .msg-line, script, #messages")
+
+
+def close_dialogs(r: Room) -> None:
+    r.page.evaluate("closePart(); document.querySelectorAll('dialog[open]').forEach((d) => d.close())")
+    r.page.wait_for_timeout(100)  # 閉じたときの描き直し（close の知らせ）を待つ
+
+
+def tour(r: Room, look, en: bool) -> None:
+    """Task 7 の画面を順に出し、画面ごとに look(名前) を呼ぶ。サーバーが出す文は、その言語で送る。"""
+    say = (lambda ja, e: e) if en else (lambda ja, e: ja)
+    look("部屋")
+    r.emit("thinking", model="gemini-3.8-flash")
+    r.emit("tool_start", name="list_files", args={})
+    r.emit("tool_end", name="list_files", result="a.txt")
+    r.emit("usage", step=1, model="gemini-3.8-flash", input=1200, cached=0, output=300, thoughts=0, cost_usd=0.001, cost_jpy=0.15)
+    r.emit("totals", input=1200, cached=0, output=300, thoughts=0, cost_usd=0.001, cost_jpy=0.15)
+    r.emit("assistant_text", text=say("できました", "Done"))
+    r.emit("error", message=say("AI の呼び出しに失敗しました: 503", "Calling the AI failed: 503"))
+    r.emit("done", text=say("できました", "Done"))
+    r.emit("idle")
+    r.page.wait_for_timeout(300)
+    look("チャット")
+    head = say(("（今）", "（書き込み後）"), ("(now)", "(after writing)"))
+    asks = [("write_file", {**WRITE, "diff": DIFF.replace("（今）", head[0]).replace("（書き込み後）", head[1])}),
+            ("run_command", {"command": "python weather/check.py"}),
+            ("memory", {**MEMORY_ASK, "text": say("テストを先に書く", "Write tests first"),
+                        "diff": MEMORY_ASK["diff"].replace("（今）", head[0]).replace("（書き込み後）", head[1])})]
+    for kind, detail in asks:
+        box = ask_later(r, "main", kind, detail)
+        r.until(BUBBLE_SHOWN, 2.0, f"{kind} の承認が出ない")
+        look(f"承認 {kind}")
+        r.page.click("#ask-bubble .ask-no")
+        wait_answer(box)
+        r.until("!(" + BUBBLE_SHOWN + ")", 1.0, "吹き出しが消えない")
+    for tab in ("general", "connect", "limits"):
+        open_settings(r, tab)
+        look(f"設定 {tab}")
+        close_dialogs(r)
+    r.emit("context", total=300, sections=[{"kind": "rules", "label": say("基本ルール", "Base rules"), "tokens": 100}],
+           messages=[{"kind": "user", "label": say("人の指示", "Request from the person"), "text": "make a page"}])
+    r.emit("guard_found", tool="read_file", findings=[{"kind": "injection", "match": "ignore previous instructions"}])
+    emit_mcp(r, mcp_row())
+    journal(say("# 業務日誌（Rudinex の Memory）\n\n- テストを先に書く\n", "# 業務日誌（Rudinex の Memory）\n\n- Write tests first\n"))
+    r.emit("memory_changed")
+    r.page.wait_for_timeout(300)
+    for part in r.page.evaluate("Object.keys(PARTS)"):
+        r.page.evaluate(f"openPart('{part}')")
+        r.until("document.querySelector('#part-dialog').open", why=f"{part} の説明が開かない")
+        r.page.wait_for_timeout(100)
+        look(f"部品 {part}")
+        close_dialogs(r)
+    open_mcp_panel(r)
+    r.page.click("#inspector .mcp-open")
+    r.until("document.querySelector('#mcp-dialog').open", why="MCP をつなぐ画面が開かない")
+    r.page.wait_for_timeout(200)
+    look("MCP をつなぐ")
+    close_dialogs(r)
+    for button in ("#open-tools", "#open-skills", "#open-agents"):
+        r.page.click(button)
+        r.until("document.querySelector('#editor').open", why=f"{button} の編集画面が開かない")
+        r.page.wait_for_timeout(200)
+        look(f"編集 {button}")
+        close_dialogs(r)
+
+
+@check
+def check_lang_en_no_japanese(r: Room):
+    r.session.settings["lang"] = "en"
+    os.environ["RUDINEX_LANG"] = "en"
+    r.open()
+    found = {}
+
+    def look(name):
+        if left := r.page.evaluate(VISIBLE_JAPANESE):
+            found[name] = left[:6]
+    tour(r, look, en=True)
+    assert not found, f"English なのに日本語がある: {found}"
+
+
+@check
+def check_lang_en_back_to_ja(r: Room):
+    r.open()
+    changed = {}
+
+    def look(name):
+        before = r.page.evaluate(STAYING_TEXT)
+        for lang_ in ("en", "ja"):
+            r.page.evaluate(f"saveSetting({{ lang: '{lang_}' }}, '')")
+            r.until(f"document.documentElement.lang === '{lang_}'", why=f"{name}：{lang_} にならない")
+        r.page.wait_for_timeout(200)
+        after = r.page.evaluate(STAYING_TEXT)
+        if after != before:
+            import difflib
+            changed[name] = [d for d in difflib.ndiff(before.split("\n"), after.split("\n")) if d[:1] in "+-"][:6]
+    tour(r, look, en=False)
+    assert not changed, f"English から日本語に戻すと、前と違う: {changed}"
+
+
 def wait_for(cond, why: str, timeout: float = 3.0) -> None:
     """Python 側の条件が満たされるまで待つ。"""
     end = time.time() + timeout

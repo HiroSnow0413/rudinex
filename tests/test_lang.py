@@ -196,3 +196,147 @@ def test_html_rule_itself():
 
 def test_html_static_text_has_english():
     assert html_leaks(INDEX.read_text(encoding="utf-8")) == []
+
+
+# 画面の JS で、T() の外に置いてよい日本語の文字列（その行の中身の一部）。サーバーの文と照らすもの
+JS_ALLOWED: dict[str, str] = {
+    "/^# 業務日誌（Rudinex の Memory）\\s*/": "Matches the journal heading the server writes (memory.py); not shown to the person.",
+    "/^（ここまでの会話を、AI が要約したものです。[^）]*）\\n\\n/": "Matches the summary marker the server writes (conversation.py); not shown.",
+    "/^【柵からの注意】外のサーバー/": "Matches the guard note sent to the AI (mcp_servers.GUARD_MARK); kept in Japanese because it was measured.",
+    "/^（サーバーの説明）/": "Strips the SCHEMA_NOTE mark from a server's description; not shown.",
+}
+
+
+def js_tokens(src: str) -> list[tuple[str, str, int]]:
+    """JS を (種類, 中身, 行) に分ける。種類は str（文字列とテンプレート文字列の文の部分）、re、id、punct。コメントは捨てる。
+    テンプレート文字列の ${…} は、中の字句を同じ並びに出す（{ と } の punct で囲む）。"""
+    out: list[tuple[str, str, int]] = []
+    i, n, line = 0, len(src), 1
+    braces: list[str] = []  # 開いている { の種類（"{" か、テンプレートの "${"）
+
+    def last():
+        return out[-1] if out else ("punct", ";", 0)
+
+    def template(i):
+        nonlocal line
+        start, text = line, ""
+        while i < n:
+            c = src[i]
+            if c == "\\":
+                text += src[i:i + 2]
+                i += 2
+            elif c == "`":
+                out.append(("str", text, start))
+                return i + 1
+            elif src.startswith("${", i):
+                out.append(("str", text, start))
+                out.append(("punct", "{", line))
+                braces.append("${")
+                return i + 2
+            else:
+                line += c == "\n"
+                text += c
+                i += 1
+        raise ValueError("閉じていないテンプレート文字列")
+
+    while i < n:
+        c = src[i]
+        if c == "\n":
+            line += 1
+            i += 1
+        elif c.isspace():
+            i += 1
+        elif src.startswith("//", i):
+            i = src.find("\n", i) if "\n" in src[i:] else n
+        elif src.startswith("/*", i):
+            end = src.index("*/", i) + 2
+            line += src.count("\n", i, end)
+            i = end
+        elif c in "\"'":
+            j = i + 1
+            while src[j] != c:
+                j += 2 if src[j] == "\\" else 1
+            out.append(("str", src[i + 1:j], line))
+            i = j + 1
+        elif c == "`":
+            i = template(i + 1)
+        elif c == "/":
+            kind, value, _ = last()
+            regex = kind in ("punct",) and value not in (")", "]", "}") or kind == "id" and value in ("return", "typeof", "case", "in", "of")
+            if not regex:
+                out.append(("punct", "/", line))
+                i += 1
+                continue
+            j, klass = i + 1, False
+            while klass or src[j] != "/":
+                klass = (klass or src[j] == "[") and src[j] != "]"
+                j += 2 if src[j] == "\\" else 1
+            out.append(("re", src[i + 1:j], line))
+            i = j + 1
+        elif c.isalnum() or c in "_$":
+            j = i
+            while j < n and (src[j].isalnum() or src[j] in "_$"):
+                j += 1
+            out.append(("id", src[i:j], line))
+            i = j
+        elif c == "{":
+            braces.append("{")
+            out.append(("punct", "{", line))
+            i += 1
+        elif c == "}":
+            out.append(("punct", "}", line))
+            i += 1
+            if braces and braces.pop() == "${":
+                i = template(i)
+        else:
+            out.append(("punct", c, line))
+            i += 1
+    return out
+
+
+def js_leaks(src: str) -> list[str]:
+    """日本語の文字列のうち、T() の1つ目の引数の中でないもの。T() の2つ目の引数（英語）の中の日本語も。"""
+    tokens = js_tokens(src)
+    lines = src.split("\n")
+    role = [""] * len(tokens)  # "ja"：T() の1つ目、"en"：2つ目
+    for k, (kind, value, _) in enumerate(tokens):
+        if kind == "id" and value == "T" and k + 1 < len(tokens) and tokens[k + 1][1] == "(" \
+                and not (k and tokens[k - 1][1] in (".", "function")):
+            depth, arg = 0, 0
+            for m in range(k + 1, len(tokens)):
+                v = tokens[m][1] if tokens[m][0] == "punct" else ""
+                if v in "([{" and v:
+                    depth += 1
+                    if depth == 1:
+                        continue
+                elif v in ")]}" and v:
+                    depth -= 1
+                    if depth == 0:
+                        break
+                elif v == "," and depth == 1:
+                    arg += 1
+                    continue
+                role[m] = role[m] or ("ja" if arg == 0 else "en")
+    found = []
+    for (kind, value, line), r in zip(tokens, role):
+        if kind not in ("str", "re") or not lang.JAPANESE.search(value):
+            continue
+        if r == "en":
+            found.append(f"{line}: 英語の側に日本語: {value[:40]}")
+        elif r != "ja" and not any(allowed in lines[line - 1] for allowed in JS_ALLOWED):
+            found.append(f"{line}: {value[:40]}")
+    return found
+
+
+def test_js_rule_itself():
+    good = 'const a = T("あ", "a"); // コメント「い」\n/* う */ const b = T(`${n} え ${x ? "お" : "か"}`, `${n} e`);\nconst c = x / 2 / y;\n'
+    assert js_leaks(good) == []
+    bad = 'const a = "あ";\nconst b = T("い", "う");\nconst c = `${T("え", "e")} お`;\nconst d = /か/.test(x);\nh("p", {}, "き");\n'
+    assert [x.split(":")[0] for x in js_leaks(bad)] == ["1", "2", "3", "4", "5"]
+
+
+def test_js_strings_use_T():
+    html = INDEX.read_text(encoding="utf-8")
+    script = html[html.index("<script>") + len("<script>"):html.rindex("</script>")]
+    offset = html[:html.index("<script>")].count("\n")
+    assert [f"index.html:{int(x.split(':')[0]) + offset}:{x.split(':', 1)[1]}" for x in js_leaks(script)] == []
