@@ -160,6 +160,8 @@ copy .env.example .env
 gcloud auth application-default login
 ```
 
+Windows では、スマート アプリ コントロールや、会社や学校の PC の管理者の設定が、Python の部品の1つ（cryptography の DLL）を止めることがあります。google-auth（Google のログインの部品）は、この部品がないと動きません。そのときは、Rudinex が上のコマンドで残ったログイン情報を自分で読み、Python の標準の機能で Google からアクセストークンをもらいます（`rudinex/adc.py`）。ただし、この形で使えるのは、上のコマンドで人がログインしたときだけです。サービスアカウントの鍵は使えません。
+
 **方式B（API キー）**
 
 起動したあと、画面の右上の［設定］を開き、「Gemini API キー」にキーを貼り付けて「保存して使う」を押します。キーは `.env` の `GEMINI_API_KEY` に保存され、その場で API キー方式に切り替わります。起動し直す必要はありません。画面には、キーの末尾の4文字だけが出ます。
@@ -442,6 +444,7 @@ GPT のモデルには、ほかに2つの決まりがあります（2026年12月
 | 頭脳 | `rudinex/brain.py` | Gemini の呼び出し、システムプロンプトの組み立て、料金の計算、会社ごとの振り分け |
 | 頭脳（OpenAI） | `rudinex/brain_openai.py` | Responses API に送る JSON と、履歴の変換。SDK を使わず、標準ライブラリで送っている。ChatGPT のプランのときのストリームの読み方 |
 | ログイン（ChatGPT） | `rudinex/chatgpt.py` | ブラウザでログインし、127.0.0.1 に戻り、合言葉（PKCE）と引き換えにトークンを受け取る流れ。1時間ごとの更新 |
+| ログイン（Google Cloud の代わり） | `rudinex/adc.py` | Windows で cryptography が止められたときだけ使う。ログイン情報のファイルを読み、標準ライブラリでアクセストークンをもらう。SDK に自分で更新させない工夫 |
 | 手足 | `rudinex/tools.py` | 道具の説明書（`DECLARATIONS`）と、道具の本体 |
 | 外の道具（MCP）の通信 | `rudinex/mcp.py` | JSON-RPC のやりとり。stdio と HTTP、新しい版と古い版の見分け方 |
 | 外の道具（MCP）の一覧 | `rudinex/mcp_servers.py` | 貼られた設定の読み方、説明文を引用の形にして渡すところ、人が見たものだけを渡す仕組み（SHA-256） |

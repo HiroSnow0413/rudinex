@@ -23,7 +23,7 @@ from pathlib import Path
 from google import genai
 from google.genai import errors, types
 
-from rudinex import chatgpt
+from rudinex import adc, chatgpt
 from rudinex.parts import NOT_READ, load_agents, load_skills, read_part
 from rudinex.safety import redact, reveal
 
@@ -282,6 +282,11 @@ def _get_client() -> genai.Client:
         given = {k: os.environ[name] for k, name in names.items() if os.getenv(name)}
         if vertex and "project" not in given and os.getenv("GOOGLE_API_KEY"):
             raise ValueError("project: GOOGLE_CLOUD_PROJECT がありません")  # 渡さないと、SDK は GOOGLE_API_KEY を使う
+        if vertex and adc.blocked():  # Windows のアプリ制御で cryptography が止められた PC。ログインは adc.py が受け持つ
+            given["credentials"] = adc.Credentials()
+            given.setdefault("project", given["credentials"].quota_project_id)
+            if not given["project"]:
+                raise ValueError("project: GOOGLE_CLOUD_PROJECT がありません")  # 渡さないと、SDK は google-auth でプロジェクトを探して止まる
         _client = genai.Client(vertexai=vertex, http_options=types.HttpOptions(timeout=TIMEOUT_SECONDS * 1000), **given)  # ミリ秒で渡す
     return _client
 
@@ -302,6 +307,13 @@ def _explain(e: Exception) -> str:
         ".env の設定が足りません。画面の右上の［設定］で API キー（GEMINI_API_KEY）を入れるか、"
         ".env.example をコピーして .env を作り、方式A なら GOOGLE_CLOUD_PROJECT を書いてから、Rudinex を起動し直してください。"
     )
+    if isinstance(e, adc.AdcError):
+        return str(e)
+    if isinstance(e, ImportError) and "DLL load failed" in str(e):
+        return (
+            f"Windows のセキュリティ機能（スマート アプリ コントロールなど）が、Python の部品（{e.name or '名前不明'}）を止めました。"
+            "画面の右上の［設定］で API キー方式に切り替えてください。"
+        )
     names = {c.__name__ for c in type(e).__mro__}  # HTTP の部品（httpx2 など）に依らず、例外の名前で見分ける
     if "TimeoutException" in names:
         return (
