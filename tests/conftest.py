@@ -21,3 +21,5 @@ def no_real_chatgpt_login(request, tmp_path_factory, monkeypatch):
         monkeypatch.setattr(folders, "pick", lambda: None)
     monkeypatch.setenv("RUDINEX_OPENAI_AUTH", "")  # 先に覚えさせる（設定の保存が os.environ に書いても、テストのあとで消えるように）
     monkeypatch.delenv("RUDINEX_OPENAI_AUTH")
+    monkeypatch.setenv("RUDINEX_LANG", "")  # 同じく。テストは、言語を指定しなければ日本語で動く
+    monkeypatch.delenv("RUDINEX_LANG")

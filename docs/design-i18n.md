@@ -108,3 +108,28 @@ C に決めた理由：Rudinex は読んで学ぶコードなので、その場�
 - 漏れを見つけるテストの作り方（5.4）。正規表現でよい。
 - 英語の言い回しと、画面の部品の名前の対応表（5.5）。
 - 日本語の文を `t()` に移すときの、細かい書き方。
+
+## 付録：画面の言葉の対応表
+
+英語の画面と案内は、この名前でそろえる。足したら、ここに書く。
+
+| 日本語 | English |
+|---|---|
+| 部屋 | room |
+| 柵 | guard |
+| 業務日誌 | work journal |
+| 資料の束 | context |
+| 台本 | system prompt |
+| 道具 | tool |
+| 道具箱 | toolbox |
+| スキル | skill |
+| サブエージェント | sub-agent |
+| 承認 | approval |
+| 作業フォルダ | work folder |
+| 手元のプロジェクト | local project |
+| 上限 | limits |
+| つなぎ方（AI へのつなぎ方） | connection (Connect to AI) |
+| 応援 | support |
+| 外の道具（MCP） | external tools (MCP) |
+| ［設定］ | [Settings] |
+| ［全て許可］ | [Allow all] |
