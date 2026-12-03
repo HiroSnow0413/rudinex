@@ -348,3 +348,21 @@ def test_sample_server(monkeypatch, modern):
 
 def test_sample_server_is_short():
     assert len(Path(mcp.__file__).with_name("mcp_sample.py").read_text().splitlines()) <= 100
+
+
+def test_mcp_client_errors_in_english(fake, monkeypatch):
+    from rudinex.lang import JAPANESE
+    monkeypatch.setenv("RUDINEX_LANG", "en")
+    with pytest.raises(mcp.McpError) as cannot_start:
+        mcp.Stdio(["no-such-program-xyz"], {})
+    c = fake()
+    with pytest.raises(mcp.TimedOut) as timed_out:
+        c.call_tool("echo", {"text": "slow"}, seconds=0.5)
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    with pytest.raises(mcp.Unreachable) as unreachable:
+        mcp.Client(mcp.Http(f"http://127.0.0.1:{port}/mcp", {})).connect()
+    for e in (cannot_start, timed_out, unreachable):
+        assert not JAPANESE.search(str(e.value)), e.value

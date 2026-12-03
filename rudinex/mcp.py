@@ -37,6 +37,7 @@ import urllib.request
 from pathlib import Path
 
 from rudinex import __version__
+from rudinex.lang import t
 
 MODERN = "2026-07-28"
 LEGACY = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")  # 知っている古い版（新しい順）
@@ -100,9 +101,10 @@ class Stopped(McpError):
     """停止ボタンが押された。"""
 
 
-OLD_OR_NEW = "Rudinex が対応していない版の MCP のサーバーです。"
-NO_INPUT = "この道具は、途中で人の入力を求めました。Rudinex は対応していません。"
-STILL_RUNNING = "サーバーの中では、まだ動いているかもしれません。"
+OLD_OR_NEW = ("Rudinex が対応していない版の MCP のサーバーです。", "This MCP server uses a version that Rudinex does not support.")
+NO_INPUT = ("この道具は、途中で人の入力を求めました。Rudinex は対応していません。",
+            "This tool asked for input from the person partway through. Rudinex does not support that.")
+STILL_RUNNING = ("サーバーの中では、まだ動いているかもしれません。", "It may still be running inside the server.")
 
 
 def _clean(value):
@@ -132,9 +134,9 @@ def _wait(box: queue.Queue, deadline: float, stop: threading.Event | None):
             return box.get(timeout=0.05)
         except queue.Empty:
             if stop is not None and stop.is_set():
-                raise Stopped("停止ボタンが押されたので、待つのをやめました。" + STILL_RUNNING) from None
+                raise Stopped(t("停止ボタンが押されたので、待つのをやめました。", "Stopped waiting because the stop button was pressed. ") + t(*STILL_RUNNING)) from None
             if time.monotonic() > deadline:
-                raise TimedOut("時間内に答えがありませんでした。" + STILL_RUNNING) from None
+                raise TimedOut(t("時間内に答えがありませんでした。", "No answer came in time. ") + t(*STILL_RUNNING)) from None
 
 
 def base_env() -> dict[str, str]:
@@ -156,7 +158,7 @@ class Stdio:
         env = {**base_env(), **env}
         program = shutil.which(command[0], path=env.get("PATH"))
         if not program or not os.path.isabs(program):  # Windows は、いる場所のプログラムを先に見つけることがある
-            raise McpError(f"{command[0]} を起動できません（プログラムが見つかりません）。")
+            raise McpError(t(f"{command[0]} を起動できません（プログラムが見つかりません）。", f"Cannot start {command[0]} (the program was not found)."))
         self.on_message = lambda message: None  # サーバーからの要求と知らせ
         self.on_close = lambda: None  # サーバーが、ひとりでに止まった
         self._waiting: dict = {}
@@ -173,7 +175,8 @@ class Stdio:
                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, **group)
         except (OSError, ValueError) as e:
             shutil.rmtree(self._folder, ignore_errors=True)
-            raise McpError(f"{command[0]} を起動できません（{getattr(e, 'strerror', None) or type(e).__name__}）。") from e
+            raise McpError(t(f"{command[0]} を起動できません（{getattr(e, 'strerror', None) or type(e).__name__}）。",
+                             f"Cannot start {command[0]} ({getattr(e, 'strerror', None) or type(e).__name__}).")) from e
         for work in (self._read, self._write, self._read_err):  # サーバーが読まないと書く側が止まるので、別のスレッドにする
             threading.Thread(target=work, daemon=True).start()
 
@@ -234,7 +237,7 @@ class Stdio:
         box: queue.Queue = queue.Queue()
         with self._lock:
             if not self.alive:
-                raise Closed("サーバーが止まっています。")
+                raise Closed(t("サーバーが止まっています。", "The server is stopped."))
             self._waiting[message["id"]] = box
         self.send(message)
         try:
@@ -243,7 +246,7 @@ class Stdio:
             with self._lock:
                 self._waiting.pop(message["id"], None)
         if answer is None:
-            raise Closed("サーバーが止まりました。")
+            raise Closed(t("サーバーが止まりました。", "The server stopped."))
         return answer
 
     def _signal(self, sig) -> bool:
@@ -381,7 +384,7 @@ class Http:
 
     def request(self, message: dict, deadline: float, stop=None, headers: dict | None = None) -> dict:
         if not self.alive:
-            raise Closed("サーバーとのつながりを切りました。")
+            raise Closed(t("サーバーとのつながりを切りました。", "Disconnected from the server."))
         box: queue.Queue = queue.Queue()
         job = {"cancelled": False, "response": None}
         threading.Thread(target=self._exchange, args=(message, headers, deadline, box, job), daemon=True).start()
@@ -409,13 +412,14 @@ class Http:
         except McpError as e:
             box.put(e)
         except TimeoutError:
-            box.put(TimedOut("時間内に答えがありませんでした。" + STILL_RUNNING))
+            box.put(TimedOut(t("時間内に答えがありませんでした。", "No answer came in time. ") + t(*STILL_RUNNING)))
         except urllib.error.URLError as e:
             timed_out = isinstance(e.reason, TimeoutError)
-            box.put(TimedOut("時間内に答えがありませんでした。" + STILL_RUNNING) if timed_out else
-                    Unreachable(f"サーバーにつながりません（{getattr(e.reason, 'strerror', None) or type(e.reason).__name__}）。"))
+            box.put(TimedOut(t("時間内に答えがありませんでした。", "No answer came in time. ") + t(*STILL_RUNNING)) if timed_out else
+                    Unreachable(t(f"サーバーにつながりません（{getattr(e.reason, 'strerror', None) or type(e.reason).__name__}）。",
+                                  f"Cannot connect to the server ({getattr(e.reason, 'strerror', None) or type(e.reason).__name__}).")))
         except (OSError, http.client.HTTPException, ValueError):
-            box.put(Closed("サーバーからの答えが、途中で切れました。"))
+            box.put(Closed(t("サーバーからの答えが、途中で切れました。", "The server's answer was cut off partway.")))
 
     def _answer(self, message: dict, headers: dict | None, deadline: float, job: dict) -> dict:
         try:
@@ -426,13 +430,16 @@ class Http:
             job["response"] = response
             if job["cancelled"]:
                 self._cut(response)
-                raise Closed("待つのをやめました。")
+                raise Closed(t("待つのをやめました。", "Stopped waiting."))
             status = response.status
             if status in (401, 403):
-                raise LoginNeeded(f"ログインか、キーが要るサーバーです（{status}）。キーがあれば、外して、キーを入れて付け直してください。"
-                                  "ブラウザでログインするサーバーには、まだ対応していません。")
+                raise LoginNeeded(t(f"ログインか、キーが要るサーバーです（{status}）。キーがあれば、外して、キーを入れて付け直してください。"
+                                    "ブラウザでログインするサーバーには、まだ対応していません。",
+                                    f"This server needs a login or a key ({status}). If you have a key, remove the server and add it again with the key. "
+                                    "Servers that log in through a browser are not supported yet."))
             if 300 <= status < 400:
-                raise HttpStatus(f"サーバーが、別の場所へ移るように言いました（{status}）。安全のため、付いていきません。正しい URL を貼ってください。")
+                raise HttpStatus(t(f"サーバーが、別の場所へ移るように言いました（{status}）。安全のため、付いていきません。正しい URL を貼ってください。",
+                                   f"The server said to move to another place ({status}). For safety, Rudinex does not follow it. Paste the correct URL."))
             answer = None
             for found in self._messages(response, job):
                 if "method" in found:
@@ -444,13 +451,13 @@ class Http:
                 if message.get("method") == "initialize":
                     self._session = response.headers.get("Mcp-Session-Id") or ""
                 if answer is None:
-                    raise McpError("サーバーから、読めない答えが届きました。")
+                    raise McpError(t("サーバーから、読めない答えが届きました。", "The server sent an answer that cannot be read."))
                 return answer
             if answer is not None and isinstance(answer.get("error"), dict):
                 return answer
             if status == 404 and self._session:
-                raise SessionLost("サーバーが、こちらとのつながりを忘れました。")
-            raise HttpStatus(f"サーバーが失敗を返しました（{status}）。")
+                raise SessionLost(t("サーバーが、こちらとのつながりを忘れました。", "The server forgot this connection."))
+            raise HttpStatus(t(f"サーバーが失敗を返しました（{status}）。", f"The server returned a failure ({status})."))
 
     def _messages(self, response, job: dict):
         """答えの本文を、メッセージに分ける。JSON が1つか、SSE（「data: JSON」の行と、空の行の区切り）。"""
@@ -460,9 +467,9 @@ class Http:
         while chunk := response.read1(65536):
             total += len(chunk)
             if job["cancelled"]:
-                raise Closed("待つのをやめました。")
+                raise Closed(t("待つのをやめました。", "Stopped waiting."))
             if total > MAX_BYTES:
-                raise McpError("サーバーの答えが大きすぎるので、切りました。")
+                raise McpError(t("サーバーの答えが大きすぎるので、切りました。", "The server's answer was too large, so it was cut off."))
             if first:
                 first, sse = False, sse or (not response.headers.get("Content-Type") and chunk.lstrip().startswith(SSE_START))
             if not sse:
@@ -539,7 +546,7 @@ class Client:
                 supported = e.data.get("supported") if isinstance(e.data, dict) else None
                 return self._older(supported, stop)
             if e.code in (-32020, -32021):  # 新しい版のサーバーのエラー。古い版のあいさつはしない
-                raise McpError(f"サーバーにつながりませんでした（{e.code}）。") from e
+                raise McpError(t(f"サーバーにつながりませんでした（{e.code}）。", f"Could not connect to the server ({e.code}).")) from e
         except HttpStatus:  # 新しい版を知らないサーバーは、本文のない 400 などを返す
             pass
         try:
@@ -559,7 +566,7 @@ class Client:
     def _older(self, versions, stop) -> None:
         version = next((v for v in LEGACY if isinstance(versions, list) and v in versions), None)
         if version is None:
-            raise McpError(OLD_OR_NEW)
+            raise McpError(t(*OLD_OR_NEW))
         self._initialize(version, INITIALIZE_SECONDS, stop)
 
     def _initialize(self, version: str, seconds: float, stop=None) -> None:
@@ -567,7 +574,7 @@ class Client:
         params = {"protocolVersion": version, "capabilities": {}, "clientInfo": META["io.modelcontextprotocol/clientInfo"]}
         result = self._request("initialize", params, seconds, stop, era="legacy")
         if result.get("protocolVersion") not in LEGACY:
-            raise McpError(OLD_OR_NEW)
+            raise McpError(t(*OLD_OR_NEW))
         self.era = "legacy"
         self.transport.version = result["protocolVersion"]
         self.transport.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -611,7 +618,7 @@ class Client:
             raise RpcError(error.get("code"), str(error.get("message") or ""), error.get("data"))
         result = answer.get("result")
         if not isinstance(result, dict):
-            raise McpError("サーバーから、読めない答えが届きました。")
+            raise McpError(t("サーバーから、読めない答えが届きました。", "The server sent an answer that cannot be read."))
         return result
 
     def _cancel(self, number: int, era: str) -> None:
@@ -648,14 +655,14 @@ class Client:
                 result = self._request("tools/call", params, deadline - time.monotonic(), stop, headers=headers if self.era == "modern" else None)
             except RpcError as e:
                 if e.code == -32021:  # 途中で人に聞く機能が要る、と断られた
-                    raise McpError(NO_INPUT) from e
+                    raise McpError(t(*NO_INPUT)) from e
                 raise
             kind = result.get("resultType", "complete")  # 古い版には書いていない
             if kind == "complete":
                 return result
             if kind != "input_required":
-                raise McpError("サーバーから、Rudinex の知らない形の結果が届きました。")
+                raise McpError(t("サーバーから、Rudinex の知らない形の結果が届きました。", "The server sent a result in a form Rudinex does not know."))
             if result.get("inputRequests") or not isinstance(result.get("requestState"), str):
-                raise McpError(NO_INPUT)
+                raise McpError(t(*NO_INPUT))
             params = {**params, "requestState": result["requestState"]}  # 続きがある：もらった印を付けて、送り直す
-        raise McpError("サーバーが、何度も送り直しを求めました。")
+        raise McpError(t("サーバーが、何度も送り直しを求めました。", "The server asked to resend too many times."))

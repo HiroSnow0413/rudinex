@@ -404,3 +404,17 @@ def test_still_the_same_place(home):
     assert not folders.still(app, root=root)
     app.symlink_to(home / "projects/plain")
     assert not folders.still(app, root=root)
+
+
+def test_folder_errors_and_picker_title_in_english(home, monkeypatch):
+    from rudinex.lang import JAPANESE
+    monkeypatch.setenv("RUDINEX_LANG", "en")
+    for path in (home / "Documents", home):
+        with pytest.raises(FolderError) as e:
+            check(home, path)
+        assert not JAPANESE.search(str(e.value)), e.value
+    for platform, title_at in (("darwin", 2), ("linux", 3)):
+        monkeypatch.setattr(folders.sys, "platform", platform)
+        calls = fake_run(monkeypatch, out="\n")
+        folders.pick()
+        assert "Rudinex: Choose a local project" in calls[0][0][0][title_at]

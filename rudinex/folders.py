@@ -21,6 +21,7 @@ import unicodedata
 from pathlib import Path
 
 from rudinex import chatgpt, conversation, store
+from rudinex.lang import t
 from rudinex.safety import SECRET_ENV, SandboxError, inspect, redact, resolve_in_workspace, reveal, secret_file
 
 HOME = Path.home()
@@ -118,31 +119,40 @@ def check(path: str, *, root: Path) -> Path:
     texts = [full(t) for t in ((path, path.strip("\r\n"), path.strip()) if os.name != "nt" else (path.strip(" \t\r\n"),))]
     text = next((t for t in texts if Path(t).is_absolute() and os.path.isdir(t)), texts[-1])
     if not text or "\0" in text or not Path(text).is_absolute():
-        raise FolderError("フォルダの場所を、/ や C:\\ から始まる形（絶対パス）で書いてください。")
+        raise FolderError(t("フォルダの場所を、/ や C:\\ から始まる形（絶対パス）で書いてください。",
+                            "Write the folder's place starting with / or C:\\ (an absolute path)."))
     try:
         folder = real(Path(text))
         ok = os.path.isdir(folder)
     except (OSError, RuntimeError, ValueError):  # 読めない、リンクが輪になっている、名前が長すぎる
         ok = False
     if not ok:
-        raise FolderError("そのフォルダは見つかりません。")
+        raise FolderError(t("そのフォルダは見つかりません。", "That folder cannot be found."))
     places = [STORE.parent, conversation.DIR, chatgpt.STORE.parent]
     if any(inside(folder, p) or inside(real(p), folder) for p in (*PROTECTED, root)):
-        raise FolderError("Rudinex のフォルダと、それを含むフォルダは選べません（Rudinex の守りを、AI が書き換えられるため）。"
-                          "workspace の中のフォルダは、作業フォルダの欄から選べます。")
+        raise FolderError(t("Rudinex のフォルダと、それを含むフォルダは選べません（Rudinex の守りを、AI が書き換えられるため）。"
+                            "workspace の中のフォルダは、作業フォルダの欄から選べます。",
+                            "You cannot choose Rudinex's folder or a folder that contains it (the AI could rewrite Rudinex's guards). "
+                            "Folders inside workspace can be chosen in the work folder field."))
     if any(inside(folder, p) or inside(real(p), folder) for p in places):
-        raise FolderError("Rudinex のログイン情報や会話の置き場所と、それを含むフォルダは選べません。")
+        raise FolderError(t("Rudinex のログイン情報や会話の置き場所と、それを含むフォルダは選べません。",
+                            "You cannot choose the place where Rudinex keeps login data and conversations, or a folder that contains it."))
     parts = _place(folder)
     if parts is None:
-        raise FolderError("選べるのは、ホームフォルダの中か、外付けのディスクの中のフォルダです（ホームフォルダそのものは選べません）。")
+        raise FolderError(t("選べるのは、ホームフォルダの中か、外付けのディスクの中のフォルダです（ホームフォルダそのものは選べません）。",
+                            "You can choose a folder inside your home folder or on an external disk (not the home folder itself)."))
     if any(p.startswith(".") for p in parts):
-        raise FolderError("「.」で始まるフォルダと、その中は選べません（鍵や設定の置き場所のため）。")
+        raise FolderError(t("「.」で始まるフォルダと、その中は選べません（鍵や設定の置き場所のため）。",
+                            "You cannot choose a folder whose name starts with \".\" or anything inside it (they hold keys and settings)."))
     if any(secret_file(p) for p in parts):
-        raise FolderError("鍵や .env のような名前のフォルダと、その中は選べません（AI に触らせないもののため）。")
+        raise FolderError(t("鍵や .env のような名前のフォルダと、その中は選べません（AI に触らせないもののため）。",
+                            "You cannot choose a folder named like a key or .env, or anything inside it (the AI must not touch them)."))
     if any(p.casefold().endswith(BUNDLES) for p in parts):
-        raise FolderError("アプリなどのフォルダと、その中は選べません（開くと動いてしまうため）。")
+        raise FolderError(t("アプリなどのフォルダと、その中は選べません（開くと動いてしまうため）。",
+                            "You cannot choose an app or similar folder, or anything inside it (opening it runs it)."))
     if not all(_readable(p) for p in folder.parts):
-        raise FolderError("フォルダの名前に、見えない文字か、AI への指示のような文があるので選べません。")
+        raise FolderError(t("フォルダの名前に、見えない文字か、AI への指示のような文があるので選べません。",
+                            "You cannot choose this folder because its name contains invisible characters or text that looks like an instruction to the AI."))
     if folder.is_relative_to(real(HOME)):
         _check_home(parts)
     return folder
@@ -159,16 +169,19 @@ def still(path: Path, *, root: Path) -> bool:
 def _check_home(parts: list[str]) -> None:
     names = [_fold(p) for p in parts]
     if names[0] == "appdata":
-        raise FolderError("AppData の中は選べません（アプリの設定の置き場所のため）。")
+        raise FolderError(t("AppData の中は選べません（アプリの設定の置き場所のため）。",
+                            "You cannot choose anything inside AppData (apps keep their settings there)."))
     if names[0] == "library":  # macOS。Dropbox や iCloud に置いたプロジェクトは、この中にある
         if len(names) < 4 or names[1] not in ("cloudstorage", "mobile documents"):
-            raise FolderError("ライブラリ（Library）の中で選べるのは、CloudStorage と Mobile Documents のサービスの中のフォルダだけです。")
+            raise FolderError(t("ライブラリ（Library）の中で選べるのは、CloudStorage と Mobile Documents のサービスの中のフォルダだけです。",
+                                "Inside Library, you can only choose folders inside the services in CloudStorage and Mobile Documents."))
         names, parts = names[3:], parts[3:]
     elif _fold(parts[0]).startswith(("onedrive", "dropbox", "google drive", "icloud drive")) and len(names) > 1:
         names, parts = names[1:], parts[1:]  # 同期フォルダの中の Desktop など（Windows では、デスクトップが OneDrive の中にある）
     names = [_fold(n) for n in names]
     if len(names) == 1 and (names[0] in {_fold(b) for b in BIG_FOLDERS} or names[0].startswith(("onedrive -", "dropbox ("))):
-        raise FolderError(f"{parts[0]} の全体は選べません。その中の、プロジェクトのフォルダを選んでください。")
+        raise FolderError(t(f"{parts[0]} の全体は選べません。その中の、プロジェクトのフォルダを選んでください。",
+                            f"You cannot choose all of {parts[0]}. Choose a project folder inside it."))
 
 
 def has_git(path: Path) -> bool:
@@ -272,20 +285,23 @@ def rules(path: Path) -> dict | None:
     try:
         target = resolve_in_workspace(path, "AGENTS.md")
         if secret_file(target.relative_to(path.resolve()).as_posix()):
-            return {**bad, "error": "AGENTS.md が、秘密の入ったファイルへのリンクなので、読みません。"}
+            return {**bad, "error": t("AGENTS.md が、秘密の入ったファイルへのリンクなので、読みません。",
+                                      "AGENTS.md is a link to a file that holds secrets, so it is not read.")}
         if not stat.S_ISREG(target.stat().st_mode):  # フォルダや、読むと止まる特別なファイル
-            return {**bad, "error": "AGENTS.md がファイルではないので、読みません。"}
+            return {**bad, "error": t("AGENTS.md がファイルではないので、読みません。", "AGENTS.md is not a file, so it is not read.")}
         with open(target, "rb") as f:
             data = f.read(RULES_MAX + 1)
         if len(data) > RULES_MAX:
-            return {**bad, "error": f"AGENTS.md が大きすぎる（{RULES_MAX:,} バイトまで）ので、読みません。"}
+            return {**bad, "error": t(f"AGENTS.md が大きすぎる（{RULES_MAX:,} バイトまで）ので、読みません。",
+                                      f"AGENTS.md is too large (up to {RULES_MAX:,} bytes), so it is not read.")}
         text = data.decode("utf-8-sig")
     except SandboxError:
-        return {**bad, "error": "AGENTS.md が、このフォルダの外へのリンクなので、読みません。"}
+        return {**bad, "error": t("AGENTS.md が、このフォルダの外へのリンクなので、読みません。",
+                                  "AGENTS.md is a link to somewhere outside this folder, so it is not read.")}
     except UnicodeDecodeError:
-        return {**bad, "error": "AGENTS.md を文字として読めません（UTF-8 ではありません）。"}
+        return {**bad, "error": t("AGENTS.md を文字として読めません（UTF-8 ではありません）。", "AGENTS.md cannot be read as text (it is not UTF-8).")}
     except (OSError, RuntimeError):
-        return {**bad, "error": "AGENTS.md を読めません。"}
+        return {**bad, "error": t("AGENTS.md を読めません。", "AGENTS.md cannot be read.")}
     sha256 = hashlib.sha256(data).hexdigest()
     decision = next((p["agents_md"] for p in projects() if p["path"] == str(path)), None)
     decided = decision["use"] if decision and decision["sha256"] == sha256 else None
@@ -294,7 +310,9 @@ def rules(path: Path) -> dict | None:
 
 # ── OS の窓 ──────────────────────────────────────────────
 
-# 別のプロセスで動かす（tkinter は、そのプロセスの最初のスレッドでしか動かないため）。選んだ場所を1行で書く
+PICK_TITLE = ("Rudinex：手元のプロジェクトを選ぶ", "Rudinex: Choose a local project")
+
+# 別のプロセスで動かす（tkinter は、そのプロセスの最初のスレッドでしか動かないため）。選んだ場所を1行で書く。{title} は窓のタイトル
 _PICK = """
 import sys, tkinter
 from tkinter import filedialog
@@ -304,7 +322,7 @@ root.attributes("-topmost", True)
 root.lift()
 root.focus_force()
 sys.stdout.reconfigure(encoding="utf-8")
-print(filedialog.askdirectory(parent=root, title="Rudinex：手元のプロジェクトを選ぶ", mustexist=True) or "")
+print(filedialog.askdirectory(parent=root, title={title}, mustexist=True) or "")
 """
 
 
@@ -312,7 +330,7 @@ print(filedialog.askdirectory(parent=root, title="Rudinex：手元のプロジ�
 # 親の窓（隠してある）に付くシートになるので、下が画面の外にはみ出す。osascript の窓は、全画面の上でも、中央に出る
 _PICK_MAC = """
 try
-    return POSIX path of (choose folder with prompt "Rudinex：手元のプロジェクトを選ぶ")
+    return POSIX path of (choose folder with prompt "{title}")
 on error number -128
     return ""
 end try
@@ -321,7 +339,9 @@ end try
 
 def pick() -> Path | None:
     """OS の、フォルダを選ぶ窓を開く。選ぶまで待つ。やめたときと、時間切れのときは None。"""
-    command = ["/usr/bin/osascript", "-e", _PICK_MAC] if sys.platform == "darwin" else [sys.executable, "-I", "-c", _PICK]
+    quoted = json.dumps(t(*PICK_TITLE), ensure_ascii=False)  # Python と AppleScript の、引用符で囲んだ文字（" と \ を崩さない）
+    command = (["/usr/bin/osascript", "-e", _PICK_MAC.format(title=quoted[1:-1])] if sys.platform == "darwin"
+               else [sys.executable, "-I", "-c", _PICK.format(title=quoted)])
     env = {k: v for k, v in os.environ.items() if k not in SECRET_ENV}
     try:
         done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True,

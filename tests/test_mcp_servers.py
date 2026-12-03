@@ -1079,3 +1079,13 @@ def test_the_folder_is_not_shared_with_others(echo):
     folder = Path(got["cwd"]).resolve()
     assert folder.parent == mcp.RUN_DIR.resolve() and stat.S_IMODE(mcp.RUN_DIR.stat().st_mode) == 0o700
     assert mcp.Path.home() / ".config" / "rudinex" / "mcp" != Path(tempfile.gettempdir())
+
+
+def test_setup_errors_in_english(monkeypatch):
+    from rudinex.lang import JAPANESE
+    monkeypatch.setenv("RUDINEX_LANG", "en")
+    for text, name in (("https://example.com/mcp", "A"), ('{"a": {"args": ["x"]}}', ""), ("https://[your-server]/mcp", ""),
+                       ("http://example.com/mcp", "")):
+        with pytest.raises(SetupError) as e:
+            see(text) if name == "" and text.startswith("http://") else parse(text, name)
+        assert not JAPANESE.search(str(e.value)), e.value

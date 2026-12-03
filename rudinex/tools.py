@@ -31,7 +31,7 @@ from rudinex import limits
 from rudinex import memory as journal  # 道具の名前 memory と分けるため
 from rudinex.parts import NOT_READ, check_template, load_builtin, load_custom_tools, load_skills
 from rudinex.safety import (
-    INVISIBLE_REASON, MARK, REDACTED, SECRET_ENV, SandboxError, SecretFileError, Seen, bare, danger, danger_path, make_diff, redact,
+    INVISIBLE_REASON, MARK, REDACTED, SECRET_ENV, SandboxError, SecretFileError, Seen, bare, danger, danger_path, make_diff, reason, redact,
     resolve_in_workspace, reveal, secret_file, sendable,
 )
 from rudinex.lang import t
@@ -544,7 +544,7 @@ def _write_danger(env: ToolEnv, path: str, target: Path, text: str) -> list[str]
     """危ない書き込みの理由。git やエディタが自動で動かすファイル（リンクをたどった先でも見る）、AI への手順書、見えない文字。"""
     return ((danger_path(path) or danger_path(target.relative_to(env.workspace.resolve()).as_posix()))
             + ([t(*HANDBOOK_REASON)] if _handbook(env, path, target) else [])
-            + ([INVISIBLE_REASON] if reveal(text)[1] else []))
+            + ([reason(INVISIBLE_REASON)] if reveal(text)[1] else []))
 
 
 def _written(env: ToolEnv, target: Path, diff: str) -> None:

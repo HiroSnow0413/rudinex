@@ -3,8 +3,6 @@
 import ast
 from pathlib import Path
 
-import pytest
-
 from rudinex import lang
 
 SRC = Path(lang.__file__).parent
@@ -27,12 +25,18 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("memory.py", "HEADER"): "4: 業務日誌のファイルの見出し（ファイルの中身）",
     ("memory.py", "SENTENCE_ENDS"): "重なりを比べるときに除く句読点（文ではない）",
     ("safety.py", "INJECTION_PATTERNS"): "照らす相手が日本語の正規表現（仕込みの言い回し）",
+    **{("safety.py", n): "3: 道具の結果に柵が足す注意書き（測った）" for n in ("GUARD_HEAD", "GUARD_QUOTE", "GUARD_INJECTION", "GUARD_INVISIBLE")},
+    ("safety.py", "REDACTED"): "柵の印。言語を変えても同じ印でないと、AI が送り返した印を見落とす",
+    ("safety.py", "INVISIBLE"): "見えない文字の正規表現（文ではない）",
+    ("safety.py", "_outside_place"): "照らす相手の文字（全角のコロン）の正規表現",
+    ("folders.py", "BIG_FOLDERS"): "照らす相手（日本語の OS のフォルダの名前）",
+    ("mcp_servers.py", "GUARD_MARK"): "照らす相手（柵の注意書きの頭）",
+    ("mcp_servers.py", "GUARD_MARK_SAFE"): "柵の注意書きのふりを崩す印",
+    ("mcp_servers.py", "SCHEMA_NOTE"): "3: 道具の説明書（サーバーが書いた引数の説明の頭）",
     ("mcp_sample.py", "*"): "4: サンプルのサーバー",
     ("lang.py", "JAPANESE"): "日本語の文字を見つける正規表現",
     ("limits.py", "LIMITS"): "英語は同じ行の label_en と unit_en（test_limits の test_table_follows_lang が見る）",
 }
-# まだ英語にしていないファイル。Task 2〜5 で1つずつ消す
-TODO = {"folders.py", "mcp.py", "mcp_servers.py", "safety.py"}
 
 
 def _jp(node) -> bool:
@@ -122,7 +126,7 @@ def test_rule_itself():
 def test_no_japanese_outside_t():
     problems = []
     for path in sorted(SRC.glob("*.py")):
-        if path.name in TODO or (path.name, "*") in ALLOWED:
+        if (path.name, "*") in ALLOWED:
             continue
         source = path.read_text(encoding="utf-8")
         names = _top_names(ast.parse(source))
@@ -130,8 +134,3 @@ def test_no_japanese_outside_t():
             if (path.name, names.get(line, "")) not in ALLOWED:
                 problems.append(f"{path.name}:{line}: {text}")
     assert problems == []
-
-
-@pytest.mark.parametrize("name", sorted(TODO))
-def test_todo_files_exist(name):
-    assert (SRC / name).exists()
