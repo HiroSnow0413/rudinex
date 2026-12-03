@@ -49,6 +49,7 @@ class Room:
         os.environ.pop("OPENAI_API_KEY", None)
         for name in [n for n in os.environ if n.startswith("RUDINEX_")]:  # 開発する人のシェルの設定を持ち込まない
             del os.environ[name]
+        os.environ["RUDINEX_LANG"] = "ja"  # 今までの確認は日本語で動かす（初めての起動の確認は first_launch で消す）
         # ChatGPT のログインは一時フォルダに置き、本物の auth.openai.com と API にはつながない
         self.chatgpt = (chatgpt.STORE, chatgpt.AUTH_BASE, chatgpt.API_BASE)
         chatgpt.STORE = Path(self.tmp.name) / "chatgpt" / "chatgpt.json"
@@ -68,10 +69,19 @@ class Room:
         self.server = make_server(0, Path(self.tmp.name), TOKEN, env_path=self.env_path)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.session = self.server.session
-        size = {"width": width, "height": 900}
-        self.context = browser.new_context(viewport=size, **({"record_video_dir": str(OUT / "video"), "record_video_size": size} if video else {}))
-        self.page = self.context.new_page()
+        self.browser, self.width, self.video = browser, width, video
         self.errors: list[str] = []
+        self.use_locale("ja-JP")
+
+    def use_locale(self, locale: str) -> None:
+        """ブラウザの言語を locale にして、ページを開き直す（まだ open していないとき）。"""
+        if hasattr(self, "page"):
+            self.page.close()
+            self.context.close()
+        size = {"width": self.width, "height": 900}
+        video = {"record_video_dir": str(OUT / "video"), "record_video_size": size} if self.video else {}
+        self.context = self.browser.new_context(viewport=size, locale=locale, **video)
+        self.page = self.context.new_page()
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
         self.page.on("console", lambda m: self.errors.append(m.text) if m.type == "error" else None)
 
@@ -579,6 +589,80 @@ def check_currency_follows_lang(r: Room):
     r.until("document.querySelector('#inspector').innerText.includes('$0.0012')", why="表がドルになっていない")
     r.until("!document.body.innerText.includes('¥0.18')", why="英語なのに、どこかに円が残っている")
     assert "RUDINEX_LANG=en" in r.env_path.read_text(), "言語が .env に保存されていない"
+
+
+# ── 言語 ──
+
+JP_JS = "/[\\u3040-\\u30ff\\u3400-\\u9fff\\uff01-\\uff5e\\u3000-\\u303f]/"  # lang.JAPANESE と同じ
+# 人や AI が書いた文、サーバーが持ち続ける文（data-free-text）と、操作の結果の一行（.msg-line）を除いた、画面の全部の文
+PAGE_TEXT = """(() => { const c = document.body.cloneNode(true);
+    c.querySelectorAll('[data-free-text], .msg-line, script').forEach((e) => e.remove()); return c.textContent; })()"""
+# HTML に直接書いた文（data-en*）と、未実装の札（CSS の content）のうち、日本語のもの
+STATIC_JAPANESE = f"""(() => {{ const jp = {JP_JS}, out = [];
+    for (const e of document.querySelectorAll('[data-en], [data-en-html]')) if (jp.test(e.textContent)) out.push(e.textContent.trim().slice(0, 30));
+    for (const a of ['title', 'placeholder', 'aria-label', 'label', 'alt'])
+      for (const e of document.querySelectorAll(`[data-en-${{a}}]`)) if (jp.test(e.getAttribute(a) || '')) out.push(a + ': ' + e.getAttribute(a).slice(0, 30));
+    const locked = document.querySelector('.part.locked');
+    if (locked && jp.test(getComputedStyle(locked, '::after').content)) out.push('::after ' + getComputedStyle(locked, '::after').content);
+    return out; }})()"""
+
+
+def first_launch(r: Room, locale: str) -> None:
+    """言語をまだ選んでいない、初めての起動。ブラウザの言語を locale にして開く。"""
+    os.environ.pop("RUDINEX_LANG", None)
+    r.session.settings["lang"] = None
+    r.use_locale(locale)
+    r.open()
+
+
+def first_lang_saved(r: Room, want: str) -> None:
+    wait_for(lambda: f"RUDINEX_LANG={want}" in (r.env_path.read_text() if r.env_path.exists() else ""), f".env に RUDINEX_LANG={want} が書かれない")
+    r.until(f"document.documentElement.lang === '{want}'", why=f"<html lang> が {want} にならない")
+    r.page.click("#open-settings")
+    assert r.page.evaluate("document.getElementById('lang').value") == want, "［設定］の言語が、保存したものと違う"
+
+
+@check
+def check_lang_first_launch_en(r: Room):
+    first_launch(r, "en-US")
+    first_lang_saved(r, "en")
+    texts = r.page.evaluate("[...document.querySelectorAll('#open-settings, #settings button')].map((b) => b.textContent).join(' / ')")
+    assert not lang.JAPANESE.search(texts), f"［設定］のボタンに日本語がある: {texts}"
+
+
+@check
+def check_lang_first_launch_ja(r: Room):
+    first_launch(r, "ja-JP")
+    first_lang_saved(r, "ja")
+
+
+@check
+def check_lang_first_launch_other(r: Room):
+    first_launch(r, "zh-CN")  # 日本語でないブラウザは English
+    first_lang_saved(r, "en")
+
+
+@check
+def check_lang_static_switch(r: Room):
+    r.open()
+    r.page.click("#open-settings")  # 応援の欄は、［設定］を開いたときに作る
+    japanese = r.page.evaluate(PAGE_TEXT)
+    r.page.select_option("#lang", "en")
+    r.until("document.documentElement.lang === 'en'", why="English にしても <html lang> が en にならない")
+    left = r.page.evaluate(STATIC_JAPANESE)
+    assert not left, f"English にしても日本語のまま: {left}"
+    r.until("[...document.querySelectorAll('#step-limits .limit-row')].every((e) => !" + JP_JS + ".test(e.textContent))",
+            why="上限の入力欄の名前が English にならない")
+    r.until("[...document.querySelectorAll('#model optgroup, #model option')].every((e) => !" + JP_JS + ".test(e.label + e.textContent))",
+            why="モデルの選択肢が English にならない")
+    r.page.select_option("#lang", "ja")
+    r.until("document.documentElement.lang === 'ja'", why="日本語に戻しても <html lang> が ja にならない")
+    r.page.click("#settings button[value=close]")
+    back = r.page.evaluate(PAGE_TEXT)
+    if back != japanese:
+        import difflib
+        diff = [d for d in difflib.ndiff(japanese.split("\n"), back.split("\n")) if d[:1] in "+-"]
+        raise AssertionError(f"日本語に戻すと、前と違う: {diff[:10]}")
 
 
 def wait_for(cond, why: str, timeout: float = 3.0) -> None:

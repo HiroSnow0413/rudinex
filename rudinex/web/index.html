@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rudinex — ハーネスの部屋</title>
+<title data-en="Rudinex — Harness Room">Rudinex — ハーネスの部屋</title>
 <link rel="icon" href="/img/logo.png">
 <style>
   :root {
@@ -171,7 +171,7 @@
   /* 業務日誌（背景に描いてある本）：AI が書く間と、承認を待つ間は光らせる */
   .part.journal-glow { animation: journal .6s steps(2) infinite; background: rgba(255, 214, 79, .25); box-shadow: 0 0 6px 2px var(--yellow); }
   @keyframes journal { 50% { background: rgba(255, 214, 79, .5); box-shadow: 0 0 10px 4px var(--yellow); } }
-  .part.locked::after { content: "未実装"; position: absolute; inset: auto 0 6px; text-align: center; font-size: 12px; color: #fff; font-weight: 700; }
+  .part.locked::after { content: var(--locked-label); position: absolute; inset: auto 0 6px; text-align: center; font-size: 12px; color: #fff; font-weight: 700; }
 
   .tag {
     position: absolute;
@@ -429,247 +429,250 @@
 <body>
 <div class="app">
   <header>
-    <div class="logo"><img class="logo" src="/img/logo.png" alt="">Rudinex<small>ハーネスの部屋</small></div>
-    <label class="switch" title="AI の頭脳を切り替えます。モデルによって、使うトークンの数と値段が変わります">
-      モデル <select id="model"></select>
+    <div class="logo"><img class="logo" src="/img/logo.png" alt="">Rudinex<small data-en="Harness Room">ハーネスの部屋</small></div>
+    <label class="switch" title="AI の頭脳を切り替えます。モデルによって、使うトークンの数と値段が変わります" data-en-title="Switches the AI's brain. The number of tokens used and the price depend on the model">
+      <span data-en="Model">モデル</span> <select id="model"></select>
     </label>
-    <div class="meter win" title="この起動からの合計。料金は有料枠の単価で計算した推定です">
-      <span>合計</span><b id="tot-tokens">0</b><span>トークン</span>
-      <b id="tot-cost">¥0</b><span id="estimate" class="chip" title="" hidden>推定</span><a id="price-link" class="chip" target="_blank" rel="noopener noreferrer" title="" aria-describedby="estimate-tip">推定</a>
-      <span id="estimate-tip" role="tooltip">あくまで推定です。詳しくは公式サイトを確認してください。</span>
+    <div class="meter win" title="この起動からの合計。料金は有料枠の単価で計算した推定です" data-en-title="Total since this start. The cost is an estimate using paid-tier prices">
+      <span data-en="Total">合計</span><b id="tot-tokens">0</b><span data-en="tokens">トークン</span>
+      <b id="tot-cost">¥0</b><span id="estimate" class="chip" title="" hidden data-en="Estimate">推定</span><a id="price-link" class="chip" target="_blank" rel="noopener noreferrer" title="" aria-describedby="estimate-tip" data-en="Estimate">推定</a>
+      <span id="estimate-tip" role="tooltip" data-en="This is only an estimate. Check the official site for details.">あくまで推定です。詳しくは公式サイトを確認してください。</span>
     </div>
     <div class="spacer"></div>
-    <button class="btn" id="reset" title="会話を消して、最初からにします。保存した会話も消えます">会話をリセット</button>
-    <button class="btn danger" id="stop" disabled>停止</button>
-    <button class="btn" id="open-tools" title="ツール（AI が使う道具）を、一覧・作成・編集します">ツール</button>
-    <button class="btn" id="open-skills" title="スキル（作業の手順書）を、一覧・作成・編集します">スキル</button>
-    <button class="btn" id="open-agents" title="サブエージェント（仕事を任せる相手）を、一覧・作成・編集します">サブエージェント</button>
-    <button class="btn" id="open-settings">設定</button>
+    <button class="btn" id="reset" title="会話を消して、最初からにします。保存した会話も消えます" data-en-title="Clears the conversation and starts over. The saved conversation is deleted too" data-en="Reset chat">会話をリセット</button>
+    <button class="btn danger" id="stop" disabled data-en="Stop">停止</button>
+    <button class="btn" id="open-tools" title="ツール（AI が使う道具）を、一覧・作成・編集します" data-en-title="List, create and edit tools (what the AI uses)" data-en="Tools">ツール</button>
+    <button class="btn" id="open-skills" title="スキル（作業の手順書）を、一覧・作成・編集します" data-en-title="List, create and edit skills (step-by-step guides for tasks)" data-en="Skills">スキル</button>
+    <button class="btn" id="open-agents" title="サブエージェント（仕事を任せる相手）を、一覧・作成・編集します" data-en-title="List, create and edit sub-agents (who you hand work to)" data-en="Sub-agents">サブエージェント</button>
+    <button class="btn" id="open-settings" data-en="Settings">設定</button>
   </header>
 
   <dialog class="settings win" id="settings" aria-labelledby="settings-title">
     <form method="dialog">
       <div class="dlg-head">
-        <h2 id="settings-title">設定</h2>
+        <h2 id="settings-title" data-en="Settings">設定</h2>
         <span class="spacer"></span>
-        <button class="btn" value="close">閉じる</button>
-        <div class="tabs" role="tablist" aria-label="設定の分類">
-          <button type="button" role="tab" id="tabbtn-general" data-tab="general" aria-controls="tab-general">全般</button>
-          <button type="button" role="tab" id="tabbtn-connect" data-tab="connect" aria-controls="tab-connect">AI へのつなぎ方</button>
-          <button type="button" role="tab" id="tabbtn-limits" data-tab="limits" aria-controls="tab-limits">上限</button>
+        <button class="btn" value="close" data-en="Close">閉じる</button>
+        <div class="tabs" role="tablist" aria-label="設定の分類" data-en-aria-label="Settings sections">
+          <button type="button" role="tab" id="tabbtn-general" data-tab="general" aria-controls="tab-general" data-en="General">全般</button>
+          <button type="button" role="tab" id="tabbtn-connect" data-tab="connect" aria-controls="tab-connect" data-en="Connect to AI">AI へのつなぎ方</button>
+          <button type="button" role="tab" id="tabbtn-limits" data-tab="limits" aria-controls="tab-limits" data-en="Limits">上限</button>
         </div>
         <p class="msg-line" id="settings-msg" role="status"></p>
       </div>
       <div role="tabpanel" id="tab-general" aria-labelledby="tabbtn-general">
-      <label>表示の言語
+      <label><span data-en="Language">表示の言語</span>
         <select id="lang">
-          <option value="ja">日本語（金額は円）</option>
-          <option value="en">English（金額はドル）</option>
+          <option value="ja" data-en="Japanese (amounts in yen)">日本語（金額は円）</option>
+          <option value="en" data-en="English (amounts in dollars)">English（金額はドル）</option>
         </select>
       </label>
-      <p class="hint">今は、金額の通貨だけが変わります。</p>
+      <p class="hint" data-en="The language of the screen and messages. In English, amounts are shown in dollars.">画面と案内の言語です。English では、金額はドルで出ます。</p>
       <fieldset>
-        <legend>ファイルの書き込み</legend>
-        <label><input type="checkbox" id="confirm-write" checked> 書き込みを毎回確認する</label>
-        <p class="hint">オフにすると、AI はファイルを確認なしで書き込みます。コマンドの実行は、［全て許可］を選ばない限り、いつも確認します。</p>
+        <legend data-en="Writing files">ファイルの書き込み</legend>
+        <label><input type="checkbox" id="confirm-write" checked> <span data-en="Confirm every write">書き込みを毎回確認する</span></label>
+        <p class="hint" data-en="When off, the AI writes files without asking. Running commands always asks unless you choose [Allow all].">オフにすると、AI はファイルを確認なしで書き込みます。コマンドの実行は、［全て許可］を選ばない限り、いつも確認します。</p>
       </fieldset>
       <fieldset>
-        <legend>Rudinex を応援する</legend>
-        <p>Rudinex は無料で使えます。応援しなくても、使える機能は変わりません。開発と保守にはお金がかかるので、役に立ったら応援してもらえるとうれしいです。</p>
+        <legend data-en="Support Rudinex">Rudinex を応援する</legend>
+        <p data-en="Rudinex is free to use. Supporting it does not change what you can use. Development and upkeep cost money, so if it helps you, your support would make us happy.">Rudinex は無料で使えます。応援しなくても、使える機能は変わりません。開発と保守にはお金がかかるので、役に立ったら応援してもらえるとうれしいです。</p>
         <div id="support-box"></div>
       </fieldset>
       </div>
       <div role="tabpanel" id="tab-connect" aria-labelledby="tabbtn-connect">
       <fieldset>
-        <legend>Gemini へのつなぎ方</legend>
-        <label><input type="radio" name="auth" value="vertex"> Google Cloud にログイン（Vertex AI）</label>
-        <label><input type="radio" name="auth" value="api_key"> API キー（Gemini API）</label>
+        <legend data-en="How to connect to Gemini">Gemini へのつなぎ方</legend>
+        <label><input type="radio" name="auth" value="vertex"> <span data-en="Log in to Google Cloud (Vertex AI)">Google Cloud にログイン（Vertex AI）</span></label>
+        <label><input type="radio" name="auth" value="api_key"> <span data-en="API key (Gemini API)">API キー（Gemini API）</span></label>
       </fieldset>
       <fieldset>
-        <legend>Google Cloud のプロジェクト ID</legend>
+        <legend data-en="Google Cloud project ID">Google Cloud のプロジェクト ID</legend>
         <span id="project-hint"></span>
         <div class="key-row">
-          <input type="text" id="project" autocomplete="off" spellcheck="false" aria-label="Google Cloud のプロジェクト ID" placeholder="例：my-project-123">
-          <button type="button" class="btn primary" id="save-project">保存して使う</button>
+          <input type="text" id="project" autocomplete="off" spellcheck="false" aria-label="Google Cloud のプロジェクト ID" data-en-aria-label="Google Cloud project ID" placeholder="例：my-project-123" data-en-placeholder="e.g. my-project-123">
+          <button type="button" class="btn primary" id="save-project" data-en="Save and use">保存して使う</button>
         </div>
-        <p class="hint">Google Cloud にログインして使うときに要ります。<a href="https://console.cloud.google.com/" target="_blank" rel="noopener noreferrer">Google Cloud のコンソール</a>で、画面の上のプロジェクト名を押すと出る一覧の「ID」の列にあります（名前とは違います）。
+        <p class="hint" data-en-html='Needed when you log in to Google Cloud. In the <a href="https://console.cloud.google.com/" target="_blank" rel="noopener noreferrer">Google Cloud console</a>, press the project name at the top of the screen; it is in the ID column of the list that appears (not the name).
+          Turn on the <a href="https://console.cloud.google.com/apis/library/aiplatform.googleapis.com" target="_blank" rel="noopener noreferrer">Agent Platform API</a> (formerly Vertex AI API) for that project. It is saved in .env.'>Google Cloud にログインして使うときに要ります。<a href="https://console.cloud.google.com/" target="_blank" rel="noopener noreferrer">Google Cloud のコンソール</a>で、画面の上のプロジェクト名を押すと出る一覧の「ID」の列にあります（名前とは違います）。
           そのプロジェクトで <a href="https://console.cloud.google.com/apis/library/aiplatform.googleapis.com" target="_blank" rel="noopener noreferrer">Agent Platform API</a>（旧 Vertex AI API）を有効にしてください。保存先は .env です。</p>
       </fieldset>
       <fieldset>
-        <legend>Gemini API キー</legend>
+        <legend data-en="Gemini API key">Gemini API キー</legend>
         <span id="key-hint"></span>
         <div class="key-row">
-          <input type="password" id="api-key" autocomplete="off" spellcheck="false" aria-label="Gemini API キー" placeholder="ここに貼り付ける">
-          <button type="button" class="btn primary" id="save-key">保存して使う</button>
+          <input type="password" id="api-key" autocomplete="off" spellcheck="false" aria-label="Gemini API キー" data-en-aria-label="Gemini API key" placeholder="ここに貼り付ける" data-en-placeholder="Paste it here">
+          <button type="button" class="btn primary" id="save-key" data-en="Save and use">保存して使う</button>
         </div>
-        <p class="hint">キーは <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a> で作れます。
+        <p class="hint" data-en-html='You can create a key in <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>.
+          It is saved in .env in the Rudinex folder. The screen shows only the last 4 characters of the key.'>キーは <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a> で作れます。
           保存先は Rudinex のフォルダの .env です。画面には、キーの末尾の4文字だけを出します。</p>
       </fieldset>
       <fieldset>
-        <legend>OpenAI へのつなぎ方</legend>
-        <p class="hint">上の帯で OpenAI のモデル（gpt-…）を選んだときに使います。</p>
-        <label><input type="radio" name="openai-auth" value="api_key"> API キー（使った分だけ料金がかかる）</label>
+        <legend data-en="How to connect to OpenAI">OpenAI へのつなぎ方</legend>
+        <p class="hint" data-en="Used when you choose an OpenAI model (gpt-…) in the top bar.">上の帯で OpenAI のモデル（gpt-…）を選んだときに使います。</p>
+        <label><input type="radio" name="openai-auth" value="api_key"> <span data-en="API key (you pay for what you use)">API キー（使った分だけ料金がかかる）</span></label>
         <div class="sub">
           <span id="openai-key-hint"></span>
           <div class="key-row">
-            <input type="password" id="openai-key" autocomplete="off" spellcheck="false" aria-label="OpenAI API キー" placeholder="ここに貼り付ける">
-            <button type="button" class="btn primary" id="save-openai-key">保存して使う</button>
+            <input type="password" id="openai-key" autocomplete="off" spellcheck="false" aria-label="OpenAI API キー" data-en-aria-label="OpenAI API key" placeholder="ここに貼り付ける" data-en-placeholder="Paste it here">
+            <button type="button" class="btn primary" id="save-openai-key" data-en="Save and use">保存して使う</button>
           </div>
-          <p class="hint">キーは <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">OpenAI のサイト</a> で作れます。保存先は .env です。</p>
+          <p class="hint" data-en-html='You can create a key on the <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">OpenAI site</a>. It is saved in .env.'>キーは <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">OpenAI のサイト</a> で作れます。保存先は .env です。</p>
         </div>
-        <label><input type="radio" name="openai-auth" value="chatgpt"> ChatGPT にログイン（月額プランの枠で動く）</label>
+        <label><input type="radio" name="openai-auth" value="chatgpt"> <span data-en="Log in to ChatGPT (runs on your monthly plan)">ChatGPT にログイン（月額プランの枠で動く）</span></label>
         <div class="sub">
           <span id="chatgpt-status"></span>
           <div class="key-row">
             <button type="button" class="btn primary" id="chatgpt-login">Continue with ChatGPT</button>
-            <button type="button" class="btn" id="chatgpt-logout" hidden>ログアウト</button>
+            <button type="button" class="btn" id="chatgpt-logout" hidden data-en="Log out">ログアウト</button>
           </div>
-          <p class="hint">ChatGPT の Plus は、5時間ごとの枠をほかのアプリと分け合います。ログイン情報は、この PC の ~/.config/rudinex/chatgpt.json に置きます。
+          <p class="hint" data-en="ChatGPT Plus shares its 5-hour limit with other apps. Login data is kept on this PC in ~/.config/rudinex/chatgpt.json.
+            Logging out in Rudinex does not remove it from ChatGPT's Login connections. To remove it, open Settings &gt; Security and login &gt; Login connections in ChatGPT, choose Rudinex and press Disconnect.">ChatGPT の Plus は、5時間ごとの枠をほかのアプリと分け合います。ログイン情報は、この PC の ~/.config/rudinex/chatgpt.json に置きます。
             Rudinex でログアウトしても、ChatGPT の「ログイン接続」には残ります。切るときは ChatGPT の Settings &gt; Security and login &gt; Login connections で Rudinex を選び、Disconnect を押してください。</p>
         </div>
       </fieldset>
       <fieldset id="local-llm" disabled>
-        <legend>ローカル LLM（将来対応予定）</legend>
-        <p class="hint">自分の PC で動く AI（Ollama、LM Studio）に、つなげるようにする予定です。料金がかからず、会話が PC の外に出ません。</p>
+        <legend data-en="Local LLM (planned)">ローカル LLM（将来対応予定）</legend>
+        <p class="hint" data-en="We plan to let you connect to AI that runs on your own PC (Ollama, LM Studio). It costs nothing, and the conversation stays on your PC.">自分の PC で動く AI（Ollama、LM Studio）に、つなげるようにする予定です。料金がかからず、会話が PC の外に出ません。</p>
       </fieldset>
       </div>
       <div role="tabpanel" id="tab-limits" aria-labelledby="tabbtn-limits">
       <fieldset id="limits">
-        <legend>エージェントの上限</legend>
+        <legend data-en="Agent limits">エージェントの上限</legend>
         <div id="step-limits"></div>
-        <details id="tool-limits"><summary>道具の上限</summary></details>
-        <div><button type="button" class="btn" id="limits-reset" disabled>最初の値に戻す</button></div>
-        <p class="hint">大きくすると、1つの指示の料金が上がります。AI が動いている間は変えられません。</p>
+        <details id="tool-limits"><summary data-en="Tool limits">道具の上限</summary></details>
+        <div><button type="button" class="btn" id="limits-reset" disabled data-en="Reset to defaults">最初の値に戻す</button></div>
+        <p class="hint" data-en="Larger values make each request cost more. You cannot change them while the AI is running.">大きくすると、1つの指示の料金が上がります。AI が動いている間は変えられません。</p>
       </fieldset>
       </div>
     </form>
   </dialog>
 
   <dialog class="settings win" id="allow-all-dialog" aria-labelledby="allow-all-title">
-    <h2 id="allow-all-title">全て許可にしますか？</h2>
-    <p>このあと AI は、あなたに確認しないで、ファイルを書き換えたり、コマンドを実行したりします。コマンドは、作業フォルダの外も含めて PC 全体に触れられます（ファイルを消す、設定ファイルを読む、など）。</p>
-    <p class="hint">会話をリセットするか、作業フォルダを変えるか、起動し直すと元に戻ります。途中でやめるときは、部屋の柵を押してください。</p>
+    <h2 id="allow-all-title" data-en="Allow all?">全て許可にしますか？</h2>
+    <p data-en="From now on, the AI will rewrite files and run commands without asking you. Commands can touch the whole PC, including outside the work folder (deleting files, reading settings files, and so on).">このあと AI は、あなたに確認しないで、ファイルを書き換えたり、コマンドを実行したりします。コマンドは、作業フォルダの外も含めて PC 全体に触れられます（ファイルを消す、設定ファイルを読む、など）。</p>
+    <p class="hint" data-en="It goes back when you reset the chat, change the work folder or restart. To stop partway, press the guard in the room.">会話をリセットするか、作業フォルダを変えるか、起動し直すと元に戻ります。途中でやめるときは、部屋の柵を押してください。</p>
     <div class="row">
-      <button class="btn danger" id="allow-all-yes" type="button">はい</button>
-      <button class="btn" id="allow-all-no" type="button">やめる</button>
+      <button class="btn danger" id="allow-all-yes" type="button" data-en="Yes">はい</button>
+      <button class="btn" id="allow-all-no" type="button" data-en="Cancel">やめる</button>
     </div>
   </dialog>
 
   <dialog class="settings win" id="project-dialog" aria-labelledby="project-title">
-    <h2 id="project-title">手元のプロジェクトを選ぶ</h2>
+    <h2 id="project-title" data-en="Choose a local project">手元のプロジェクトを選ぶ</h2>
     <div id="project-choose">
-      <p>workspace の外にある、この PC のフォルダを作業フォルダにします。</p>
-      <p><button class="btn primary" id="project-pick" type="button">フォルダを選ぶ窓を開く</button></p>
-      <div class="paste"><label>または、場所（パス）を貼る <input id="project-path" autocomplete="off" spellcheck="false" placeholder="/Users/you/projects/my-app"></label>
-        <button class="btn" id="project-look" type="button">見る</button></div>
+      <p data-en="Use a folder on this PC outside workspace as the work folder.">workspace の外にある、この PC のフォルダを作業フォルダにします。</p>
+      <p><button class="btn primary" id="project-pick" type="button" data-en="Open a window to choose a folder">フォルダを選ぶ窓を開く</button></p>
+      <div class="paste"><label><span data-en="Or paste its place (path)">または、場所（パス）を貼る</span> <input id="project-path" autocomplete="off" spellcheck="false" placeholder="/Users/you/projects/my-app"></label>
+        <button class="btn" id="project-look" type="button" data-en="Look">見る</button></div>
       <ul id="project-list"></ul>
     </div>
     <div id="project-confirm" hidden>
-      <b id="project-name"></b> <span class="path" id="project-place"></span>
+      <b id="project-name" data-free-text></b> <span class="path" id="project-place" data-free-text></span>
       <ul id="project-facts"></ul>
       <div id="project-agents"></div>
     </div>
     <p class="msg-line" id="project-msg" role="status"></p>
     <div class="row">
-      <button class="btn" id="project-cancel" type="button">やめる</button>
-      <button class="btn primary" id="project-start" type="button" hidden>このフォルダで始める</button>
+      <button class="btn" id="project-cancel" type="button" data-en="Cancel">やめる</button>
+      <button class="btn primary" id="project-start" type="button" hidden data-en="Start in this folder">このフォルダで始める</button>
     </div>
   </dialog>
 
   <dialog class="settings win" id="mcp-dialog" aria-labelledby="mcp-title">
-    <h2 id="mcp-title">MCP のサーバーをつなぐ</h2>
+    <h2 id="mcp-title" data-en="Connect an MCP server">MCP のサーバーをつなぐ</h2>
     <div id="mcp-paste">
-      <label>README に書いてある設定（JSON）か、コマンドか、URL を貼る
-        <textarea id="mcp-text" rows="5" spellcheck="false" placeholder="https://learn.microsoft.com/api/mcp&#10;または  npx -y @playwright/mcp@0.0.86&#10;または  { &quot;mcpServers&quot;: { … } }"></textarea></label>
-      <label>名前（空なら、貼ったものから付けます） <input type="text" id="mcp-name" maxlength="20" autocomplete="off" spellcheck="false" placeholder="learn"></label>
-      <label>渡すキー（要るときだけ。名前=値 を1行に1つ） <textarea id="mcp-keys" rows="2" spellcheck="false" autocomplete="off" placeholder="API_KEY=…"></textarea></label>
-      <p class="hint">キーは、この PC の ~/.config/rudinex/mcp.json に置きます。ブラウザでログインするサーバーには、まだ対応していません。</p>
+      <label><span data-en="Paste the settings (JSON), command or URL from the README">README に書いてある設定（JSON）か、コマンドか、URL を貼る</span>
+        <textarea id="mcp-text" rows="5" spellcheck="false" placeholder="https://learn.microsoft.com/api/mcp&#10;または  npx -y @playwright/mcp@0.0.86&#10;または  { &quot;mcpServers&quot;: { … } }" data-en-placeholder="https://learn.microsoft.com/api/mcp&#10;or  npx -y @playwright/mcp@0.0.86&#10;or  { &quot;mcpServers&quot;: { … } }"></textarea></label>
+      <label><span data-en="Name (if empty, one is made from what you pasted)">名前（空なら、貼ったものから付けます）</span> <input type="text" id="mcp-name" maxlength="20" autocomplete="off" spellcheck="false" placeholder="learn"></label>
+      <label><span data-en="Keys to pass (only when needed; one name=value per line)">渡すキー（要るときだけ。名前=値 を1行に1つ）</span> <textarea id="mcp-keys" rows="2" spellcheck="false" autocomplete="off" placeholder="API_KEY=…"></textarea></label>
+      <p class="hint" data-en="Keys are kept on this PC in ~/.config/rudinex/mcp.json. Servers that log in through a browser are not supported yet.">キーは、この PC の ~/.config/rudinex/mcp.json に置きます。ブラウザでログインするサーバーには、まだ対応していません。</p>
     </div>
     <div id="mcp-confirm" hidden></div>
     <div id="mcp-wait" hidden>
       <p id="mcp-waiting"></p>
-      <div class="note err" id="mcp-error" hidden></div>
+      <div class="note err" id="mcp-error" hidden data-free-text></div>
     </div>
     <div id="mcp-tools" hidden>
-      <p>AI に渡す道具を選びます。説明文は、サーバーを作った人が書いた文で、AI はこれを読みます。渡す前に、読んでください。</p>
-      <p><button class="btn" id="mcp-all" type="button">全部選ぶ（⚠ の付いたものを除く）</button></p>
+      <p data-en="Choose the tools to give to the AI. The descriptions were written by the people who made the server, and the AI reads them. Read them before giving the tools.">AI に渡す道具を選びます。説明文は、サーバーを作った人が書いた文で、AI はこれを読みます。渡す前に、読んでください。</p>
+      <p><button class="btn" id="mcp-all" type="button" data-en="Choose all (except those marked ⚠)">全部選ぶ（⚠ の付いたものを除く）</button></p>
       <div id="mcp-list"></div>
     </div>
     <div class="foot">
     <p id="mcp-count" role="status"></p>
     <p class="msg-line" id="mcp-msg" role="status"></p>
     <div class="row">
-      <button class="btn" id="mcp-cancel" type="button">閉じる</button>
-      <button class="btn" id="mcp-back" type="button">戻る</button>
-      <button class="btn" id="mcp-abort" type="button">やめる</button>
-      <button class="btn" id="mcp-retry" type="button">外して、やり直す</button>
-      <button class="btn primary" id="mcp-look" type="button">中身を確かめる</button>
-      <button class="btn primary" id="mcp-connect" type="button">つなぐ</button>
-      <button class="btn primary" id="mcp-choose" type="button">選んだ道具を AI に渡す</button>
+      <button class="btn" id="mcp-cancel" type="button" data-en="Close">閉じる</button>
+      <button class="btn" id="mcp-back" type="button" data-en="Back">戻る</button>
+      <button class="btn" id="mcp-abort" type="button" data-en="Cancel">やめる</button>
+      <button class="btn" id="mcp-retry" type="button" data-en="Remove and try again">外して、やり直す</button>
+      <button class="btn primary" id="mcp-look" type="button" data-en="Check what it is">中身を確かめる</button>
+      <button class="btn primary" id="mcp-connect" type="button" data-en="Connect">つなぐ</button>
+      <button class="btn primary" id="mcp-choose" type="button" data-en="Give the chosen tools to the AI">選んだ道具を AI に渡す</button>
     </div>
     </div>
   </dialog>
 
   <dialog class="settings win" id="plan-notice" aria-labelledby="plan-notice-title">
-    <h2 id="plan-notice-title">ChatGPT のプランで動かします</h2>
-    <p>上の帯で OpenAI のモデル（gpt-…）を選ぶと、ChatGPT のプランの枠で動きます。API の料金はかかりません。</p>
-    <p>Plus は5時間ごとの枠を、ほかのアプリと分け合います。Rudinex は1つの指示で AI を何度も呼ぶので、重いモデルでは早めに枠に当たります。</p>
-    <p>使った量：<a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage</a>（ChatGPT の画面が開きます）</p>
-    <div class="row"><button class="btn primary" id="plan-notice-ok" type="button" autofocus>わかりました</button></div>
+    <h2 id="plan-notice-title" data-en="Running on your ChatGPT plan">ChatGPT のプランで動かします</h2>
+    <p data-en="When you choose an OpenAI model (gpt-…) in the top bar, it runs on your ChatGPT plan. There is no API charge.">上の帯で OpenAI のモデル（gpt-…）を選ぶと、ChatGPT のプランの枠で動きます。API の料金はかかりません。</p>
+    <p data-en="Plus shares its 5-hour limit with other apps. Rudinex calls the AI many times for one request, so heavy models reach the limit sooner.">Plus は5時間ごとの枠を、ほかのアプリと分け合います。Rudinex は1つの指示で AI を何度も呼ぶので、重いモデルでは早めに枠に当たります。</p>
+    <p data-en-html='Usage: <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage</a> (opens ChatGPT)'>使った量：<a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage</a>（ChatGPT の画面が開きます）</p>
+    <div class="row"><button class="btn primary" id="plan-notice-ok" type="button" autofocus data-en="OK">わかりました</button></div>
   </dialog>
 
   <dialog class="editor win" id="editor" aria-labelledby="editor-title">
     <div class="dlg-head">
-      <h2 id="editor-title">スキル</h2>
+      <h2 id="editor-title" data-en="Skills">スキル</h2>
       <span class="spacer"></span>
-      <button class="btn primary" id="ed-save" type="button">保存</button>
-      <button class="btn" id="ed-close" type="button">閉じる</button>
+      <button class="btn primary" id="ed-save" type="button" data-en="Save">保存</button>
+      <button class="btn" id="ed-close" type="button" data-en="Close">閉じる</button>
       <p class="msg-line" id="ed-msg" role="status"></p>
     </div>
     <p class="hint" id="editor-lead"></p>
     <div class="editor-cols">
       <div class="editor-list">
-        <button class="btn" id="editor-new" type="button">＋ 新しく作る</button>
+        <button class="btn" id="editor-new" type="button" data-en="+ New">＋ 新しく作る</button>
         <div id="editor-items"></div>
       </div>
       <form class="editor-form" id="editor-form" autocomplete="off">
-        <p class="note warn" id="ed-legacy" data-kind="skills" hidden>古い形（1つのファイル）のスキルです。保存すると、新しい形（フォルダの中の SKILL.md）に移します。</p>
-        <label>名前 <input type="text" id="ed-name" maxlength="64" spellcheck="false">
+        <p class="note warn" id="ed-legacy" data-kind="skills" hidden data-en="This skill is in the old form (one file). Saving moves it to the new form (SKILL.md in a folder).">古い形（1つのファイル）のスキルです。保存すると、新しい形（フォルダの中の SKILL.md）に移します。</p>
+        <label><span data-en="Name">名前</span> <input type="text" id="ed-name" maxlength="64" spellcheck="false">
           <span class="hint" id="ed-name-hint"></span></label>
-        <label><span id="ed-desc-label">説明</span> <textarea id="ed-desc" rows="2" maxlength="1024" aria-labelledby="ed-desc-label" aria-describedby="ed-desc-hint"></textarea>
+        <label><span id="ed-desc-label" data-en="Description">説明</span> <textarea id="ed-desc" rows="2" maxlength="1024" aria-labelledby="ed-desc-label" aria-describedby="ed-desc-hint"></textarea>
           <span class="hint" id="ed-desc-hint"></span></label>
-        <div class="ai-view"><b>AI に届く形</b>
+        <div class="ai-view"><b data-en="What the AI receives">AI に届く形</b>
           <div class="hint" id="ed-preview-lead"></div>
-          <pre id="ed-preview"></pre>
+          <pre id="ed-preview" data-free-text></pre>
           <div class="hint" id="ed-preview-note"></div>
         </div>
-        <label data-kind="tools" id="ed-enabled-box"><span><input type="checkbox" id="ed-enabled"> AI に渡す</span>
-          <span class="hint">オフにすると、親にもサブエージェントにも、この道具の説明書を渡しません（AI はこの道具を使えなくなります）。</span></label>
+        <label data-kind="tools" id="ed-enabled-box"><span><input type="checkbox" id="ed-enabled"> <span data-en="Give to the AI">AI に渡す</span></span>
+          <span class="hint" data-en="When off, neither the main agent nor sub-agents get this tool's declaration (the AI can no longer use this tool).">オフにすると、親にもサブエージェントにも、この道具の説明書を渡しません（AI はこの道具を使えなくなります）。</span></label>
         <fieldset class="icon-pick" id="ed-icons"></fieldset>
-        <label data-kind="tools"><span id="ed-params-label">引数</span> <textarea id="ed-params" rows="3" spellcheck="false" aria-labelledby="ed-params-label" aria-describedby="ed-params-hint"></textarea>
+        <label data-kind="tools"><span id="ed-params-label" data-en="Arguments">引数</span> <textarea id="ed-params" rows="3" spellcheck="false" aria-labelledby="ed-params-label" aria-describedby="ed-params-hint"></textarea>
           <span class="hint" id="ed-params-hint"></span></label>
-        <label data-kind="tools" id="ed-command-box">コマンドのひな形 <input type="text" id="ed-command" spellcheck="false">
-          <span class="hint">{引数名} は、AI が渡した値に置き換わり、1つの引数のまま渡ります。シェルを通さないので、| や &gt; は使えません。{tools} は workspace/tools/ の場所です。動かすときは、毎回あなたが承認します。引数がパスでも、作業フォルダの外を指すかは確かめません。</span></label>
-        <fieldset class="tool-pick" id="ed-tools-box" data-kind="agents"><legend>使える道具</legend>
+        <label data-kind="tools" id="ed-command-box"><span data-en="Command template">コマンドのひな形</span> <input type="text" id="ed-command" spellcheck="false">
+          <span class="hint" data-en="{argument name} is replaced by the value the AI passes, and is passed as a single argument. It does not go through a shell, so | and &gt; cannot be used. {tools} is the place of workspace/tools/. You approve it every time it runs. Even if an argument is a path, Rudinex does not check whether it points outside the work folder.">{引数名} は、AI が渡した値に置き換わり、1つの引数のまま渡ります。シェルを通さないので、| や &gt; は使えません。{tools} は workspace/tools/ の場所です。動かすときは、毎回あなたが承認します。引数がパスでも、作業フォルダの外を指すかは確かめません。</span></label>
+        <fieldset class="tool-pick" id="ed-tools-box" data-kind="agents"><legend data-en="Tools it can use">使える道具</legend>
           <div id="ed-tools"></div>
           <span class="hint" id="ed-tools-note"></span></fieldset>
-        <label data-kind="agents" id="ed-model-box">モデル <select id="ed-model"></select>
+        <label data-kind="agents" id="ed-model-box"><span data-en="Model">モデル</span> <select id="ed-model"></select>
           <span class="hint" id="ed-model-note"></span></label>
         <label data-kind="skills agents"><span id="ed-body-label"></span> <textarea class="body" id="ed-body" spellcheck="false" aria-labelledby="ed-body-label" aria-describedby="ed-body-hint"></textarea>
           <span class="hint" id="ed-body-hint"></span></label>
-        <div id="ed-files-box" data-kind="skills"><b>フォルダの中のほかのファイル</b><ul id="ed-files"></ul>
-          <span class="hint">AI は use_skill の file で読めます。ここでは編集しません。</span></div>
+        <div id="ed-files-box" data-kind="skills"><b data-en="Other files in the folder">フォルダの中のほかのファイル</b><ul id="ed-files"></ul>
+          <span class="hint" data-en="The AI can read them with use_skill's file. They are not edited here.">AI は use_skill の file で読めます。ここでは編集しません。</span></div>
         <p class="hint" id="ed-path"></p>
-        <p class="delete-row"><button class="btn danger" id="ed-delete" type="button">消す</button></p>
+        <p class="delete-row"><button class="btn danger" id="ed-delete" type="button" data-en="Delete">消す</button></p>
       </form>
     </div>
   </dialog>
 
-  <dialog class="part-dialog" id="part-dialog" aria-label="部屋の物の説明"></dialog>
+  <dialog class="part-dialog" id="part-dialog" aria-label="部屋の物の説明" data-en-aria-label="About this part of the room"></dialog>
 
   <div class="left">
     <div class="stage win" id="stage">
-      <img class="room" src="/img/room/bg.png" alt="ハーネスの部屋。モデルのロボットが机にいて、まわりに資料、ルール、マニュアル、道具箱、外の道具の差し込み口、サブエージェント、柵がある">
+      <img class="room" src="/img/room/bg.png" alt="ハーネスの部屋。モデルのロボットが机にいて、まわりに資料、ルール、マニュアル、道具箱、外の道具の差し込み口、サブエージェント、柵がある" data-en-alt="The harness room. The model robot is at the desk, surrounded by context, rules, manuals, the toolbox, the socket for external tools, sub-agents and the guard">
       <img class="sprite" id="robot" data-pose="idle" src="/img/room/robot_idle.png" alt="">
       <img class="sprite" id="desk" src="/img/room/desk.png" alt="">
       <img class="papers" id="papers" src="/img/room/papers_1.png" alt="" hidden>
@@ -678,23 +681,23 @@
       <img class="sprite" id="guard" src="/img/room/guard.png" alt="">
       <img class="sprite" id="mcp" src="/img/room/mcp_off.png" alt="">
       <img class="sprite" id="stop-sign" src="/img/room/stop.png" alt="">
-      <div class="ask-bubble win" id="ask-bubble" role="dialog" aria-label="承認の依頼" hidden></div>
-      <div class="loop-label" id="loop-label">待機中</div>
+      <div class="ask-bubble win" id="ask-bubble" role="dialog" aria-label="承認の依頼" data-en-aria-label="Approval request" hidden></div>
+      <div class="loop-label" id="loop-label" data-en="Idle">待機中</div>
     </div>
     <section class="inspector win" id="inspector" aria-live="polite"></section>
   </div>
 
   <section class="chat win">
     <div class="folder-bar">
-      <label class="switch" title="AI がファイルを触れるフォルダです。変えると、そのフォルダの会話に切り替わります">
-        作業フォルダ <select id="folder"></select>
+      <label class="switch" title="AI がファイルを触れるフォルダです。変えると、そのフォルダの会話に切り替わります" data-en-title="The folder where the AI can touch files. Changing it switches to that folder's conversation">
+        <span data-en="Work folder">作業フォルダ</span> <select id="folder"></select>
       </label>
-      <button class="btn" id="open-folder" type="button" title="作業フォルダを、Finder やエクスプローラーで開きます">開く</button>
+      <button class="btn" id="open-folder" type="button" title="作業フォルダを、Finder やエクスプローラーで開きます" data-en-title="Opens the work folder in Finder or File Explorer" data-en="Open">開く</button>
     </div>
     <div class="messages" id="messages" aria-live="polite"></div>
     <form class="composer" id="composer">
-      <textarea id="input" placeholder="例：お天気アプリを作って" aria-label="Rudinex への指示"></textarea>
-      <div class="btns"><button class="btn primary" type="submit" id="send">送る</button></div>
+      <textarea id="input" placeholder="例：お天気アプリを作って" data-en-placeholder="e.g. Make a weather app" aria-label="Rudinex への指示" data-en-aria-label="Request to Rudinex"></textarea>
+      <div class="btns"><button class="btn primary" type="submit" id="send" data-en="Send">送る</button></div>
     </form>
   </section>
 </div>
@@ -798,7 +801,7 @@ if (location.search) {
 }
 const S = {
   selected: "context",
-  lang: "ja",             // 画面の言語（今は金額の通貨だけが変わる）
+  lang: "ja",             // 画面と案内の言語（English では金額はドル）。/state の settings.lang
   auth: { method: "vertex", key_hint: null, project: null },  // AI へのつなぎ方（キーそのものは来ない）
   rootName: "workspace", folder: "", folders: [],  // 作業フォルダ（folder が空なら workspace そのもの）
   mcp: { servers: [], broken: null },  // つないだ外のサーバー（説明文とキーは来ない）
@@ -834,6 +837,36 @@ function h(tag, attrs = {}, ...children) {
   for (const c of children) if (c != null) el.append(c);  // 文字は append で入れる（HTML として解釈させない）
   return el;
 }
+// ── 画面の言語 ──
+const T = (ja, en) => (S.lang === "en" ? en : ja);  // JS で作る文は、2つの言語を並べて書く
+// 日本語のブラウザなら日本語、ほかは English（まだ選んでいない、初めての起動のとき）
+const firstLang = () => ((navigator.language || "").toLowerCase().startsWith("ja") ? "ja" : "en");
+// HTML に直接書いた文は、日本語を本文に、英語を data-en（文だけ）、data-en-html（自分の HTML の <a> などを含む）、
+// data-en-<属性> に持つ。日本語は、JS が書き換える前に data-ja* に写しておく
+const LANG_ATTRS = ["title", "placeholder", "aria-label", "label", "alt"];
+for (const el of document.querySelectorAll("[data-en]")) el.dataset.ja = el.textContent;
+for (const el of document.querySelectorAll("[data-en-html]")) el.dataset.jaHtml = el.innerHTML;
+for (const a of LANG_ATTRS) for (const el of document.querySelectorAll(`[data-en-${a}]`)) el.setAttribute(`data-ja-${a}`, el.getAttribute(a));
+function applyLang() {
+  const en = S.lang === "en";
+  document.documentElement.lang = en ? "en" : "ja";
+  for (const el of document.querySelectorAll("[data-en]")) {
+    const [from, to] = en ? [el.dataset.ja, el.dataset.en] : [el.dataset.en, el.dataset.ja];
+    if (el.textContent === from) el.textContent = to;  // JS が書き換えた文（待機中 → Step 1 / 20 など）は、そのまま
+  }
+  for (const el of document.querySelectorAll("[data-en-html]")) {
+    if ((el.dataset.shown || "ja") !== S.lang) el.innerHTML = en ? el.dataset.enHtml : el.dataset.jaHtml;
+    el.dataset.shown = S.lang;
+  }
+  for (const a of LANG_ATTRS) {
+    for (const el of document.querySelectorAll(`[data-en-${a}]`)) {
+      const [from, to] = en ? [el.getAttribute(`data-ja-${a}`), el.getAttribute(`data-en-${a}`)] : [el.getAttribute(`data-en-${a}`), el.getAttribute(`data-ja-${a}`)];
+      if (el.getAttribute(a) === from) el.setAttribute(a, to);
+    }
+  }
+  document.documentElement.style.setProperty("--locked-label", JSON.stringify(T("未実装", "Not yet")));
+}
+applyLang();
 const fmt = (n) => Number(n || 0).toLocaleString("ja-JP");
 const k = (n) => (n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n));
 const yen = (v) => (v == null ? "料金未設定" : "¥" + (v < 1 ? v.toFixed(2) : v.toFixed(1)));
@@ -1640,23 +1673,33 @@ const partOfState = (show) => (st) => {
   show(st);
   return st.seq;
 };
+// モデルの選択肢。会社ごとにまとめる
+function renderModels(st) {
+  const sel = $("model");
+  S.makers = st.makers;
+  const openaiLabel = st.auth.openai_method === "chatgpt" ? T("OpenAI（ChatGPT プラン）", "OpenAI (ChatGPT plan)") : T("OpenAI（API キー）", "OpenAI (API key)");
+  const groups = { gemini: h("optgroup", { label: "Gemini" }), openai: h("optgroup", { label: openaiLabel }) };
+  for (const m of st.models) (groups[st.makers[m]] || groups.gemini).append(h("option", { value: m }, m));
+  const local = h("optgroup", { label: T("ローカル LLM（将来対応予定）", "Local LLM (planned)") },
+    h("option", { disabled: "" }, T("Ollama、LM Studio（選べません）", "Ollama, LM Studio (not available)")));
+  sel.replaceChildren(...Object.values(groups).filter((g) => g.children.length), local);
+  sel.value = st.settings.model;
+}
 function renderState(st) {
   // 部屋の古い状態を捨てる（つなぎ直したときに、答え済みの吹き出しが残らないように）
   Object.assign(room, { thinking: false, sub: st.sub, asking: null, tool: null, mcp: null, journal: false });
   hideAskBubble();
   anim.clear();
+  if (!st.settings.lang) {  // 初めての起動：ブラウザの言語で選び、.env に保存する
+    st.settings.lang = firstLang();
+    api("/settings", { lang: st.settings.lang }, true);
+  }
+  S.lang = st.settings.lang;
+  applyLang();
   if (room.sub) saySub("作業中", { think: true });
-  const sel = $("model");
-  S.makers = st.makers;
-  const openaiLabel = st.auth.openai_method === "chatgpt" ? "OpenAI（ChatGPT プラン）" : "OpenAI（API キー）";
-  const groups = { gemini: h("optgroup", { label: "Gemini" }), openai: h("optgroup", { label: openaiLabel }) };  // 会社ごとにまとめる
-  for (const m of st.models) (groups[st.makers[m]] || groups.gemini).append(h("option", { value: m }, m));
-  const local = h("optgroup", { label: "ローカル LLM（将来対応予定）" }, h("option", { disabled: "" }, "Ollama、LM Studio（選べません）"));
-  sel.replaceChildren(...Object.values(groups).filter((g) => g.children.length), local);
-  sel.value = st.settings.model;
+  renderModels(st);
   $("confirm-write").checked = st.settings.confirm_write;
   S.confirmWrite = st.settings.confirm_write;
-  S.lang = st.settings.lang;
   S.limits = st.settings.limits;
   if (!S.limitsTable.length) buildLimits(st.limits_table);  // 入力欄は1度だけ作る（開いている間に作り直さない）
   S.auth = st.auth;
@@ -2687,7 +2730,18 @@ async function saveSetting(body, done) {
   const res = await api("/settings", body, true);
   $("settings-msg").textContent = res.ok ? done : res.message || "保存できませんでした。";
   if (!res.ok) return syncSettings();  // 選んだものを、保存されている値に戻す
-  if ("lang" in body) { S.lang = body.lang; setTotals(S.totals); renderInspector(); return; }
+  if ("lang" in body) {  // チャットは描き直さない（人や AI の書いた文は、そのまま）
+    S.lang = body.lang;
+    applyLang();
+    await loadState(partOfState((st) => {
+      renderModels(st);
+      rebuildLimits(st.limits_table);
+      syncSettings();
+      setTotals(S.totals);
+      renderInspector();
+    }));
+    return;
+  }
   if ("limits" in body) { S.limits = (await res.json()).settings.limits; syncSettings(); renderInspector(); return; }
   $("api-key").value = "";
   $("project").value = "";
@@ -2760,6 +2814,11 @@ function buildLimits(table) {
     const row = h("label", { class: "limit-row" }, h("span", {}, L.label), input, h("span", {}, L.unit));
     $(STEP_LIMITS.includes(L.name) ? "step-limits" : "tool-limits").append(row);
   }
+}
+// 上限の入力欄を、今の言語の名前で作り直す（言語を変えたとき）
+function rebuildLimits(table) {
+  for (const row of document.querySelectorAll("#limits .limit-row")) row.remove();
+  buildLimits(table);
 }
 function saveLimit(L, input) {
   const v = Number(input.value);

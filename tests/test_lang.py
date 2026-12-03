@@ -134,3 +134,65 @@ def test_no_japanese_outside_t():
             if (path.name, names.get(line, "")) not in ALLOWED:
                 problems.append(f"{path.name}:{line}: {text}")
     assert problems == []
+
+
+INDEX = SRC / "web" / "index.html"
+LANG_ATTRS = ("title", "placeholder", "aria-label", "label", "alt")
+
+
+def html_leaks(html: str) -> list[str]:
+    """<script> より前の、英語のない日本語。本文は、自分か祖先に data-en か data-en-html があること。
+    属性は、同じ要素に data-en-<属性> があること。<style> は、コメントを除いて日本語がないこと。"""
+    import re
+    from html.parser import HTMLParser
+
+    found: list[str] = []
+    voids = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+
+    class Parser(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.stack: list[tuple[str, bool]] = []  # (タグ, 英語があるか)
+            self.done = False
+
+        def handle_starttag(self, tag, attrs):
+            if self.done or tag == "script":
+                self.done = True
+                return
+            a = dict(attrs)
+            for name in LANG_ATTRS:
+                if lang.JAPANESE.search(a.get(name) or "") and f"data-en-{name}" not in a:
+                    found.append(f"<{tag} {name}={a[name]!r}> に data-en-{name} がない")
+            if tag not in voids:
+                covered = "data-en" in a or "data-en-html" in a or any(c for _, c in self.stack[-1:])
+                self.stack.append((tag, covered))
+
+        def handle_endtag(self, tag):
+            if self.done or tag in voids:
+                return
+            while self.stack and self.stack.pop()[0] != tag:
+                pass
+
+        def handle_data(self, data):
+            if self.done or not lang.JAPANESE.search(data):
+                return
+            tag = self.stack[-1][0] if self.stack else ""
+            if tag == "style":
+                for line in re.sub(r"/\*.*?\*/", "", data, flags=re.S).splitlines():
+                    if lang.JAPANESE.search(line):
+                        found.append(f"<style> に日本語: {line.strip()[:60]}")
+            elif not (self.stack and self.stack[-1][1]):
+                found.append(f"<{tag}> の文に data-en がない: {data.strip()[:40]}")
+
+    Parser().feed(html)
+    return found
+
+
+def test_html_rule_itself():
+    assert html_leaks('<p data-en="a">あ</p><p data-en-html="<b>a</b>"><b>あ</b></p><input placeholder="い" data-en-placeholder="i">'
+                      '<style>/* 注 */ a { color: red; }</style><script>"う"</script><p>え</p>') == []
+    assert len(html_leaks('<p>あ</p><input title="い"><style>a::after { content: "う"; }</style><p data-en="x"><b>え</b></p>')) == 3
+
+
+def test_html_static_text_has_english():
+    assert html_leaks(INDEX.read_text(encoding="utf-8")) == []

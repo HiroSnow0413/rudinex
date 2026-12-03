@@ -133,3 +133,14 @@ C に決めた理由：Rudinex は読んで学ぶコードなので、その場�
 | 外の道具（MCP） | external tools (MCP) |
 | ［設定］ | [Settings] |
 | ［全て許可］ | [Allow all] |
+| ハーネスの部屋 | Harness Room |
+| 親（親のエージェント） | main agent |
+| 道具の説明書 | tool declaration |
+| コマンドのひな形 | command template |
+| 引数 | arguments |
+| エージェントの上限／道具の上限 | Agent limits / Tool limits |
+| 推定 | Estimate |
+| 待機中 | Idle |
+| 未実装 | Not yet |
+| ローカル LLM（将来対応予定） | Local LLM (planned) |
+| 会話をリセット | Reset chat |
