@@ -628,6 +628,9 @@ def check_lang_first_launch_en(r: Room):
     first_lang_saved(r, "en")
     texts = r.page.evaluate("[...document.querySelectorAll('#open-settings, #settings button')].map((b) => b.textContent).join(' / ')")
     assert not lang.JAPANESE.search(texts), f"［設定］のボタンに日本語がある: {texts}"
+    r.page.click("#settings [role=tab][data-tab=limits]")
+    r.until("[...document.querySelectorAll('#step-limits .limit-row')].length > 0 && [...document.querySelectorAll('#step-limits .limit-row')].every((e) => !" + JP_JS + ".test(e.textContent))",
+            why="初めての起動が English なのに、上限の名前が日本語")
 
 
 @check
@@ -649,6 +652,9 @@ def check_lang_static_switch(r: Room):
     japanese = r.page.evaluate(PAGE_TEXT)
     r.page.select_option("#lang", "en")
     r.until("document.documentElement.lang === 'en'", why="English にしても <html lang> が en にならない")
+    r.until("document.querySelector('#settings-msg').textContent !== ''", why="言語を変えた結果の一行が出ない")
+    shown = r.page.inner_text("#settings")  # 開いたままの［設定］（結果の一行と応援の欄も）
+    assert not lang.JAPANESE.search(shown), f"English にした直後の［設定］に日本語がある: {lang.JAPANESE.findall(shown)[:20]} {shown[:300]!r}"
     left = r.page.evaluate(STATIC_JAPANESE)
     assert not left, f"English にしても日本語のまま: {left}"
     r.until("[...document.querySelectorAll('#step-limits .limit-row')].every((e) => !" + JP_JS + ".test(e.textContent))",

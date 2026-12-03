@@ -109,8 +109,8 @@ def load_env(path: Path) -> None:
             if value is not None and (name not in os.environ or (name in ENV_FIRST and value)):
                 os.environ[name] = value
     except ValueError:  # UTF-8 でない、NUL がある（UTF-16 で保存した）
-        raise SystemExit(t(f"{path} を読めません。文字コードを UTF-8 にして、保存し直してください。",
-                           f"Cannot read {path}. Save it again with the UTF-8 encoding."))
+        raise SystemExit(both(f"{path} を読めません。文字コードを UTF-8 にして、保存し直してください。",
+                              f"Cannot read {path}. Save it again with the UTF-8 encoding."))
 
 
 def icon_names() -> list[str]:
@@ -1158,28 +1158,28 @@ def main(argv: list[str] | None = None) -> None:
     env_path = home / ".env"
     load_env(env_path)
 
-    parser = argparse.ArgumentParser(prog="rudinex", description=t("教育用 AI コーディングエージェント Rudinex",
-                                                                   "Rudinex, an AI coding agent for learning"))
+    parser = argparse.ArgumentParser(prog="rudinex", description=both("教育用 AI コーディングエージェント Rudinex",
+                                                                      "Rudinex, an AI coding agent for learning"))
     port = (os.getenv("RUDINEX_PORT") or "8765").strip()
     if not (port.isascii() and port.isdigit() and int(port) <= 65535):
-        raise SystemExit(t(f".env の RUDINEX_PORT（今は {port}）を、8766 のような 65535 までの数に直してください。",
-                           f"Set RUDINEX_PORT in .env (now {port}) to a number up to 65535, such as 8766."))
+        raise SystemExit(both(f".env の RUDINEX_PORT（今は {port}）を、8766 のような 65535 までの数に直してください。",
+                              f"Set RUDINEX_PORT in .env (now {port}) to a number up to 65535, such as 8766."))
     parser.add_argument("--port", type=int, default=int(port),
-                        help=t("待ち受けるポート（既定は .env の RUDINEX_PORT。なければ 8765）",
-                               "port to listen on (default: RUDINEX_PORT in .env, or 8765)"))
-    parser.add_argument("--no-browser", action="store_true", help=t("ブラウザを自動で開かない", "do not open the browser automatically"))
+                        help=both("待ち受けるポート（既定は .env の RUDINEX_PORT。なければ 8765）",
+                                  "port to listen on (default: RUDINEX_PORT in .env, or 8765)"))
+    parser.add_argument("--no-browser", action="store_true", help=both("ブラウザを自動で開かない", "do not open the browser automatically"))
     args = parser.parse_args(argv)
     if not 0 <= args.port <= 65535:
-        raise SystemExit(t(f"ポート {args.port} は使えません。--port 8766 のように、65535 までの数にしてください。",
-                           f"Port {args.port} cannot be used. Use a number up to 65535, such as --port 8766."))
+        raise SystemExit(both(f"ポート {args.port} は使えません。--port 8766 のように、65535 までの数にしてください。",
+                              f"Port {args.port} cannot be used. Use a number up to 65535, such as --port 8766."))
     workspace = home / "workspace"
     workspace.mkdir(exist_ok=True)
     token = secrets.token_urlsafe(16)
     try:
         server = make_server(args.port, workspace, token, env_path)
     except OSError:
-        raise SystemExit(t(f"ポート {args.port} はほかのプログラムが使っています。--port 8766 のように別の番号で起動してください。",
-                           f"Port {args.port} is used by another program. Start with another number, such as --port 8766."))
+        raise SystemExit(both(f"ポート {args.port} はほかのプログラムが使っています。--port 8766 のように別の番号で起動してください。",
+                              f"Port {args.port} is used by another program. Start with another number, such as --port 8766."))
 
     url = f"http://127.0.0.1:{server.server_address[1]}/?token={token}"
     print(both(f"Rudinex {__version__} を起動しました（モデル: {model_name()}）", f"Started Rudinex {__version__} (model: {model_name()})"))

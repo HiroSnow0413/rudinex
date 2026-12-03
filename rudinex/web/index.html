@@ -1708,7 +1708,8 @@ function renderState(st) {
   anim.clear();
   if (!st.settings.lang) {  // 初めての起動：ブラウザの言語で選び、.env に保存する
     st.settings.lang = firstLang();
-    api("/settings", { lang: st.settings.lang }, true);
+    // 保存が済んだら、サーバーが作る文（上限の名前と単位）を、選んだ言語で読み直す
+    api("/settings", { lang: st.settings.lang }, true).then(() => loadState(partOfState((s) => { rebuildLimits(s.limits_table); renderInspector(); })));
   }
   S.lang = st.settings.lang;
   applyLang();
@@ -2758,6 +2759,8 @@ async function saveSetting(body, done) {
     S.lang = body.lang;
     applyLang();
     labelParts();
+    $("settings-msg").textContent = T("言語を変えました。", "Language changed.");  // 呼んだときの T() は、切り替える前の言語
+    if ($("settings").open) renderSupport();  // 閉じていれば、開いたときに作る
     await loadState(partOfState((st) => {
       renderModels(st);
       updateModelTag();

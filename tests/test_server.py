@@ -2007,3 +2007,29 @@ def test_startup_text(tmp_path, monkeypatch, capsys, chosen, has_ja, has_en):
     assert ("起動しました" in out) is has_ja
     assert ("Started" in out) is has_en
     assert ("Ctrl+C" in out)
+
+
+@pytest.mark.parametrize("env", ["RUDINEX_PORT=99999\n", "RUDINEX_PORT=abc\n"])
+def test_startup_errors_in_both_before_lang_chosen(tmp_path, monkeypatch, env):
+    """言語をまだ選んでいない起動で止まるときは、日本語と英語の両方で書く（英語の人もターミナルで読める）。"""
+    monkeypatch.setattr(server, "home_dir", lambda: tmp_path)
+    monkeypatch.delenv("RUDINEX_PORT", raising=False)
+    monkeypatch.delenv("RUDINEX_LANG", raising=False)
+    (tmp_path / ".env").write_text(env)
+    try:
+        with pytest.raises(SystemExit) as e:
+            server.main(["--no-browser"])
+    finally:
+        monkeypatch.delenv("RUDINEX_PORT", raising=False)
+    assert "直してください" in str(e.value) and "Set RUDINEX_PORT" in str(e.value)
+
+
+def test_port_in_use_in_both_before_lang_chosen(tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "home_dir", lambda: tmp_path)
+    monkeypatch.delenv("RUDINEX_PORT", raising=False)
+    monkeypatch.delenv("RUDINEX_LANG", raising=False)
+    (tmp_path / ".env").write_text("")
+    monkeypatch.setattr(server, "make_server", lambda *a, **k: (_ for _ in ()).throw(OSError()))
+    with pytest.raises(SystemExit) as e:
+        server.main(["--no-browser", "--port", "8799"])
+    assert "ほかのプログラムが使っています" in str(e.value) and "used by another program" in str(e.value)
