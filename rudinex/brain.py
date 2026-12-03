@@ -280,6 +280,11 @@ def _get_client() -> genai.Client:
         vertex = auth_method() == "vertex"
         names = {"project": "GOOGLE_CLOUD_PROJECT", "location": "GOOGLE_CLOUD_LOCATION"} if vertex else {"api_key": "GEMINI_API_KEY"}
         given = {k: os.environ[name] for k, name in names.items() if os.getenv(name)}
+        if vertex and given.get("project") == "your-project-id":  # .env.example の見本の値。送ると 403 になる
+            raise BrainError(
+                ".env の GOOGLE_CLOUD_PROJECT が見本の値（your-project-id）のままです。"
+                "Google Cloud のコンソールで、画面の上のプロジェクト名を押すと出る一覧の「ID」を書いて、Rudinex を起動し直してください。"
+            )
         if vertex and "project" not in given and os.getenv("GOOGLE_API_KEY"):
             raise ValueError("project: GOOGLE_CLOUD_PROJECT がありません")  # 渡さないと、SDK は GOOGLE_API_KEY を使う
         if vertex and adc.blocked():  # Windows のアプリ制御で cryptography が止められた PC。ログインは adc.py が受け持つ
@@ -333,7 +338,8 @@ def _explain(e: Exception) -> str:
             return (
                 f"AI を使う権限がありません（{e.code}）。.env の "
                 f"GOOGLE_CLOUD_PROJECT（今は {os.getenv('GOOGLE_CLOUD_PROJECT') or '未設定'}）が正しいかを確かめてください。"
-                + login + "プロジェクトで Vertex AI の API が有効かも確かめてください。"
+                + login + "プロジェクトで Agent Platform API（旧 Vertex AI API）が有効かも確かめてください："
+                "https://console.cloud.google.com/apis/library/aiplatform.googleapis.com"
             )
         if e.code == 404:
             return (
@@ -375,6 +381,8 @@ def call_model(system: list[dict], history: list[dict], tools: list[dict], model
     )
     try:
         response = _get_client().models.generate_content(model=model or model_name(), contents=to_contents(history), config=config)
+    except BrainError:
+        raise
     except Exception as e:
         raise BrainError(_explain(e)) from e
 

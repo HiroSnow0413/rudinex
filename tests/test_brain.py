@@ -160,6 +160,19 @@ def test_explain_403_points_to_project_id(monkeypatch):
     monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "my-typo-project")
     e = errors.ClientError(403, {"error": {"code": 403, "message": "Permission denied on resource project my-typo-project.", "status": "PERMISSION_DENIED"}})
     assert "GOOGLE_CLOUD_PROJECT（今は my-typo-project）" in _explain(e)
+    assert "Agent Platform API" in _explain(e) and "aiplatform.googleapis.com" in _explain(e)  # 「Vertex AI API」は名前が変わった
+
+
+def test_placeholder_project_is_told_before_calling(monkeypatch):
+    # .env.example の見本の値のままだと 403 になる。送る前に、見本のままだと伝える
+    monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", "true")
+    monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "your-project-id")
+    monkeypatch.setattr(brain, "_client", None)
+    made = []
+    monkeypatch.setattr(brain.genai, "Client", lambda **kw: made.append(kw))
+    with pytest.raises(BrainError) as e:
+        call_model([{"text": "s"}], [{"role": "user", "text": "hi"}], [], model="gemini-3.8-flash")
+    assert made == [] and str(e.value).startswith(".env の GOOGLE_CLOUD_PROJECT が見本の値（your-project-id）のままです。")
 
 
 def test_rules_ask_for_plain_text(tmp_path):

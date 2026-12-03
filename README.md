@@ -45,7 +45,7 @@ Rudinex は、その中身を見せるために作りました。名前は、ラ
 - [uv](https://docs.astral.sh/uv/)（おすすめ）または pip
 - Python 3.11 以上（uv を使うなら、uv が自動で入れるので要りません）
 - Gemini を使うための、次のどちらか
-  - 方式A：Vertex AI が使える Google Cloud のプロジェクトと、[gcloud CLI](https://cloud.google.com/sdk/docs/install)
+  - 方式A：[Agent Platform API](https://console.cloud.google.com/apis/library/aiplatform.googleapis.com)（旧 Vertex AI API）を有効にした Google Cloud のプロジェクトと、[gcloud CLI](https://cloud.google.com/sdk/docs/install)。API のライブラリでは「Vertex」で探しても出てきません。「Agent Platform」で探します
   - 方式B：Gemini の API キー（[Google AI Studio](https://aistudio.google.com/) で作れます）
 - OpenAI のモデルも使うときは、次のどちらか
   - OpenAI の API キー（[OpenAI のサイト](https://platform.openai.com/api-keys) で作れます。使った分だけ料金がかかります）
@@ -154,7 +154,7 @@ copy .env.example .env
 
 **方式A（Vertex AI + ADC）**
 
-`.env` の `GOOGLE_CLOUD_PROJECT` に、プロジェクトIDを書きます。そのあと、ターミナルで次を実行し、ブラウザで Google アカウントにログインします。
+`.env` の `GOOGLE_CLOUD_PROJECT` の `your-project-id` を、プロジェクトIDに書き換えます。ID は、Google Cloud のコンソールの画面の上のプロジェクト名を押すと出る一覧の「ID」の列にあります（プロジェクトの名前とは違います）。そのあと、ターミナルで次を実行し、ブラウザで Google アカウントにログインします。
 
 ```bash
 gcloud auth application-default login
