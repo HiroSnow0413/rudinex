@@ -154,11 +154,13 @@ copy .env.example .env
 
 **方式A（Vertex AI + ADC）**
 
-`.env` の `GOOGLE_CLOUD_PROJECT` の `your-project-id` を、プロジェクトIDに書き換えます。ID は、Google Cloud のコンソールの画面の上のプロジェクト名を押すと出る一覧の「ID」の列にあります（プロジェクトの名前とは違います）。そのあと、ターミナルで次を実行し、ブラウザで Google アカウントにログインします。
+ターミナルで次を実行し、ブラウザで Google アカウントにログインします。
 
 ```bash
 gcloud auth application-default login
 ```
+
+起動したあと、画面の右上の［設定］を開きます。「AI へのつなぎ方」の「Google Cloud のプロジェクト ID」に ID を入れて、「保存して使う」を押します。ID は、Google Cloud のコンソールの画面の上のプロジェクト名を押すと出る一覧の「ID」の列にあります（プロジェクトの名前とは違います）。ID は `.env` の `GOOGLE_CLOUD_PROJECT` に保存され、その場で方式A に切り替わります。
 
 Windows では、スマート アプリ コントロールや、会社や学校の PC の管理者の設定が、Python の部品の1つ（cryptography の DLL）を止めることがあります。google-auth（Google のログインの部品）は、この部品がないと動きません。そのときは、Rudinex が上のコマンドで残ったログイン情報を自分で読み、Python の標準の機能で Google からアクセストークンをもらいます（`rudinex/adc.py`）。ただし、この形で使えるのは、上のコマンドで人がログインしたときだけです。サービスアカウントの鍵は使えません。
 
@@ -186,7 +188,7 @@ Windows では、スマート アプリ コントロールや、会社や学校�
 
 しくみ（`rudinex/chatgpt.py`）：Rudinex はログインを始めるときに合言葉を作り、そのハッシュだけを ChatGPT に送ります。ログインが終わると、ブラウザが `http://127.0.0.1:<ポート>/auth/callback` に引換券を持って戻ってきます。Rudinex は引換券と合言葉を送って、トークンと引き換えます。合言葉を知っているのはログインを始めた Rudinex だけなので、引換券を盗み見られても、ほかの人は使えません（OAuth 2.0 の PKCE という方法です）。
 
-`.env` は git で管理されません。キーを GitHub に上げてしまわないためです。キーとつなぎ方（`GEMINI_API_KEY`、`OPENAI_API_KEY`、`GOOGLE_GENAI_USE_VERTEXAI`、`RUDINEX_OPENAI_AUTH`）は、シェルの環境変数にも同じ名前のものがあるとき、`.env` のほうを使います。`GOOGLE_CLOUD_PROJECT` など、ほかのものはシェルのほうを使います。文字コードは UTF-8 で保存してください。
+`.env` は git で管理されません。キーを GitHub に上げてしまわないためです。［設定］で変えられるキーとつなぎ方（`GEMINI_API_KEY`、`OPENAI_API_KEY`、`GOOGLE_GENAI_USE_VERTEXAI`、`GOOGLE_CLOUD_PROJECT`、`RUDINEX_OPENAI_AUTH`）は、シェルの環境変数にも同じ名前のものがあるとき、`.env` のほうを使います。ほかのものはシェルのほうを使います。文字コードは UTF-8 で保存してください。
 
 ### 4. 起動する
 

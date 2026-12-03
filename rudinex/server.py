@@ -54,6 +54,8 @@ FORBIDDEN_TEXT = (
     "ターミナルに出た新しい URL（?token= で終わるもの）から開き直してください。"
 ).encode()
 LANGS = ("ja", "en")  # 画面の言語。今は金額の通貨（円かドルか）だけが変わる
+PROJECT_FORM = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]")  # Google Cloud のプロジェクト ID の決まり（6〜30 文字）
+PLACEHOLDER_PROJECT = "your-project-id"  # .env.example の見本の値
 API_KEY_FORM = re.compile(r"[A-Za-z0-9._-]{10,300}")  # 改行や記号を入れさせない（.env に別の行を書き込ませないため）
 FOLDER_NAME = re.compile(r"[\w\- ]{1,50}")  # 作業フォルダの名前。「.」や「/」を入れさせない（外に出ない、.app を開かない）
 HOME = Path(__file__).resolve().parent.parent  # rudinex フォルダ（pyproject.toml があるところ）
@@ -88,7 +90,13 @@ def save_env(path: Path | None, **values: str) -> None:
 
 
 # ［設定］が .env に書くキーとつなぎ方。シェルの環境変数より .env を優先する（起動し直すたびに、別のキーに戻らないように）
-ENV_FIRST = ("GEMINI_API_KEY", "OPENAI_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "RUDINEX_OPENAI_AUTH")
+ENV_FIRST = ("GEMINI_API_KEY", "OPENAI_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_CLOUD_PROJECT", "RUDINEX_OPENAI_AUTH")
+
+
+def shown_project() -> str | None:
+    """画面に出すプロジェクト ID（秘密ではないので、全部を出す）。見本の値は、入れていないのと同じに扱う。"""
+    project = os.getenv("GOOGLE_CLOUD_PROJECT")
+    return project if project and project != PLACEHOLDER_PROJECT else None
 
 
 def load_env(path: Path) -> None:
@@ -440,7 +448,7 @@ class Session:
             "seq": seq,
             "models": available_models(),
             "makers": {m: maker(m) for m in available_models()},  # モデルの会社（画面でまとめて並べるため）
-            "auth": {"method": auth_method(), "key_hint": key_hint(), "openai_key_hint": openai_key_hint(),  # キーそのものは返さない
+            "auth": {"method": auth_method(), "key_hint": key_hint(), "project": shown_project(), "openai_key_hint": openai_key_hint(),  # キーそのものは返さない
                      "openai_method": openai_auth(), "chatgpt": chatgpt.status()},  # ChatGPT はログインの有無と隠したメールだけ
             "price_pages": {m: price_page(m) for m in available_models()},
             "allow_all": self.approvals.all_allowed,
@@ -998,6 +1006,7 @@ class Handler(BaseHTTPRequestHandler):
             return bad("そのモデルは選べません")
         lang, key, auth, openai_key = body.get("lang"), body.get("api_key"), body.get("auth"), body.get("openai_key")
         openai_method = body.get("openai_auth")
+        project = body.get("project")
         if lang is not None and lang not in LANGS:
             return bad("その言語は選べません")
         new_limits = None
@@ -1019,6 +1028,14 @@ class Handler(BaseHTTPRequestHandler):
                 return bad("そのつなぎ方は選べません")
             if auth == "api_key" and key is None and not os.getenv("GEMINI_API_KEY"):
                 return bad("先に API キーを入れてください")
+        if project is not None:
+            if session.running:
+                return self._send(HTTPStatus.CONFLICT, "AI が動いている間は、つなぎ方を変えられません".encode())
+            project = project.strip() if isinstance(project, str) else ""
+            if project == PLACEHOLDER_PROJECT:
+                return bad("それは見本のプロジェクト ID です。Google Cloud のコンソールで、自分のプロジェクトの ID を確かめてください")
+            if not PROJECT_FORM.fullmatch(project):
+                return bad("プロジェクト ID の形が正しくありません。小文字の英字で始まる 6〜30 文字（小文字、数字、-）です。名前ではなく ID を入れてください")
         if openai_method is not None:
             if session.running:
                 return self._send(HTTPStatus.CONFLICT, "AI が動いている間は、つなぎ方を変えられません".encode())
@@ -1051,6 +1068,9 @@ class Handler(BaseHTTPRequestHandler):
             save_env(env_path, **{limits.LIMITS[name].env: str(value) for name, value in new_limits.items()})
         if key is not None:  # キーを入れたら、そのキーで動かす
             save_env(env_path, GEMINI_API_KEY=key, GOOGLE_GENAI_USE_VERTEXAI="false")
+            reset_client()
+        elif project is not None:  # プロジェクト ID を入れたら、方式A で動かす
+            save_env(env_path, GOOGLE_CLOUD_PROJECT=project, GOOGLE_GENAI_USE_VERTEXAI="true")
             reset_client()
         elif auth is not None:
             save_env(env_path, GOOGLE_GENAI_USE_VERTEXAI="true" if auth == "vertex" else "false")

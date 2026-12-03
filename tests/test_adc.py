@@ -105,7 +105,7 @@ def test_no_project_anywhere_asks_for_google_cloud_project(monkeypatch, login):
     monkeypatch.setattr(adc, "blocked", lambda: True)
     with pytest.raises(ValueError) as e:
         brain._get_client()
-    assert "GOOGLE_CLOUD_PROJECT" in _explain(e.value)
+    assert "プロジェクト ID" in _explain(e.value)
 
 
 def test_missing_login_says_to_log_in(monkeypatch, tmp_path):

@@ -138,7 +138,7 @@ def test_price_rises_on_2027_01_01():
 
 def test_explain_missing_api_key():
     msg = _explain(ValueError("No API key was provided. Please pass a valid API key."))
-    assert ".env" in msg and "GEMINI_API_KEY" in msg
+    assert "［設定］" in msg and "API キー" in msg and "プロジェクト ID" in msg  # .env を手で書き換えさせない
 
 
 def test_explain_invalid_api_key():
@@ -159,7 +159,7 @@ def test_explain_403_points_to_project_id(monkeypatch):
     # プロジェクトIDの打ち間違いは 403 で返ってくる。ログインだけでなく、ID を見直すよう案内する
     monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "my-typo-project")
     e = errors.ClientError(403, {"error": {"code": 403, "message": "Permission denied on resource project my-typo-project.", "status": "PERMISSION_DENIED"}})
-    assert "GOOGLE_CLOUD_PROJECT（今は my-typo-project）" in _explain(e)
+    assert "プロジェクト ID（今は my-typo-project）" in _explain(e) and "［設定］" in _explain(e)
     assert "Agent Platform API" in _explain(e) and "aiplatform.googleapis.com" in _explain(e)  # 「Vertex AI API」は名前が変わった
 
 
@@ -172,7 +172,7 @@ def test_placeholder_project_is_told_before_calling(monkeypatch):
     monkeypatch.setattr(brain.genai, "Client", lambda **kw: made.append(kw))
     with pytest.raises(BrainError) as e:
         call_model([{"text": "s"}], [{"role": "user", "text": "hi"}], [], model="gemini-3.8-flash")
-    assert made == [] and str(e.value).startswith(".env の GOOGLE_CLOUD_PROJECT が見本の値（your-project-id）のままです。")
+    assert made == [] and str(e.value).startswith("プロジェクト ID が見本の値（your-project-id）のままです。") and "［設定］" in str(e.value)
 
 
 def test_rules_ask_for_plain_text(tmp_path):
@@ -443,7 +443,7 @@ def test_vertex_without_project_does_not_use_the_key_of_the_shell(monkeypatch):
     monkeypatch.setattr(brain.genai, "Client", lambda **kw: made.append(kw))
     with pytest.raises(ValueError) as e:
         brain._get_client()
-    assert made == [] and "GOOGLE_CLOUD_PROJECT" in _explain(e.value)
+    assert made == [] and "プロジェクト ID" in _explain(e.value) and "［設定］" in _explain(e.value)
     monkeypatch.delenv("GOOGLE_API_KEY")
     brain._get_client()  # キーがなければ、gcloud の既定のプロジェクトに任せる
     assert made[0]["vertexai"] is True and not made[0].get("project")

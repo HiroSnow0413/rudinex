@@ -525,6 +525,25 @@ def check_settings_api_key(r: Room):
 
 
 @check
+def check_settings_project(r: Room):
+    # .env を手で書き換えなくても、［設定］でプロジェクト ID を入れられる。入れると、Google Cloud にログインする方式になる
+    r.open()
+    open_settings(r, "connect")
+    r.until("document.querySelector('#settings').open", why="設定の画面が開かない")
+    r.page.fill("#project", "your-project-id")
+    r.page.click("#save-project")
+    r.until("document.querySelector('#settings-msg').textContent.includes('見本')", why="見本の値を断る案内が出ない")
+    r.errors[:] = [e for e in r.errors if "status of 400" not in e]  # 400 はわざと起こしたもの
+    r.page.fill("#project", "my-project-123")
+    r.page.press("#project", "Enter")
+    r.until("document.querySelector('#project-hint').textContent.includes('my-project-123')", why="保存したプロジェクト ID が出ない")
+    assert r.page.is_checked("input[name=auth][value=vertex]"), "Google Cloud にログインする方式に切り替わっていない"
+    assert r.page.input_value("#project") == "", "保存したあとも、入力欄に残っている"
+    assert "GOOGLE_CLOUD_PROJECT=my-project-123" in r.env_path.read_text(), ".env に保存されていない"
+    r.shot()
+
+
+@check
 def check_tokens_count_up(r: Room):
     # トークンの合計と資料の束は、一気に変わらず 1000 トークンずつ増える（使っている感じを出す）
     r.open()

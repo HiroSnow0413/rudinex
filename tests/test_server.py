@@ -27,6 +27,7 @@ def srv(tmp_path, monkeypatch):
     # 設定の保存は os.environ も書き換えるので、テストのあとで元に戻るようにしておく
     monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", "true")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_CLOUD_PROJECT", raising=False)
     monkeypatch.delenv("RUDINEX_LANG", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     for limit in LIMITS.values():  # 上限の保存も os.environ を変えるので、次のテストに漏らさない
@@ -166,9 +167,38 @@ def test_saving_api_key_writes_env_and_switches(srv, tmp_path):
     assert "GOOGLE_CLOUD_PROJECT=p" in text  # 元の方式の設定は残す（戻せるように）
     assert env.stat().st_mode & 0o777 == 0o600  # 自分だけが読める
     state = json.loads(request(srv, "GET", "/state").read())
-    assert state["auth"] == {"method": "api_key", "key_hint": "…6789", "openai_key_hint": None, "openai_method": "api_key",
+    assert state["auth"] == {"method": "api_key", "key_hint": "…6789", "project": None, "openai_key_hint": None, "openai_method": "api_key",
                              "chatgpt": {"logged_in": False, "plan": False, "account": None}}
     assert KEY not in json.dumps(state)
+
+
+def test_saving_project_writes_env_and_switches_to_vertex(srv, tmp_path, monkeypatch):
+    # .env を手で書き換えなくても、［設定］からプロジェクト ID を入れられる
+    from rudinex import brain
+
+    monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", "false")
+    monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "your-project-id")
+    monkeypatch.setattr(brain, "_client", object())
+    assert json.loads(request(srv, "GET", "/state").read())["auth"]["project"] is None  # 見本の値は、入れていないのと同じに見せる
+    res = request(srv, "POST", "/settings", {"project": "  my-project-123 "})
+    assert res.status == 200
+    text = (tmp_path / ".env").read_text()
+    assert "GOOGLE_CLOUD_PROJECT=my-project-123" in text and "GOOGLE_GENAI_USE_VERTEXAI=true" in text
+    assert brain._client is None  # 次の呼び出しで、新しいプロジェクトの Client を作る
+    auth = json.loads(request(srv, "GET", "/state").read())["auth"]
+    assert auth["project"] == "my-project-123" and auth["method"] == "vertex"
+
+
+@pytest.mark.parametrize("project", ["your-project-id", "My-Project", "short", "1abcdef", "abcdef-", "abc\nRUDINEX_MODEL=x", 123, "a" * 31])
+def test_bad_project_is_rejected(srv, tmp_path, project):
+    res = request(srv, "POST", "/settings", {"project": project})
+    assert res.status == 400 and "プロジェクト ID" in res.read().decode()
+    assert not (tmp_path / ".env").exists()
+
+
+def test_project_change_while_running_is_conflict(srv):
+    srv.session.running = True
+    assert request(srv, "POST", "/settings", {"project": "my-project-123"}).status == 409
 
 
 def test_api_key_with_newline_is_rejected(srv, tmp_path):
@@ -1762,7 +1792,7 @@ def test_env_file_wins_for_what_the_settings_write(tmp_path, monkeypatch):
     # シェルに古いキーがあると、起動し直すたびに、［設定］で入れたキーの代わりに使われてしまう
     for name in (*server.ENV_FIRST, "RUDINEX_MODEL", "RUDINEX_LANG"):
         monkeypatch.setenv(name, "shell")
-    assert set(server.ENV_FIRST) == {"GEMINI_API_KEY", "OPENAI_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "RUDINEX_OPENAI_AUTH"}
+    assert set(server.ENV_FIRST) == {"GEMINI_API_KEY", "OPENAI_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_CLOUD_PROJECT", "RUDINEX_OPENAI_AUTH"}
     (tmp_path / ".env").write_text("GEMINI_API_KEY=file\nOPENAI_API_KEY=\nGOOGLE_GENAI_USE_VERTEXAI=false\nRUDINEX_MODEL=file\n", encoding="utf-8")
     server.load_env(tmp_path / ".env")
     assert os.environ["GEMINI_API_KEY"] == "file" and os.environ["GOOGLE_GENAI_USE_VERTEXAI"] == "false"

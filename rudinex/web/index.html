@@ -486,6 +486,16 @@
         <label><input type="radio" name="auth" value="api_key"> API キー（Gemini API）</label>
       </fieldset>
       <fieldset>
+        <legend>Google Cloud のプロジェクト ID</legend>
+        <span id="project-hint"></span>
+        <div class="key-row">
+          <input type="text" id="project" autocomplete="off" spellcheck="false" aria-label="Google Cloud のプロジェクト ID" placeholder="例：my-project-123">
+          <button type="button" class="btn primary" id="save-project">保存して使う</button>
+        </div>
+        <p class="hint">Google Cloud にログインして使うときに要ります。<a href="https://console.cloud.google.com/" target="_blank" rel="noopener noreferrer">Google Cloud のコンソール</a>で、画面の上のプロジェクト名を押すと出る一覧の「ID」の列にあります（名前とは違います）。
+          そのプロジェクトで <a href="https://console.cloud.google.com/apis/library/aiplatform.googleapis.com" target="_blank" rel="noopener noreferrer">Agent Platform API</a>（旧 Vertex AI API）を有効にしてください。保存先は .env です。</p>
+      </fieldset>
+      <fieldset>
         <legend>Gemini API キー</legend>
         <span id="key-hint"></span>
         <div class="key-row">
@@ -789,7 +799,7 @@ if (location.search) {
 const S = {
   selected: "context",
   lang: "ja",             // 画面の言語（今は金額の通貨だけが変わる）
-  auth: { method: "vertex", key_hint: null },  // AI へのつなぎ方（キーそのものは来ない）
+  auth: { method: "vertex", key_hint: null, project: null },  // AI へのつなぎ方（キーそのものは来ない）
   rootName: "workspace", folder: "", folders: [],  // 作業フォルダ（folder が空なら workspace そのもの）
   mcp: { servers: [], broken: null },  // つないだ外のサーバー（説明文とキーは来ない）
   memory: { entries: 0, changed: false },  // 業務日誌の項目の数と、Rudinex の外で変わったか（札に出す）
@@ -2660,6 +2670,7 @@ function syncSettings() {
 }
 function syncAuth() {
   for (const r of document.querySelectorAll("input[name=auth]")) r.checked = r.value === S.auth.method;
+  $("project-hint").textContent = S.auth.project ? `保存してあるプロジェクト ID：${S.auth.project}` : "プロジェクト ID はまだ入れていません。";
   $("key-hint").textContent = S.auth.key_hint ? `保存してあるキー：${S.auth.key_hint}` : "キーはまだ保存していません。";
   $("openai-key-hint").textContent = S.auth.openai_key_hint ? `保存してあるキー：${S.auth.openai_key_hint}` : "キーはまだ保存していません。";
   const g = S.auth.chatgpt || {};
@@ -2679,6 +2690,7 @@ async function saveSetting(body, done) {
   if ("lang" in body) { S.lang = body.lang; setTotals(S.totals); renderInspector(); return; }
   if ("limits" in body) { S.limits = (await res.json()).settings.limits; syncSettings(); renderInspector(); return; }
   $("api-key").value = "";
+  $("project").value = "";
   $("openai-key").value = "";
   await loadState();  // つなぎ方が変わった（AI が止まっているときだけ受け付ける）。リンク先も描き直す
 }
@@ -2775,6 +2787,12 @@ $("save-key").addEventListener("click", () => {
   if (!key) { $("settings-msg").textContent = "キーを貼り付けてから押してください。"; return; }
   saveSetting({ api_key: key }, "キーを保存しました。次の指示から、このキーで動きます。");
 });
+$("save-project").addEventListener("click", () => {
+  const project = $("project").value.trim();
+  if (!project) { $("settings-msg").textContent = "プロジェクト ID を入れてから押してください。"; return; }
+  saveSetting({ project }, "プロジェクト ID を保存し、Google Cloud にログインして使う方式にしました。次の指示から使います。");
+});
+$("project").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); $("save-project").click(); } });
 $("api-key").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); $("save-key").click(); } });
 $("save-openai-key").addEventListener("click", () => {
   const key = $("openai-key").value.trim();

@@ -282,8 +282,8 @@ def _get_client() -> genai.Client:
         given = {k: os.environ[name] for k, name in names.items() if os.getenv(name)}
         if vertex and given.get("project") == "your-project-id":  # .env.example の見本の値。送ると 403 になる
             raise BrainError(
-                ".env の GOOGLE_CLOUD_PROJECT が見本の値（your-project-id）のままです。"
-                "Google Cloud のコンソールで、画面の上のプロジェクト名を押すと出る一覧の「ID」を書いて、Rudinex を起動し直してください。"
+                "プロジェクト ID が見本の値（your-project-id）のままです。画面の右上の［設定］の「AI へのつなぎ方」で、"
+                "自分のプロジェクト ID を入れてください。ID は、Google Cloud のコンソールで画面の上のプロジェクト名を押すと出る一覧の「ID」の列にあります。"
             )
         if vertex and "project" not in given and os.getenv("GOOGLE_API_KEY"):
             raise ValueError("project: GOOGLE_CLOUD_PROJECT がありません")  # 渡さないと、SDK は GOOGLE_API_KEY を使う
@@ -309,8 +309,8 @@ def _explain(e: Exception) -> str:
         "画面の右上の［設定］で API キーを入れて、API キー方式に切り替えることもできます。"
     )
     env_help = (
-        ".env の設定が足りません。画面の右上の［設定］で API キー（GEMINI_API_KEY）を入れるか、"
-        ".env.example をコピーして .env を作り、方式A なら GOOGLE_CLOUD_PROJECT を書いてから、Rudinex を起動し直してください。"
+        "設定が足りません。画面の右上の［設定］の「AI へのつなぎ方」で、Google Cloud にログインして使うならプロジェクト ID を、"
+        "API キーで使うなら Gemini API キーを入れてください。"
     )
     if isinstance(e, adc.AdcError):
         return str(e)
@@ -336,8 +336,8 @@ def _explain(e: Exception) -> str:
     if isinstance(e, errors.ClientError):
         if e.code in (401, 403):
             return (
-                f"AI を使う権限がありません（{e.code}）。.env の "
-                f"GOOGLE_CLOUD_PROJECT（今は {os.getenv('GOOGLE_CLOUD_PROJECT') or '未設定'}）が正しいかを確かめてください。"
+                f"AI を使う権限がありません（{e.code}）。画面の右上の［設定］の"
+                f"プロジェクト ID（今は {os.getenv('GOOGLE_CLOUD_PROJECT') or '未設定'}）が正しいかを確かめてください。"
                 + login + "プロジェクトで Agent Platform API（旧 Vertex AI API）が有効かも確かめてください："
                 "https://console.cloud.google.com/apis/library/aiplatform.googleapis.com"
             )
