@@ -1940,3 +1940,70 @@ def test_memory_needs_token(srv):
     assert request(srv, "GET", "/memory", token=None).status == 403
     assert request(srv, "POST", "/memory", {"text": "", "sha256": ""}, token=None).status == 403
     assert request(srv, "POST", "/memory/accept", {"sha256": ""}, token=None).status == 403
+
+
+# ── 言語（英語対応その1） ─────────────────────────────
+
+def english(text: str) -> bool:
+    from rudinex import lang
+    return bool(text) and lang.JAPANESE.search(text) is None
+
+
+def test_state_lang_is_null_until_chosen(srv, monkeypatch):
+    assert json.loads(request(srv, "GET", "/state").read())["settings"]["lang"] is None
+    monkeypatch.setenv("RUDINEX_LANG", "fr")
+    assert json.loads(request(srv, "GET", "/state").read())["settings"]["lang"] is None
+    assert request(srv, "POST", "/settings", {"lang": "en"}).status == 200
+    assert json.loads(request(srv, "GET", "/state").read())["settings"]["lang"] == "en"
+
+
+def test_server_errors_follow_lang(srv, monkeypatch):
+    monkeypatch.setenv("RUDINEX_LANG", "en")
+    for body in ({"lang": "fr"}, {"project": "your-project-id"}):
+        resp = request(srv, "POST", "/settings", body)
+        assert resp.status == 400 and english(resp.read().decode())
+    resp = request(srv, "GET", "/state", token="wrong")
+    assert resp.status == 403 and english(resp.read().decode())
+
+
+def test_lang_change_applies_to_next_message(srv, monkeypatch):
+    monkeypatch.setenv("RUDINEX_LANG", "ja")
+    assert "その言語は選べません" in request(srv, "POST", "/settings", {"lang": "fr"}).read().decode()
+    assert request(srv, "POST", "/settings", {"lang": "en"}).status == 200
+    assert english(request(srv, "POST", "/settings", {"lang": "fr"}).read().decode())
+
+
+def test_lang_change_while_running(srv):
+    srv.session.running = True
+    try:
+        assert request(srv, "POST", "/settings", {"lang": "en"}).status == 200
+    finally:
+        srv.session.running = False
+
+
+def test_callback_page_follows_lang(srv, monkeypatch):
+    monkeypatch.setenv("RUDINEX_LANG", "en")
+    monkeypatch.setattr(chatgpt, "finish_login", lambda q: {"ok": True, "plan": False, "account": "", "message": "Logged in."})
+    body = request(srv, "GET", "/auth/callback?state=s", token=None).read().decode()
+    assert '<html lang="en">' in body and english(body)
+    monkeypatch.setenv("RUDINEX_LANG", "ja")
+    body = request(srv, "GET", "/auth/callback?state=s", token=None).read().decode()
+    assert '<html lang="ja">' in body
+
+
+@pytest.mark.parametrize("chosen, has_ja, has_en", [(None, True, True), ("en", False, True), ("ja", True, False)])
+def test_startup_text(tmp_path, monkeypatch, capsys, chosen, has_ja, has_en):
+    def stop(self):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(server.RudinexServer, "serve_forever", stop)
+    monkeypatch.setattr(server, "home_dir", lambda: tmp_path)
+    monkeypatch.delenv("RUDINEX_PORT", raising=False)
+    (tmp_path / ".env").write_text(f"RUDINEX_LANG={chosen}\n" if chosen else "")
+    try:
+        server.main(["--no-browser", "--port", "0"])
+    finally:
+        monkeypatch.delenv("RUDINEX_LANG", raising=False)
+    out = capsys.readouterr().out
+    assert ("起動しました" in out) is has_ja
+    assert ("Started" in out) is has_en
+    assert ("Ctrl+C" in out)

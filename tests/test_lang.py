@@ -25,10 +25,11 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("safety.py", "INJECTION_PATTERNS"): "照らす相手が日本語の正規表現（仕込みの言い回し）",
     ("mcp_sample.py", "*"): "4: サンプルのサーバー",
     ("lang.py", "JAPANESE"): "日本語の文字を見つける正規表現",
+    ("limits.py", "LIMITS"): "英語は同じ行の label_en と unit_en（test_limits の test_table_follows_lang が見る）",
 }
 # まだ英語にしていないファイル。Task 2〜5 で1つずつ消す
-TODO = {"adc.py", "agent.py", "brain.py", "brain_openai.py", "chatgpt.py", "folders.py", "limits.py", "mcp.py",
-        "mcp_servers.py", "memory.py", "parts.py", "safety.py", "server.py", "tools.py"}
+TODO = {"adc.py", "agent.py", "brain.py", "brain_openai.py", "chatgpt.py", "folders.py", "mcp.py",
+        "mcp_servers.py", "memory.py", "parts.py", "safety.py", "tools.py"}
 
 
 def _jp(node) -> bool:

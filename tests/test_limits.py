@@ -56,3 +56,15 @@ def test_memory_chars_limit():
     limit = limits.LIMITS["memory_chars"]
     assert (limit.default, limit.low, limit.high) == (4_000, 1_000, 25_000)
     assert limit.label == "業務日誌の長さ" and limit.unit == "文字" and limit.env == "RUDINEX_MEMORY_CHARS"
+
+
+def test_table_follows_lang(monkeypatch):
+    from rudinex import lang
+    monkeypatch.setenv("RUDINEX_LANG", "en")
+    for row in limits.table():
+        assert not lang.JAPANESE.search(row["label"] + row["unit"]), row
+    with pytest.raises(ValueError) as e:
+        limits.check({"max_steps": 0})
+    assert not lang.JAPANESE.search(str(e.value))
+    monkeypatch.setenv("RUDINEX_LANG", "ja")
+    assert limits.table()[0]["label"] == "1つの指示で AI に問い合わせる回数" and limits.table()[0]["unit"] == "回"
