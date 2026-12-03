@@ -180,3 +180,11 @@ def test_view_hides_secret():
     assert view["sha256"] == memory.digest(memory.PATH.read_text(encoding="utf-8"))
     assert view["place"] == "~/.config/rudinex/MEMORY.md" and view["changed"] is False
     assert str(memory.PATH.parent) not in str(view)
+
+
+@pytest.mark.parametrize("text", ["説明はふつうの文で書く。", "説明はふつうの文で書く.", " 説明は ふつうの文で書く ", "説明はふつうの文で書く！"])
+def test_add_refuses_near_duplicate(text):
+    write(memory.HEADER + "\n- 説明はふつうの文で書く\n")
+    memory.start()
+    result, asked = edit("add", text)
+    assert result.startswith("エラー: 同じ項目がもうあります") and asked == [], result

@@ -144,13 +144,18 @@ def _check_args(action: str, text: str, old: str) -> str | None:
     return _refusal(text)
 
 
+def _same(text: str) -> str:
+    """重なりを比べる形：空白と、終わりの句読点を除く（「書く」と「書く。」を同じとみなす）。"""
+    return re.sub(r"\s+", "", text).rstrip("。.．!！?？")
+
+
 def _after(before: str, action: str, text: str, old: str) -> str:
     """書いたあとの日誌。書けなければ「エラー: …」で始まる文。"""
     lines = _lines(before)
     found = [i for i, line in enumerate(lines) if line.startswith("- ") and line[2:].strip() == old.strip()]
     if action == "add":
-        if text in entries(before):
-            return "エラー: 同じ項目がもうあります。"
+        if _same(text) in {_same(e) for e in entries(before)}:
+            return "エラー: 同じ項目がもうあります。言い方を変えたいときは change で直してください。"
         head = before if before else HEADER + "\n"
         return head + ("" if head.endswith("\n") else "\n") + f"- {text}\n"
     if not found:
