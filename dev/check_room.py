@@ -3427,8 +3427,7 @@ def check_memory_write_glow(r: Room):
     assert r.page.locator(".part.journal-glow").count() == 1, "承認を待つ間に、日誌の光が消えた"
     r.page.click("#ask-bubble .ask-yes")
     assert wait_answer(box) is True
-    journal(memory.HEADER + "\n- テストを先に書いてから作る\n")
-    memory.start()
+    assert memory.edit(**args, old="", limit=4_000, ask=lambda d: True) == memory.DONE["add"]  # Rudinex が書いたもの（信じる）
     r.emit("memory_written", **args, old="")
     r.emit("tool_end", name="memory", result="業務日誌に足しました。")
     r.until("document.querySelector('#messages').textContent.includes('業務日誌に書きました：テストを先に書いてから作る')", why="チャットに行が出ない")
@@ -3520,6 +3519,73 @@ def check_memory_context_color(r: Room):
     r.until("document.querySelector('#inspector .legend')?.textContent.includes('業務日誌')", why="内訳に出ない")
     colors = r.page.evaluate("[...document.querySelectorAll('#inspector .bar > div')].map((e) => getComputedStyle(e).backgroundColor)")
     assert len(set(colors)) == 2 and "rgba(0, 0, 0, 0)" not in colors, f"色がない: {colors}"
+
+
+@check
+def check_memory_draft_kept(r: Room):
+    # 保存を断られても、ほかの知らせで描き直しても、書きかけの文が残る（I4）
+    journal(memory.HEADER + "\n- 説明はふつうの文で\n")
+    memory.start()
+    r.open()
+    open_memory(r)
+    r.page.click("#inspector .memory-edit")
+    draft = memory.HEADER + "\n- 書きかけ sk-" + "a1b2c3d4" * 4 + "\n"
+    r.page.fill("#inspector .memory-text", draft)
+    r.page.click("#inspector .memory-save")
+    r.until("document.querySelector('#inspector .memory-msg')?.textContent.includes('キー')", 2.0, "秘密を断った理由が出ない")
+    assert r.page.input_value("#inspector .memory-text") == draft, "断られたら、書きかけが消えた"
+    r.emit("memory_written", action="add", text="ほかの項目", old="")  # 描き直しが起きる
+    r.page.wait_for_timeout(500)
+    assert r.page.input_value("#inspector .memory-text") == draft, "知らせで描き直したら、書きかけが消えた"
+    r.page.click("#inspector .memory-cancel")
+    r.page.click("#inspector .memory-edit")
+    assert "書きかけ" not in r.page.input_value("#inspector .memory-text"), "［やめる］のあとも書きかけが残る"
+    ignore_refusals(r)
+
+
+@check
+def check_memory_changed_refreshes_popup(r: Room):
+    # 日誌を開いたまま外で変わったら、開き直さなくても新しい中身と［このまま使う］が出る（M4）
+    journal(memory.HEADER + "\n- 起動したとき\n")
+    memory.start()
+    r.open()
+    open_memory(r)
+    journal(memory.HEADER + "\n- 外で書いた\n")
+    r.emit("memory_changed")
+    r.until("document.querySelector('#inspector .memory-accept') && document.querySelector('#inspector').textContent.includes('外で書いた')", 2.0,
+            "開いたままの日誌が古い")
+
+
+@check
+def check_memory_glow_after_reload(r: Room):
+    # 業務日誌の承認を待つ間に読み込み直しても、日誌は光ったまま（M5）
+    r.open()
+    box = ask_later(r, "main", "memory", MEMORY_ASK)
+    r.until(BUBBLE_SHOWN, 2.0, "承認の吹き出しが出ない")
+    r.page.reload()
+    r.until(BUBBLE_SHOWN, 3.0, "読み込み直すと吹き出しが出ない")
+    r.until("document.querySelector('.part.journal-glow') !== null", 2.0, "読み込み直すと、日誌の光が消える")
+    r.page.click("#ask-bubble .ask-no")
+    assert wait_answer(box) is False
+    r.emit("tool_end", name="memory", result="ユーザーが書き込みを拒否しました。")
+    r.until("document.querySelector('.part.journal-glow') === null", 3.0, "終わっても光ったまま")
+
+
+@check
+def check_memory_unreadable(r: Room):
+    # 日誌が読めない（フォルダになっている）と、札に「！」、ポップアップに理由が出て、編集できない
+    memory.PATH.parent.mkdir(parents=True, exist_ok=True)
+    memory.PATH.mkdir()
+    try:
+        memory.start()
+        r.open()
+        r.until(MEMORY_TAG + ".textContent.includes('！')", 2.0, "札に「！」が出ない")
+        open_memory(r)
+        text = r.page.inner_text("#inspector")
+        assert "読めません" in text and r.page.locator("#inspector .memory-edit, #inspector .memory-accept").count() == 0, text
+        r.shot()
+    finally:
+        memory.PATH.rmdir()
 
 
 

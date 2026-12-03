@@ -9,10 +9,13 @@ AI は前の会話を覚えていません。覚えているように見える�
     人が画面で確かめる（accept）まで、台本に入れず、道具でも書かない
 """
 
+import contextlib
 import hashlib
+import os
 import re
 import threading
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 from . import safety, store
@@ -29,8 +32,12 @@ CHANGED_WHILE_ASKING = "エラー: 承認を待つあいだに業務日誌が変
 DONE = {"add": "業務日誌に足しました。", "change": "業務日誌の項目を直しました。", "remove": "業務日誌から消しました。"}
 
 _lock = threading.Lock()  # 書き換えを1つずつにする（AI の道具と、人の保存）
-# Rudinex が最後に信じた中身の SHA-256（プロセスの中だけ。ファイルに残すと、コマンドで一緒に書き換えられる）。None はまだ何も信じていない
+# Rudinex が最後に信じた中身の SHA-256。None はまだ何も信じていない。
+# 同じ値を MEMORY.sha256 にも残す（確かめないまま起動し直しても、外での書き換えを信じないため。
+# コマンドで両方を書き換えれば抜けられるが、ふつうの仕込みには効く）
 _known: str | None = None
+_broken = ""  # 読めずに名前を変えて残したファイルの名前（人が確かめるまで、画面に出す）
+UNREADABLE = "unreadable"  # 読めない日誌の印（どの SHA-256 とも同じにならない）
 
 
 class JournalError(Exception):
@@ -41,26 +48,70 @@ class Stale(JournalError):
     """画面が読んだあとで、日誌が変わっていた。"""
 
 
+@dataclass(frozen=True)
+class _Look:
+    """1回の読み取り。比べるのも、台本に入れるのも、画面に見せるのも、同じ1回から作る（間に入れ替えられないように）。"""
+    text: str
+    sha: str  # ファイルのそのままのバイトの SHA-256。ファイルがなければ ""、読めなければ UNREADABLE
+
+
 def digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _state() -> str:
-    """今のファイルの SHA-256（読めない形でもそのままのバイトで）。ファイルがなければ ""。"""
+def _known_path() -> Path:
+    return PATH.with_name("MEMORY.sha256")
+
+
+def _raw() -> bytes | None:
+    """ファイルのそのままのバイト。なければ None。読めない（権限がない、フォルダ、リンク）なら OSError。"""
+    if PATH.is_symlink():  # リンクの先（ほかの秘密のファイルかもしれない）は読まない
+        raise OSError("リンクです")
     try:
-        return hashlib.sha256(PATH.read_bytes()).hexdigest()
+        fd = os.open(PATH, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
     except FileNotFoundError:
-        return ""
+        return None
+    with os.fdopen(fd, "rb") as f:
+        return f.read()
+
+
+def _look() -> _Look:
+    global _broken
+    try:
+        raw = _raw()
+    except OSError:
+        return _Look("", UNREADABLE)
+    if raw is None:
+        return _Look("", "")
+    sha = hashlib.sha256(raw).hexdigest()
+    try:
+        return _Look(raw.decode("utf-8-sig"), sha)  # 先頭の BOM は外す（1行目の項目を直せるように）
+    except UnicodeDecodeError:
+        kept = store.set_aside(PATH)
+        if kept == PATH:  # 名前を変えられなかった
+            return _Look("", sha)
+        _broken = kept.name
+        return _Look("", "")
+
+
+def _outside(look: _Look) -> bool:
+    """Rudinex の外で変わったか、読めないか。"""
+    return look.sha == UNREADABLE or (_known is not None and look.sha != _known)
+
+
+def _trust(sha: str) -> None:
+    """この中身を信じる。起動し直しても覚えているように、ファイルにも残す。"""
+    global _known
+    _known = sha
+    with contextlib.suppress(OSError):  # 残せなくても、動いている間は守れる
+        store.write_text(_known_path(), sha + "\n")
 
 
 def read() -> tuple[str, Path | None]:
-    """中身（なければ ""）と、UTF-8 で読めずに名前を変えて残した場所。"""
-    try:
-        return PATH.read_bytes().decode("utf-8"), None
-    except FileNotFoundError:
-        return "", None
-    except UnicodeDecodeError:
-        return "", store.set_aside(PATH)
+    """中身（なければ ""）と、UTF-8 で読めずに名前を変えて残した場所（この読み取りで残したときだけ）。"""
+    before = _broken
+    text = _look().text
+    return text, (PATH.with_name(_broken) if _broken != before else None)
 
 
 def entries(text: str) -> list[str]:
@@ -74,29 +125,44 @@ def _lines(text: str) -> list[str]:
 
 
 def start() -> None:
-    """起動したときのファイルを信じる（人がエディタで書いたものを、毎回止めないため）。"""
+    """起動したとき。前に信じた中身を覚えていれば、それと比べる。初めてなら、今のファイルを信じる。"""
     global _known
-    read()  # 読めないものは名前を変えて残す
-    _known = _state()
+    look = _look()
+    try:
+        saved = _known_path().read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        saved = None
+    if saved is not None and (saved in ("", UNREADABLE) or re.fullmatch(r"[0-9a-f]{64}", saved)) and saved != look.sha:
+        _known = saved  # 止めている間か、前に動いていた間に、外で変わった。人が確かめるまで信じない
+    elif look.sha != UNREADABLE:
+        _trust(look.sha)
+    else:
+        _known = ""
 
 
 def changed() -> bool:
-    """Rudinex の外で変わったか（まだ何も信じていなければ False）。"""
-    return _known is not None and _state() != _known
+    """Rudinex の外で変わったか、読めないか（まだ何も信じていなければ、読めないときだけ True）。"""
+    return _outside(_look())
 
 
 def accept(sha256: str) -> None:
     """人が画面で確かめた中身を信じる。見せたあとで変わっていれば Stale。"""
-    global _known
+    global _broken
     with _lock:
-        if sha256 != _state():
+        look = _look()
+        if look.sha == UNREADABLE:
+            raise JournalError(UNREADABLE_TEXT)
+        if sha256 != look.sha:
             raise Stale("業務日誌が、画面に出したあとで変わりました。読み直してから確かめてください。")
-        _known = sha256
+        _trust(sha256)
+        _broken = ""
 
 
-def prompt_text(limit: int) -> str:
-    """台本に入れる文。項目もメモもなければ ""。limit を超えたら、行の途中で切らずに入るところまで。"""
-    text, _ = read()
+UNREADABLE_TEXT = (f"業務日誌（{PLACE}）が読めません（読む権限がない、フォルダになっている、リンクになっている、など）。"
+                   "Finder やエクスプローラーで直してください。")
+
+
+def _cut(text: str, limit: int) -> str:
     if not text.replace(HEADER, "", 1).strip():
         return ""
     if len(text) <= limit:
@@ -108,6 +174,19 @@ def prompt_text(limit: int) -> str:
             break
         kept.append(line)
     return "".join(kept).rstrip() + "\n" + TOO_LONG
+
+
+def for_prompt(limit: int) -> tuple[str, bool]:
+    """台本に入れる文と、Rudinex の外で変わったか（変わっていれば文は ""）。1回の読み取りで決める。"""
+    look = _look()
+    if _outside(look):
+        return "", True
+    return _cut(look.text, limit), False
+
+
+def prompt_text(limit: int) -> str:
+    """台本に入れる文。項目もメモもなければ ""。limit を超えたら、行の途中で切らずに入るところまで。"""
+    return for_prompt(limit)[0]
 
 
 def _refusal(text: str) -> str | None:
@@ -170,17 +249,24 @@ def _after(before: str, action: str, text: str, old: str) -> str:
 
 def edit(action: str, text: str, old: str, *, limit: int, ask: Callable[[dict], bool]) -> str:
     """AI の道具 memory の本体。結果の文を返す（成功も「エラー: …」も）。ask は人に承認を聞き、許可なら True。"""
-    global _known
     text, old = (text or "").strip(), old or ""
     problem = _check_args(action, text, old)
     if problem:
         return "エラー: " + problem
-    if changed():
+    broken = _broken
+    look = _look()
+    if look.sha == UNREADABLE:
+        return "エラー: " + UNREADABLE_TEXT
+    if _outside(look):
         return CHANGED
-    state = _state()
-    before, kept = read()
-    if kept:
-        return f"エラー: 業務日誌が UTF-8 で読めなかったので、{kept.name} に名前を変えて残しました。もう一度書いてください。"
+    if _broken != broken:
+        return f"エラー: 業務日誌が UTF-8 で読めなかったので、{_broken} に名前を変えて残しました。もう一度書いてください。"
+    before = look.text
+    if action == "change":
+        if _same(text) == _same(old):
+            return "エラー: text が old と同じです。直すことがないので、書きませんでした。"
+        if _same(text) in {_same(e) for e in entries(before) if e != old.strip()}:
+            return "エラー: 同じ意味の項目がもうあります。直すかわりに、古いほうを remove してください。"
     after = _after(before, action, text, old)
     if after.startswith("エラー: "):
         return after
@@ -191,28 +277,34 @@ def edit(action: str, text: str, old: str, *, limit: int, ask: Callable[[dict], 
     if not ask(detail):
         return "ユーザーが書き込みを拒否しました。"
     with _lock:
-        if _state() != state:
+        if _look().sha != look.sha:
             return CHANGED_WHILE_ASKING
         store.write_text(PATH, after)
-        _known = digest(after)
+        _trust(digest(after))
     return DONE[action]
 
 
 def save(text: str, sha256: str) -> None:
     """人が画面で保存する。sha256 は画面が読んだときのもの。上限を超える長さと、200 文字を超える行は受け付ける。"""
-    global _known
+    global _broken
     problem = _refusal(text)
     with _lock:
-        if sha256 != _state():
+        look = _look()
+        if look.sha == UNREADABLE:
+            raise JournalError(UNREADABLE_TEXT)
+        if sha256 != look.sha:
             raise Stale("業務日誌が、画面で開いたあとで変わりました。読み直してから直してください。")
         if problem:
             raise JournalError(problem)
         store.write_text(PATH, text)
-        _known = digest(text)
+        _trust(digest(text))
+        _broken = ""
 
 
 def view(limit: int) -> dict:
-    """画面に見せる形。text はキーを伏せ、見えない文字を印にしたもの。sha256 はファイルのそのままの中身のもの。"""
-    text, kept = read()
+    """画面に見せる形。text はキーを伏せ、見えない文字を印にしたもの。sha256 は同じ1回の読み取りのそのままのバイトのもの。"""
+    look = _look()
+    text = look.text
     return {"text": safety.redact(safety.reveal(text)[0])[0], "entries": len(entries(text)), "chars": len(text),
-            "limit": limit, "place": PLACE, "sha256": _state(), "changed": changed(), "broken": kept.name if kept else ""}
+            "limit": limit, "place": PLACE, "sha256": look.sha, "changed": _outside(look),
+            "unreadable": look.sha == UNREADABLE, "broken": _broken}

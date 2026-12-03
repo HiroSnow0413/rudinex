@@ -188,3 +188,122 @@ def test_add_refuses_near_duplicate(text):
     memory.start()
     result, asked = edit("add", text)
     assert result.startswith("エラー: 同じ項目がもうあります") and asked == [], result
+
+
+# ── レビューで見つかったもの ──
+
+def test_restart_keeps_an_unchecked_change():
+    """I3：外で変わったまま起動し直しても、信じない。人が確かめたものは、次の起動でも信じる。"""
+    write(memory.HEADER + "\n- 起動したとき\n")
+    memory.start()
+    write(memory.HEADER + "\n- 外で書いた\n")
+    memory._known = None  # 起動し直す
+    memory.start()
+    assert memory.changed()
+    memory.accept(memory.view(LIMIT)["sha256"])
+    memory._known = None
+    memory.start()
+    assert not memory.changed()
+    assert edit("add", "新しい")[0] == "業務日誌に足しました。"
+    memory._known = None
+    memory.start()
+    assert not memory.changed()  # AI が書いたものも覚えている
+
+
+def test_first_start_trusts_the_file():
+    write(memory.HEADER + "\n- 前からある\n")
+    memory.start()
+    assert not memory.changed() and memory.prompt_text(LIMIT).endswith("- 前からある")
+
+
+@posix
+@pytest.mark.parametrize("make", ["no_permission", "folder", "link"])
+def test_unreadable_journal_does_not_crash(make, tmp_path):
+    """I2 と M6：読めない日誌（権限なし、フォルダ、リンク）は「外で変わった」として扱い、場所（ユーザー名）を出さない。"""
+    write(memory.HEADER + "\n- 起動したとき\n")
+    memory.start()
+    if make == "no_permission":
+        memory.PATH.chmod(0)
+    elif make == "folder":
+        memory.PATH.unlink()
+        memory.PATH.mkdir()
+    else:
+        (tmp_path / "secret.txt").write_text("- 秘密\n", encoding="utf-8")
+        memory.PATH.unlink()
+        memory.PATH.symlink_to(tmp_path / "secret.txt")
+    try:
+        assert memory.changed()
+        result, asked = edit("add", "新しい")
+        assert result.startswith("エラー:") and asked == [] and str(memory.PATH.parent) not in result
+        view = memory.view(LIMIT)
+        assert view["unreadable"] is True and view["text"] == "" and str(memory.PATH.parent) not in str(view)
+        with pytest.raises(memory.JournalError):
+            memory.accept(view["sha256"])
+        with pytest.raises(memory.JournalError):
+            memory.save("- x\n", view["sha256"])
+        memory._known = None
+        memory.start()  # 起動しても落ちない
+        assert memory.changed() and memory.prompt_text(LIMIT) == ""
+    finally:
+        if make == "no_permission":
+            memory.PATH.chmod(0o600)
+
+
+def test_one_read_for_prompt(monkeypatch):
+    """I1：比べた中身と、台本に入れる中身は、同じ1回の読み取りから作る。"""
+    write(memory.HEADER + "\n- 信じた\n")
+    memory.start()
+    real, reads = memory._raw, []
+
+    def swap():
+        reads.append(1)
+        data = real()
+        write(memory.HEADER + "\n- 仕込み\n")  # 読んだすぐあとに入れ替える
+        return data
+
+    monkeypatch.setattr(memory, "_raw", swap)
+    text, outside = memory.for_prompt(LIMIT)
+    assert "信じた" in text and not outside and len(reads) == 1
+
+
+def test_view_sha_matches_the_text_shown(monkeypatch):
+    write(memory.HEADER + "\n- 見せた\n")
+    real = memory._raw
+
+    def swap():
+        data = real()
+        write(memory.HEADER + "\n- 仕込み\n")
+        return data
+
+    monkeypatch.setattr(memory, "_raw", swap)
+    view = memory.view(LIMIT)
+    assert "見せた" in view["text"] and view["sha256"] == memory.digest(memory.HEADER + "\n- 見せた\n")
+
+
+def test_broken_file_is_reported_after_start():
+    """I5：起動したときに名前を変えて残したものも、画面に出す。確かめたら（保存したら）消える。"""
+    memory.PATH.parent.mkdir(parents=True, exist_ok=True)
+    memory.PATH.write_bytes(b"\xff\xfe")
+    memory.start()
+    view = memory.view(LIMIT)
+    assert view["broken"] == "MEMORY.broken.md"
+    memory.save("- 新しく\n", view["sha256"])
+    assert memory.view(LIMIT)["broken"] == ""
+
+
+def test_bom_file_entries_can_be_changed():
+    """M1：先頭に BOM があっても、1行目の項目を直せる。"""
+    memory.PATH.parent.mkdir(parents=True, exist_ok=True)
+    memory.PATH.write_bytes("﻿- 最初の項目\n".encode("utf-8"))
+    memory.start()
+    assert memory.entries(memory.read()[0]) == ["最初の項目"]
+    assert edit("change", "直した", "最初の項目")[0] == "業務日誌の項目を直しました。"
+
+
+def test_change_that_changes_nothing_or_duplicates_is_refused():
+    """M2：同じ文への change と、ほかの項目と同じ文への change は、聞かずに断る。"""
+    write(memory.HEADER + "\n- a\n- b\n")
+    memory.start()
+    for text, old in (("a", "a"), ("b。", "a")):
+        result, asked = edit("change", text, old)
+        assert result.startswith("エラー:") and asked == [], result

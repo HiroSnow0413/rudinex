@@ -793,7 +793,7 @@ const S = {
   rootName: "workspace", folder: "", folders: [],  // 作業フォルダ（folder が空なら workspace そのもの）
   mcp: { servers: [], broken: null },  // つないだ外のサーバー（説明文とキーは来ない）
   memory: { entries: 0, changed: false },  // 業務日誌の項目の数と、Rudinex の外で変わったか（札に出す）
-  journal: null, journalEditing: false, journalMsg: "",  // 業務日誌のポップアップ（GET /memory の中身。キーは伏せてある）
+  journal: null, journalEditing: false, journalMsg: "", journalDraft: null,  // 業務日誌のポップアップ（GET /memory の中身。キーは伏せてある）。journalDraft は書きかけ（描き直しても、断られても消さない）
   project: null, projects: [],  // 手元のプロジェクト（workspace の外。project は、いま選んでいるもの）
   allowAll: false,        // 全て許可（承認を待たずに通す）
   confirmWrite: true,     // 書き込みを毎回確認する（［設定］で変える）
@@ -1017,7 +1017,7 @@ function select(id) {
 const partDialog = $("part-dialog");
 function openPart(id) {
   S.selected = id;
-  if (id === "memory") { S.journalEditing = false; S.journalMsg = ""; loadJournal(); }
+  if (id === "memory") { S.journalEditing = false; S.journalMsg = ""; S.journalDraft = null; loadJournal(); }
   if (!partDialog.open) {
     partDialog.append($("inspector"));
     partDialog.showModal();
@@ -1162,9 +1162,9 @@ async function loadJournal() {
 async function saveJournal() {
   const text = document.querySelector("#inspector .memory-text").value;
   const res = await api("/memory", { text, sha256: S.journal.sha256 }, true);
-  if (res.ok) { S.journalEditing = false; S.journalMsg = ""; return loadJournal(); }
+  if (res.ok) { S.journalEditing = false; S.journalMsg = ""; S.journalDraft = null; return loadJournal(); }
   S.journalMsg = res.message;
-  if (res.status === 409) await loadJournal();  // 開いたあとで変わった：今の中身を読み直して、編集し直してもらう
+  if (res.status === 409) { S.journalDraft = null; await loadJournal(); }  // 開いたあとで変わった：今の中身を読み直して、編集し直してもらう
   else renderInspector();
 }
 async function acceptJournal() {
@@ -1176,19 +1176,22 @@ function memoryPanel() {
   const j = S.journal, box = h("div", { class: "memory-panel" });
   if (!j) return box;
   const btn = (cls, text, onclick, primary = false) => h("button", { class: `btn ${primary ? "primary " : ""}${cls}`, type: "button", onclick }, text);
+  if (j.unreadable) return box.append(h("div", { class: "note warn" }, `業務日誌（${j.place}）が読めません（読む権限がない、フォルダになっている、リンクになっている、など）。`,
+    "Finder やエクスプローラーで直すまで、AI には送らず、書きもしません。")), box;
   if (j.changed) box.append(h("div", { class: "note warn" }, "業務日誌が、Rudinex の外で変わりました（コマンドやエディタで書き換えたなど）。",
     "中身を確かめて［このまま使う］を押すまで、AI には送りません。 ", btn("memory-accept", "このまま使う", acceptJournal)));
   if (j.broken) box.append(h("div", { class: "note warn" }, `前の業務日誌が読めなかったので、${j.broken} に名前を変えて残しました。`));
   if (S.journalEditing) {
     const area = h("textarea", { class: "memory-text", "aria-label": "業務日誌の中身", spellcheck: "false" });
-    area.value = j.text;
+    area.value = S.journalDraft ?? j.text;
+    area.addEventListener("input", () => { S.journalDraft = area.value; });
     box.append(area, h("p", { class: "hint" }, `上限（${fmt(j.limit)} 文字）を超えた分は、AI に送りません。キーや見えない文字（[U+…] の印）が残っていると保存できないので、その部分を消してください。`),
-      h("p", {}, btn("memory-save", "保存", saveJournal, true), " ", btn("memory-cancel", "やめる", () => { S.journalEditing = false; S.journalMsg = ""; renderInspector(); })));
+      h("p", {}, btn("memory-save", "保存", saveJournal, true), " ", btn("memory-cancel", "やめる", () => { S.journalEditing = false; S.journalMsg = ""; S.journalDraft = null; renderInspector(); })));
   } else {
     box.append(j.text.replace(/^# 業務日誌（Rudinex の Memory）\s*/, "").trim()
       ? h("pre", {}, j.text) : h("p", { class: "hint" }, "まだ何も書いていません。AI に「覚えて」と頼むか、［編集］で書いてください。"));
     box.append(h("p", {}, `${j.entries} 項目・${fmt(j.chars)} / ${fmt(j.limit)} 文字`, j.chars > j.limit ? "（上限を超えた分は、AI に送りません）" : ""),
-      h("p", { class: "hint" }, `置き場所：${j.place}`), h("p", {}, btn("memory-edit", "編集", () => { S.journalEditing = true; S.journalMsg = ""; renderInspector(); })));
+      h("p", { class: "hint" }, `置き場所：${j.place}`), h("p", {}, btn("memory-edit", "編集", () => { S.journalEditing = true; S.journalMsg = ""; S.journalDraft = null; renderInspector(); })));
   }
   if (S.journalMsg) box.append(h("div", { class: "note warn memory-msg" }, S.journalMsg));
   return box;
@@ -1692,6 +1695,7 @@ function renderState(st) {
   if (!items.length) messages.prepend(hintNode());  // 知らせを足したあとで（足すと消えるため）
   setRunning(st.running);
   if (st.pending_approvals.length) closePart();  // 接続し直したときも、承認の依頼を説明の裏に隠さない
+  room.journal = st.pending_approvals.some((req) => req.kind === "memory" && req.agent === "main");  // 日誌は、承認を待つ間も光ったまま
   for (const req of st.pending_approvals) { approvalCard(req); showAskBubble(req); }
   updateGuard();
   renderInspector();
@@ -1825,6 +1829,7 @@ const HANDLERS = {
   memory_changed() {
     S.memory = { ...S.memory, changed: true };
     updateMemoryTag();
+    loadJournal();  // 日誌を開いたままなら、新しい中身と［このまま使う］を出す
     addMsg(h("div", { class: "note warn" }, "業務日誌が Rudinex の外で変わったので、AI に送りませんでした。",
       h("button", { class: "btn", type: "button", onclick: () => openPart("memory") }, "業務日誌を確かめる")));
   },

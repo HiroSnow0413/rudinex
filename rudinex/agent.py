@@ -136,10 +136,12 @@ def run_agent(
     folder = "" if project or workspace.resolve() == rules.resolve() else workspace.name
     notes = ""  # 業務日誌。［ツール］で memory をオフにしたら、親にもサブエージェントにも入れない
     if any(d["name"] == "memory" for d in every):
-        if memory.changed():  # Rudinex の外で書き換えた。人が画面で確かめるまで入れない
+        notes, outside = memory.for_prompt(limits.get(settings, "memory_chars"))  # 比べるのと入れるのは、同じ1回の読み取りから
+        if outside:  # Rudinex の外で書き換えた（か、読めない）。人が画面で確かめるまで入れない
             if agent == "main":
                 say("memory_changed")
-        elif notes := memory.prompt_text(limits.get(settings, "memory_chars")):
+        elif notes:
+            seen.read[:] = [r for r in seen.read if r[0] != "業務日誌"]  # 毎ターン読むので、前のものと入れ替える
             seen.add("業務日誌", notes)  # その人の情報を、黙って外のサーバーに渡さないため
     system = brain.build_system_prompt(rules, folder=folder, with_agents=agent == "main" and "delegate" in given,
                                        with_skills="use_skill" in given, with_edit="edit_file" in given,

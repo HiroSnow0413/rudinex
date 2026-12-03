@@ -1517,3 +1517,21 @@ def test_memory_uses_the_limit(tmp_path):
 def test_memory_off_in_tools_screen(tmp_path):
     save_builtin(tmp_path, name="memory", description="", enabled=False, builtin_names=BUILTIN_NAMES)
     assert "memory" not in [d["name"] for d in declarations(tmp_path)]
+
+
+def test_memory_write_error_hides_home(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from rudinex import memory, store
+
+    def refuse(path, text):
+        raise PermissionError(13, "Permission denied", str(memory.PATH))
+
+    monkeypatch.setattr(store, "write_text", refuse)
+    out = run_tool("memory", {"action": "add", "text": "x"}, env(tmp_path))
+    assert out.startswith("エラー") and str(Path.home()) not in out and "~" in out
+
+
+def test_memory_args_must_be_text(tmp_path):
+    out = run_tool("memory", {"action": "add", "text": 123}, env(tmp_path))
+    assert out.startswith("エラー") and "文字" in out and "AttributeError" not in out

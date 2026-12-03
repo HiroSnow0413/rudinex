@@ -939,3 +939,14 @@ def test_sub_agent_reads_journal_without_rule(tmp_path):
     run_agent("x", [], **deps(tmp_path), call=call)
     sub_system, sub_tools, _ = seen[1]
     assert "memory" in [s["kind"] for s in sub_system] and MEMORY_RULE not in sub_system[0]["text"] and "memory" not in sub_tools
+
+
+def test_journal_is_kept_once_in_seen(tmp_path):
+    from rudinex import memory
+    journal(memory.HEADER + "\n- テストを先に書く\n")
+    memory.start()
+    systems, call = capture_systems()
+    seen = Seen()
+    for _ in range(3):
+        run_agent("x", [], **deps(tmp_path), call=call, seen=seen)
+    assert [label for label, _, _ in seen.read].count("業務日誌") == 1

@@ -811,6 +811,8 @@ def memory(env: ToolEnv, action: str, text: str = "", old: str = "") -> str:
     """業務日誌に書く（rudinex/memory.py）。書けるのは親だけ。いつも承認を聞く（確認なしの設定でも、全て許可でも）。"""
     if env.agent != "main":
         return "エラー: 業務日誌に書けるのは、親のエージェントだけです。"
+    if not all(isinstance(v, str) for v in (action, text, old)):
+        return "エラー: action、text、old は文字で渡してください。"
     result = journal.edit(action, text, old, limit=limits.get(env.settings, "memory_chars"), ask=lambda detail: env.ask("memory", detail))
     if result in journal.DONE.values():
         env.emit("memory_written", {"agent": env.agent, "action": action, "text": (text or "").strip(), "old": (old or "").strip()})
@@ -826,7 +828,10 @@ def _hide_place(text: str, env: ToolEnv) -> str:
         for place in {str(folder.resolve()), str(folder)} - {"."}:
             for form in (place.replace("\\", "\\\\"), place):  # Windows のエラーの文では、\ が2つになる
                 text = text.replace(form + os.sep, "").replace(form, ".")
-    return text
+    folder = journal.PATH.parent  # 業務日誌の置き場（作業フォルダの外。ユーザー名が入る）
+    for place in (str(folder.resolve()), str(folder)):
+        text = text.replace(place, journal.PLACE.rsplit("/", 1)[0])
+    return text.replace(str(Path.home()), "~")
 
 
 def run_tool(name: str, args: dict, env: ToolEnv) -> str:
