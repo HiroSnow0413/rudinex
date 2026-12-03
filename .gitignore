@@ -15,6 +15,7 @@ workspace/skills/*
 !workspace/skills/weather-app/
 !workspace/skills/todo-app/
 !workspace/skills/plan/
+!workspace/skills/commit-message/
 !workspace/agents/
 workspace/agents/*
 !workspace/agents/checker.md
