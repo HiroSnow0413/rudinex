@@ -1535,3 +1535,51 @@ def test_memory_write_error_hides_home(tmp_path, monkeypatch):
 def test_memory_args_must_be_text(tmp_path):
     out = run_tool("memory", {"action": "add", "text": 123}, env(tmp_path))
     assert out.startswith("エラー") and "文字" in out and "AttributeError" not in out
+
+
+# ── 言語（英語対応その1） ─────────────────────────────
+
+def english(text: str) -> bool:
+    from rudinex import lang
+    return bool(text) and lang.JAPANESE.search(text) is None
+
+
+def test_tool_results_in_english(tmp_path, monkeypatch):
+    monkeypatch.setenv("RUDINEX_LANG", "en")
+    (tmp_path / "a.csv").write_bytes(SJIS)
+    (tmp_path / "b.txt").write_text("abc\n", encoding="utf-8")
+    results = [
+        run_tool("write_file", {"path": "a.csv", "content": "x"}, env(tmp_path)),
+        run_tool("edit_file", {"path": "b.txt", "old_text": "zzz", "new_text": "y"}, env(tmp_path)),
+        run_tool("edit_file", {"path": "b.txt", "old_text": "", "new_text": "y"}, env(tmp_path)),
+        run_tool("read_file", {"path": "b.txt", "start_line": 5, "end_line": 2}, env(tmp_path)),
+        run_tool("use_skill", {"name": "none"}, env(tmp_path)),
+        run_tool("no_such_tool", {}, env(tmp_path)),
+    ]
+    for out in results:
+        assert out.startswith("Error: ") and english(out), out
+    assert english(run_tool("write_file", {"path": "c.txt", "content": "x"}, env(tmp_path)))
+    assert english(run_tool("write_file", {"path": "d.txt", "content": "x"}, env(tmp_path, approve=False)))
+    assert "UTF-8" in run_tool("read_file", {"path": "a.csv"}, env(tmp_path)) and "UTF-8 ではない" not in run_tool("read_file", {"path": "a.csv"}, env(tmp_path))
+    assert english(run_tool("list_files", {"path": "."}, env(tmp_path)).replace("a.csv", "").replace("b.txt", "").replace("c.txt", ""))
+
+
+def test_changed_while_asking_in_english(tmp_path, monkeypatch):
+    monkeypatch.setenv("RUDINEX_LANG", "en")
+    (tmp_path / "b.txt").write_text("abc\n", encoding="utf-8")
+
+    def meddle(kind, detail):
+        (tmp_path / "b.txt").write_text("changed\n", encoding="utf-8")
+        return True
+    e = ToolEnv(tmp_path, ask=meddle, settings={"confirm_write": True}, emit=lambda n, d: None)
+    out = run_tool("write_file", {"path": "b.txt", "content": "x"}, e)
+    assert out.startswith("Error: ") and english(out.replace("b.txt", ""))
+
+
+def test_memory_written_is_emitted_in_english(tmp_path, monkeypatch):
+    monkeypatch.setenv("RUDINEX_LANG", "en")
+    events = []
+    e = ToolEnv(tmp_path, ask=lambda kind, detail: True, settings={"confirm_write": False, "limits": {}},
+                emit=lambda name, data: events.append((name, data)))
+    assert english(run_tool("memory", {"action": "add", "text": "write tests first"}, e))
+    assert [name for name, _ in events] == ["memory_written"]

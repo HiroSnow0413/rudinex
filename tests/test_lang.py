@@ -16,6 +16,8 @@ ALLOWED: dict[tuple[str, str], str] = {
         "PROJECT_AGENTS_MD", "MEMORY_RULE", "MEMORY_HEAD", "OS_NAMES", "SKILLS_HEAD", "AGENTS_HEAD", "ANSWER_LINE")},
     ("agent.py", "COMPACT_RULES"): "3: 会話を縮める指示（言語の1行は t() で入れる）",
     ("agent.py", "SUMMARY_HEAD"): "3: 要約の頭（画面の正規表現も照らしている）",
+    ("agent.py", "LENGTH_LINE"): "3: 縮める指示の言語の1行（English でも日本語の指示の中の1行）",
+    ("agent.py", "transcript"): "3: 要約に送る記録の見出しの形（【】の置き換えは仕込み対策）",
     ("tools.py", "RULES_HEAD"): "3: スキルの手順書を囲む柵の文（測った）",
     ("tools.py", "RULES_TAIL"): "3: スキルの手順書を囲む柵の文（測った）",
     ("tools.py", "DECLARATIONS"): "3: 道具の説明書",
@@ -23,14 +25,14 @@ ALLOWED: dict[tuple[str, str], str] = {
     **{("mcp_servers.py", n): "3: MCP の結果と説明を囲む柵の文（測った）" for n in (
         "TOOL_HEAD", "TOOL_TAIL", "RESULT_HEAD", "RESULT_TAIL")},
     ("memory.py", "HEADER"): "4: 業務日誌のファイルの見出し（ファイルの中身）",
+    ("memory.py", "SENTENCE_ENDS"): "重なりを比べるときに除く句読点（文ではない）",
     ("safety.py", "INJECTION_PATTERNS"): "照らす相手が日本語の正規表現（仕込みの言い回し）",
     ("mcp_sample.py", "*"): "4: サンプルのサーバー",
     ("lang.py", "JAPANESE"): "日本語の文字を見つける正規表現",
     ("limits.py", "LIMITS"): "英語は同じ行の label_en と unit_en（test_limits の test_table_follows_lang が見る）",
 }
 # まだ英語にしていないファイル。Task 2〜5 で1つずつ消す
-TODO = {"agent.py", "folders.py", "mcp.py",
-        "mcp_servers.py", "memory.py", "parts.py", "safety.py", "tools.py"}
+TODO = {"folders.py", "mcp.py", "mcp_servers.py", "safety.py"}
 
 
 def _jp(node) -> bool:

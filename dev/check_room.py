@@ -24,7 +24,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 import rudinex.server
-from rudinex import brain, chatgpt, conversation, folders, mcp, mcp_servers, memory
+from rudinex import brain, chatgpt, conversation, folders, lang, mcp, mcp_servers, memory
 from rudinex.server import make_server
 
 OUT = Path(__file__).parent / "out"
@@ -3446,7 +3446,7 @@ def check_memory_write_glow(r: Room):
     assert r.page.locator(".part.journal-glow").count() == 1, "承認を待つ間に、日誌の光が消えた"
     r.page.click("#ask-bubble .ask-yes")
     assert wait_answer(box) is True
-    assert memory.edit(**args, old="", limit=4_000, ask=lambda d: True) == memory.DONE["add"]  # Rudinex が書いたもの（信じる）
+    assert memory.edit(**args, old="", limit=4_000, ask=lambda d: True) == lang.t(*memory.DONE["add"])  # Rudinex が書いたもの（信じる）
     r.emit("memory_written", **args, old="")
     r.emit("tool_end", name="memory", result="業務日誌に足しました。")
     r.until("document.querySelector('#messages').textContent.includes('業務日誌に書きました：テストを先に書いてから作る')", why="チャットに行が出ない")

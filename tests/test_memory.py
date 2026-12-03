@@ -307,3 +307,23 @@ def test_change_that_changes_nothing_or_duplicates_is_refused():
     for text, old in (("a", "a"), ("b。", "a")):
         result, asked = edit("change", text, old)
         assert result.startswith("エラー:") and asked == [], result
+
+
+def english(text: str) -> bool:
+    from rudinex import lang
+    return bool(text) and lang.JAPANESE.search(text) is None
+
+
+def test_memory_english_refusal_does_not_write(monkeypatch):
+    monkeypatch.setenv("RUDINEX_LANG", "en")
+    write(memory.HEADER + "\n- keep\n")
+    memory.start()
+    before = memory.PATH.read_bytes()
+    for args in [("add", ""), ("add", "x" * 201), ("add", "keep"), ("change", "new", "missing"), ("jump", "x")]:
+        result, asked = edit(*args)
+        assert result.startswith("Error: ") and english(result), result
+        assert asked == [] and memory.PATH.read_bytes() == before
+    result, asked = edit("add", "new item", answer=False)
+    assert english(result) and memory.PATH.read_bytes() == before
+    result, asked = edit("add", "new item")
+    assert english(result) and "- new item" in memory.PATH.read_text(encoding="utf-8")

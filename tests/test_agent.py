@@ -950,3 +950,28 @@ def test_journal_is_kept_once_in_seen(tmp_path):
     for _ in range(3):
         run_agent("x", [], **deps(tmp_path), call=call, seen=seen)
     assert [label for label, _, _ in seen.read].count("業務日誌") == 1
+
+
+def english(text: str) -> bool:
+    from rudinex import lang
+    return bool(text) and lang.JAPANESE.search(text) is None
+
+
+def test_kind_labels_follow_lang(monkeypatch):
+    from rudinex.agent import kind_label
+    assert kind_label("summary") == "会話の要約"
+    monkeypatch.setenv("RUDINEX_LANG", "en")
+    for kind in ("rules", "agents_md", "memory", "skills_index", "agents_index", "agent_prompt", "tools", "mcp_tools",
+                 "user", "assistant", "tool", "skill", "summary"):
+        assert english(kind_label(kind)), kind
+
+
+def test_compact_rules_follow_lang(tmp_path, monkeypatch):
+    seen_ja, seen_en = {}, {}
+    compact(done_turn(), [], CTX, **deps(tmp_path, []), auto=False, call=capture(seen_ja, "s"))
+    monkeypatch.setenv("RUDINEX_LANG", "en")
+    compact(done_turn(), [], CTX, **deps(tmp_path, []), auto=False, call=capture(seen_en, "s"))
+    ja, en = seen_ja["system"][0]["text"], seen_en["system"][0]["text"]
+    assert "英語で（in English）、2,000 字くらいまでにしてください。" in en and "日本語で、2,000 字" not in en
+    assert en.replace("英語で（in English）、2,000 字くらいまでにしてください。", "日本語で、2,000 字くらいまでにしてください。") == ja
+    assert english(seen_en["system"][0]["label"])

@@ -19,17 +19,26 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import safety, store
+from rudinex.lang import t
 
 PATH = Path.home() / ".config" / "rudinex" / "MEMORY.md"  # Rudinex のフォルダ（作業フォルダ）の外。AI のファイルの道具は届かない
 PLACE = "~/.config/rudinex/MEMORY.md"  # 画面とエラーの文に出す形（ユーザー名を出さない）
 HEADER = "# 業務日誌（Rudinex の Memory）"
 ITEM_CHARS = 200
-TOO_LONG = "（長すぎるので、ここから先は送っていません）"
-FULL = "日誌がいっぱいです。古いものを remove するか、似たものを change でまとめてから足してください。"
+# 文は（日本語, English）の組。使うときに t(*TOO_LONG) のように、そのときの言語を選ぶ
+TOO_LONG = ("（長すぎるので、ここから先は送っていません）", "(too long; the rest was not sent)")
+FULL = ("日誌がいっぱいです。古いものを remove するか、似たものを change でまとめてから足してください。",
+        "The journal is full. remove old items, or merge similar ones with change, before adding.")
 CHANGED = (f"エラー: 業務日誌が Rudinex の外で変わりました（{PLACE}）。"
-           "人が画面で中身を確かめるまで書けません。人に、部屋の業務日誌を開いて確かめるよう頼んでください。")
-CHANGED_WHILE_ASKING = "エラー: 承認を待つあいだに業務日誌が変わりました。書き込みをやめました。"
-DONE = {"add": "業務日誌に足しました。", "change": "業務日誌の項目を直しました。", "remove": "業務日誌から消しました。"}
+           "人が画面で中身を確かめるまで書けません。人に、部屋の業務日誌を開いて確かめるよう頼んでください。",
+           f"Error: the work journal was changed outside Rudinex ({PLACE}). "
+           "It cannot be written until the person checks it on the screen. Ask them to open the work journal in the room and check it.")
+CHANGED_WHILE_ASKING = ("エラー: 承認を待つあいだに業務日誌が変わりました。書き込みをやめました。",
+                        "Error: the work journal changed while waiting for approval. Nothing was written.")
+DONE = {"add": ("業務日誌に足しました。", "Added to the work journal."),
+        "change": ("業務日誌の項目を直しました。", "Changed the item in the work journal."),
+        "remove": ("業務日誌から消しました。", "Removed from the work journal.")}
+SENTENCE_ENDS = "。.．!！?？"  # 重なりを比べるときに、終わりから除く句読点
 
 _lock = threading.Lock()  # 書き換えを1つずつにする（AI の道具と、人の保存）
 # Rudinex が最後に信じた中身の SHA-256。None はまだ何も信じていない。
@@ -66,7 +75,7 @@ def _known_path() -> Path:
 def _raw() -> bytes | None:
     """ファイルのそのままのバイト。なければ None。読めない（権限がない、フォルダ、リンク）なら OSError。"""
     if PATH.is_symlink():  # リンクの先（ほかの秘密のファイルかもしれない）は読まない
-        raise OSError("リンクです")
+        raise OSError(t("リンクです", "It is a link"))
     try:
         fd = os.open(PATH, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
     except FileNotFoundError:
@@ -151,15 +160,18 @@ def accept(sha256: str) -> None:
     with _lock:
         look = _look()
         if look.sha == UNREADABLE:
-            raise JournalError(UNREADABLE_TEXT)
+            raise JournalError(t(*UNREADABLE_TEXT))
         if sha256 != look.sha:
-            raise Stale("業務日誌が、画面に出したあとで変わりました。読み直してから確かめてください。")
+            raise Stale(t("業務日誌が、画面に出したあとで変わりました。読み直してから確かめてください。",
+                          "The work journal changed after it was shown. Reload it, then check it."))
         _trust(sha256)
         _broken = ""
 
 
 UNREADABLE_TEXT = (f"業務日誌（{PLACE}）が読めません（読む権限がない、フォルダになっている、リンクになっている、など）。"
-                   "Finder やエクスプローラーで直してください。")
+                   "Finder やエクスプローラーで直してください。",
+                   f"Cannot read the work journal ({PLACE}) (no permission, it is a folder, it is a link, etc.). "
+                   "Fix it in Finder or File Explorer.")
 
 
 def _cut(text: str, limit: int) -> str:
@@ -173,7 +185,7 @@ def _cut(text: str, limit: int) -> str:
         if size > limit:
             break
         kept.append(line)
-    return "".join(kept).rstrip() + "\n" + TOO_LONG
+    return "".join(kept).rstrip() + "\n" + t(*TOO_LONG)
 
 
 def for_prompt(limit: int) -> tuple[str, bool]:
@@ -194,53 +206,64 @@ def _refusal(text: str) -> str | None:
     try:
         text.encode("utf-8")
     except UnicodeEncodeError:
-        return "UTF-8 で書けない文字が入っています。"
+        return t("UTF-8 で書けない文字が入っています。", "It contains characters that cannot be written as UTF-8.")
     if safety.redact(text)[0] != text:
-        return "キーやトークンのような文字が入っています。秘密は日誌に書けません。"
+        return t("キーやトークンのような文字が入っています。秘密は日誌に書けません。",
+                 "It contains something that looks like a key or token. Secrets cannot go in the journal.")
     codes = safety.reveal(text)[1]
     if codes:
-        return f"見えない文字が入っています（{', '.join(codes)}）。"
+        return t(f"見えない文字が入っています（{', '.join(codes)}）。", f"It contains invisible characters ({', '.join(codes)}).")
     if safety.MARK.search(text) or safety.REDACTED in text:
-        return "見えない文字の印（[U+…]）か、伏せたキーの跡（[伏せたキー]）が残っています。その部分を消してください。"
+        return t("見えない文字の印（[U+…]）か、伏せたキーの跡（[伏せたキー]）が残っています。その部分を消してください。",
+                 f"It still contains a mark for an invisible character ([U+…]) or a hidden key ({safety.REDACTED}). Remove that part.")
     return None
 
 
 def _check_args(action: str, text: str, old: str) -> str | None:
     if action not in DONE:
-        return "action は add（足す）、change（直す）、remove（消す）のどれかにしてください。"
+        return t("action は add（足す）、change（直す）、remove（消す）のどれかにしてください。", "action must be add, change or remove.")
     if action == "add" and old:
-        return "add には old を付けません（直すときは change）。"
+        return t("add には old を付けません（直すときは change）。", "add does not take old (use change to edit an item).")
     if action != "add" and not old.strip():
-        return f"{action} には old（日誌にある今の項目と同じ文）を付けてください。"
+        return t(f"{action} には old（日誌にある今の項目と同じ文）を付けてください。",
+                 f"{action} needs old (the same text as the current item in the journal).")
     if action == "remove":
         return None
     if not text.strip():
-        return "text（日誌に書く1項目）が空です。"
+        return t("text（日誌に書く1項目）が空です。", "text (the item to write in the journal) is empty.")
     if re.search(r"[\r\n\x0b\x0c\x1c-\x1e\x85  ]", text):
-        return "1項目は1行で書いてください（改行は入れられません）。"
+        return t("1項目は1行で書いてください（改行は入れられません）。", "Write each item on one line (no line breaks).")
     if len(text.strip()) > ITEM_CHARS:
-        return f"1項目は {ITEM_CHARS} 文字までです（今は {len(text.strip())} 文字）。短くまとめてください。"
+        return t(f"1項目は {ITEM_CHARS} 文字までです（今は {len(text.strip())} 文字）。短くまとめてください。",
+                 f"An item can be up to {ITEM_CHARS} characters (now {len(text.strip())}). Make it shorter.")
     return _refusal(text)
 
 
 def _same(text: str) -> str:
     """重なりを比べる形：空白と、終わりの句読点を除く（「書く」と「書く。」を同じとみなす）。"""
-    return re.sub(r"\s+", "", text).rstrip("。.．!！?？")
+    return re.sub(r"\s+", "", text).rstrip(SENTENCE_ENDS)
+
+
+class _Refused(Exception):
+    """_after が書けないと決めた。文は AI に返す「エラー: …」。"""
 
 
 def _after(before: str, action: str, text: str, old: str) -> str:
-    """書いたあとの日誌。書けなければ「エラー: …」で始まる文。"""
+    """書いたあとの日誌。書けなければ _Refused。"""
     lines = _lines(before)
     found = [i for i, line in enumerate(lines) if line.startswith("- ") and line[2:].strip() == old.strip()]
     if action == "add":
         if _same(text) in {_same(e) for e in entries(before)}:
-            return "エラー: 同じ項目がもうあります。言い方を変えたいときは change で直してください。"
+            raise _Refused(t("エラー: 同じ項目がもうあります。言い方を変えたいときは change で直してください。",
+                             "Error: the same item already exists. To change the wording, use change."))
         head = before if before else HEADER + "\n"
         return head + ("" if head.endswith("\n") else "\n") + f"- {text}\n"
     if not found:
-        return f"エラー: 「{old.strip()[:60]}」という項目が日誌にありません。日誌の項目と同じ文を old に書いてください。"
+        raise _Refused(t(f"エラー: 「{old.strip()[:60]}」という項目が日誌にありません。日誌の項目と同じ文を old に書いてください。",
+                         f"Error: there is no item \"{old.strip()[:60]}\" in the journal. Write the same text as the journal item in old."))
     if len(found) > 1:
-        return f"エラー: 「{old.strip()[:60]}」という項目が {len(found)} つあります。1つずつ直せないので、人に画面で直すよう頼んでください。"
+        raise _Refused(t(f"エラー: 「{old.strip()[:60]}」という項目が {len(found)} つあります。1つずつ直せないので、人に画面で直すよう頼んでください。",
+                         f"Error: there are {len(found)} items \"{old.strip()[:60]}\". They cannot be edited one by one, so ask the person to fix them on the screen."))
     line = lines[found[0]]
     end = line[len(line.rstrip("\r\n")):]
     lines[found[0]] = f"- {text}{end}" if action == "change" else ""
@@ -252,36 +275,40 @@ def edit(action: str, text: str, old: str, *, limit: int, ask: Callable[[dict], 
     text, old = (text or "").strip(), old or ""
     problem = _check_args(action, text, old)
     if problem:
-        return "エラー: " + problem
+        return t("エラー: ", "Error: ") + problem
     broken = _broken
     look = _look()
     if look.sha == UNREADABLE:
-        return "エラー: " + UNREADABLE_TEXT
+        return t("エラー: ", "Error: ") + t(*UNREADABLE_TEXT)
     if _outside(look):
-        return CHANGED
+        return t(*CHANGED)
     if _broken != broken:
-        return f"エラー: 業務日誌が UTF-8 で読めなかったので、{_broken} に名前を変えて残しました。もう一度書いてください。"
+        return t(f"エラー: 業務日誌が UTF-8 で読めなかったので、{_broken} に名前を変えて残しました。もう一度書いてください。",
+                 f"Error: the work journal could not be read as UTF-8, so it was kept under the name {_broken}. Write it again.")
     before = look.text
     if action == "change":
         if _same(text) == _same(old):
-            return "エラー: text が old と同じです。直すことがないので、書きませんでした。"
+            return t("エラー: text が old と同じです。直すことがないので、書きませんでした。",
+                     "Error: text is the same as old. There is nothing to change, so nothing was written.")
         if _same(text) in {_same(e) for e in entries(before) if e != old.strip()}:
-            return "エラー: 同じ意味の項目がもうあります。直すかわりに、古いほうを remove してください。"
-    after = _after(before, action, text, old)
-    if after.startswith("エラー: "):
-        return after
+            return t("エラー: 同じ意味の項目がもうあります。直すかわりに、古いほうを remove してください。",
+                     "Error: an item with the same meaning already exists. Instead of changing this one, remove the old one.")
+    try:
+        after = _after(before, action, text, old)
+    except _Refused as e:
+        return str(e)
     if len(after) > limit and len(after) > len(before):
-        return FULL
-    danger = [f"指示のような文があります（{f['match']}）" for f in safety.inspect(text)[1] if f["kind"] == "injection"]
+        return t(*FULL)
+    danger = [t(f"指示のような文があります（{f['match']}）", f"It contains text that looks like an instruction ({f['match']})") for f in safety.inspect(text)[1] if f["kind"] == "injection"]
     detail = {"action": action, "text": text, "old": old.strip(), "diff": safety.make_diff("MEMORY.md", before, after), "danger": danger}
     if not ask(detail):
-        return "ユーザーが書き込みを拒否しました。"
+        return t("ユーザーが書き込みを拒否しました。", "The user declined the write.")
     with _lock:
         if _look().sha != look.sha:
-            return CHANGED_WHILE_ASKING
+            return t(*CHANGED_WHILE_ASKING)
         store.write_text(PATH, after)
         _trust(digest(after))
-    return DONE[action]
+    return t(*DONE[action])
 
 
 def save(text: str, sha256: str) -> None:
@@ -291,9 +318,10 @@ def save(text: str, sha256: str) -> None:
     with _lock:
         look = _look()
         if look.sha == UNREADABLE:
-            raise JournalError(UNREADABLE_TEXT)
+            raise JournalError(t(*UNREADABLE_TEXT))
         if sha256 != look.sha:
-            raise Stale("業務日誌が、画面で開いたあとで変わりました。読み直してから直してください。")
+            raise Stale(t("業務日誌が、画面で開いたあとで変わりました。読み直してから直してください。",
+                          "The work journal changed after you opened it. Reload it, then edit it."))
         if problem:
             raise JournalError(problem)
         store.write_text(PATH, text)

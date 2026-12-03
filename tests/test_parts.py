@@ -576,3 +576,22 @@ def test_broken_link_does_not_break_the_list(tmp_path):
     (tmp_path / "agents").mkdir()
     (tmp_path / "agents/loop.md").symlink_to(tmp_path / "agents/loop.md")
     assert set(load_skills(tmp_path)) == {"w"} and load_agents(tmp_path) == {}
+
+
+def english(text: str) -> bool:
+    from rudinex import lang
+    return bool(text) and lang.JAPANESE.search(text) is None
+
+
+def test_parts_errors_in_english(tmp_path, monkeypatch):
+    monkeypatch.setenv("RUDINEX_LANG", "en")
+    with pytest.raises(PartError) as e:
+        save_skill(tmp_path, name="Weather", description="d", body="", icon="", create=True)
+    assert english(e.value.message)
+    save_skill(tmp_path, name="w", description="d", body="", icon="", create=True)
+    with pytest.raises(PartError) as e:
+        save_skill(tmp_path, name="w", description="d", body="", icon="", create=True)
+    assert english(e.value.message)
+    with pytest.raises(PartError) as e:
+        save_skill(tmp_path, name="w", description="", body="", icon="", create=False)
+    assert english(e.value.message)

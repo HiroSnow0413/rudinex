@@ -29,6 +29,7 @@ import shutil
 from pathlib import Path
 
 from rudinex.safety import SandboxError, resolve_in_workspace, secret_file
+from rudinex.lang import t
 
 # 名前は Agent Skills の決まり（英小文字と数字とハイフン。ハイフンは最初と最後に置けず、2つ続けられない）。
 # 名前からフォルダの場所を作るので、ほかの文字は受け付けない
@@ -36,10 +37,13 @@ NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 MAX_DESCRIPTION = 1024
 FRONTMATTER = re.compile(r"---\n(.*?)\n---[ \t]*(?:\n|$)", re.DOTALL)
 MAX_FILES = 200  # ponytail: スキルのフォルダの中のファイルは 200 個まで数える。大きなフォルダを毎回すべて見ないため
-RULE = "英小文字（a〜z）と数字とハイフン（-）で 64 文字まで。ハイフンは最初と最後に置けず、2つ続けられません"
+RULE = ("英小文字（a〜z）と数字とハイフン（-）で 64 文字まで。ハイフンは最初と最後に置けず、2つ続けられません",
+        "up to 64 lowercase letters (a-z), digits and hyphens (-); a hyphen cannot come first or last, or twice in a row")
 YAML_WORDS = {"y", "n", "yes", "no", "on", "off", "true", "false", "null"}  # 引用符なしで書くと、文字でなくなる言葉
-LINKED = "workspace の外（リンクの先）にあるので、ここでは書き換えも削除もできません。"
-NOT_READ = "（workspace の外を指すリンクか、秘密のファイルの名前なので、読みません）"
+LINKED = ("workspace の外（リンクの先）にあるので、ここでは書き換えも削除もできません。",
+          "It is outside the workspace (behind a link), so it cannot be changed or deleted here.")
+NOT_READ = ("（workspace の外を指すリンクか、秘密のファイルの名前なので、読みません）",
+            "(not read: it is a link to outside the workspace, or has the name of a secret file)")
 AGENT_KEYS = ("name", "description", "tools", "model", "icon")  # サブエージェントで Rudinex が読み書きする項目
 # Claude Code の道具の名前 → Rudinex の道具の名前（Claude Code から持ち込んだサブエージェントのため）
 CLAUDE_TOOLS = {"Read": "read_file", "Write": "write_file", "Edit": "edit_file", "MultiEdit": "edit_file",
@@ -201,7 +205,7 @@ def read_part(root: Path, file: Path) -> str | None:
 def _read_skill(root: Path, file: Path, folder: Path | None) -> dict:
     text = read_part(root, file)
     outside = text is None
-    meta, raw, body = ({"description": NOT_READ}, [], NOT_READ) if outside else split_frontmatter(text)
+    meta, raw, body = ({"description": t(*NOT_READ)}, [], t(*NOT_READ)) if outside else split_frontmatter(text)
     metadata = meta.get("metadata", {})
     icon = metadata.get("icon", "")
     return {
@@ -240,36 +244,43 @@ def _inside(root: Path, rel: str) -> Path:
     try:
         return resolve_in_workspace(root, rel)
     except SandboxError:
-        raise PartError(400, LINKED) from None
+        raise PartError(400, t(*LINKED)) from None
 
 
-def _check(noun: str, name: str, description: str, create: bool, old: dict | None) -> str:
-    """名前と説明を確かめ、1行にした説明を返す。noun は「スキル」や「サブエージェント」。"""
+def _check(noun: tuple[str, str], name: str, description: str, create: bool, old: dict | None) -> str:
+    """名前と説明を確かめ、1行にした説明を返す。noun は（「スキル」, "skill"）のような組。"""
     if not valid_name(name):
-        raise PartError(400, f"名前は、{RULE}。" if create else
-                        f"「{name}」は名前の決まり（{RULE}）に合わないので、ここでは保存できません。"
-                        "ファイルやフォルダの名前と、中の name: を直してから、開き直してください。")
+        if create:
+            raise PartError(400, t(f"名前は、{RULE[0]}。", f"Name: {RULE[1]}."))
+        raise PartError(400, t(f"「{name}」は名前の決まり（{RULE[0]}）に合わないので、ここでは保存できません。"
+                               "ファイルやフォルダの名前と、中の name: を直してから、開き直してください。",
+                               f"\"{name}\" does not follow the naming rule ({RULE[1]}), so it cannot be saved here. "
+                               "Fix the file or folder name and the name: inside, then open it again."))
     description = re.sub(r"\s*\n\s*", " ", description).strip()  # 一覧の1行になるので、改行は空白に直す
     if not 1 <= len(description) <= MAX_DESCRIPTION:
-        raise PartError(400, f"説明は 1〜{MAX_DESCRIPTION} 文字で書いてください。AI はこの説明を読んで、{noun}を使うかを決めます。")
+        raise PartError(400, t(f"説明は 1〜{MAX_DESCRIPTION} 文字で書いてください。AI はこの説明を読んで、{noun[0]}を使うかを決めます。",
+                               f"Write a description of 1 to {MAX_DESCRIPTION} characters. The AI reads it to decide whether to use the {noun[1]}."))
     if create and old:
-        raise PartError(409, f"{name} という{noun}はもうあります。")
+        raise PartError(409, t(f"{name} という{noun[0]}はもうあります。", f"A {noun[1]} named {name} already exists."))
     if not create and not old:
-        raise PartError(404, f"{name} という{noun}はありません。ほかの画面で消されたのかもしれません。")
+        raise PartError(404, t(f"{name} という{noun[0]}はありません。ほかの画面で消されたのかもしれません。",
+                               f"There is no {noun[1]} named {name}. It may have been deleted in another window."))
     return description
 
 
 def save_skill(root: Path, *, name: str, description: str, body: str, icon: str, create: bool) -> None:
     """スキルを root/skills/<name>/SKILL.md に書く。create なら新しく作り、そうでなければ書き換える。"""
     old = load_skills(root).get(name) if valid_name(name) else None
-    description = _check("スキル", name, description, create, old)
+    description = _check(("スキル", "skill"), name, description, create, old)
     if old and (old["outside"] or (old["dir"] or old["path"]).is_symlink()):
-        raise PartError(400, LINKED)  # 書くと、リンクの先と別のスキルになってしまう
+        raise PartError(400, t(*LINKED))  # 書くと、リンクの先と別のスキルになってしまう
     folder = root / "skills" / name
     if (old is None or old["legacy"]) and (folder.exists() or folder.is_symlink()):
         # SKILL.md のないフォルダや、大文字と小文字だけが違うフォルダに混ぜない（消すときに、中のほかのファイルまで消えるため）
-        raise PartError(409, f"skills の中に、{name} というフォルダがもうあります（大文字と小文字だけが違うものも同じとみなします）。"
-                             "別の名前にするか、そのフォルダを片づけてください。")
+        raise PartError(409, t(f"skills の中に、{name} というフォルダがもうあります（大文字と小文字だけが違うものも同じとみなします）。"
+                               "別の名前にするか、そのフォルダを片づけてください。",
+                               f"skills already has a folder named {name} (names that differ only in upper and lower case count as the same). "
+                               "Choose another name, or move that folder away."))
     target = _inside(root, f"skills/{name}/SKILL.md")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(join_frontmatter(name, description, old["raw"] if old else [], icon, body), encoding="utf-8")
@@ -281,11 +292,12 @@ def delete_skill(root: Path, name: str) -> None:
     """スキルを消す。フォルダの形なら、中のファイルごと消す。"""
     skill = load_skills(root).get(name)
     if skill is None:
-        raise PartError(404, f"{name} というスキルはありません。ほかの画面で消されたのかもしれません。")
+        raise PartError(404, t(f"{name} というスキルはありません。ほかの画面で消されたのかもしれません。",
+                               f"There is no skill named {name}. It may have been deleted in another window."))
     while skill is not None:
         path = skill["dir"] or skill["path"]
         if path.is_symlink():
-            raise PartError(400, LINKED)
+            raise PartError(400, t(*LINKED))
         _inside(root, path.relative_to(root).as_posix())
         if skill["dir"]:
             shutil.rmtree(path)
@@ -333,7 +345,7 @@ def load_agents(root: Path) -> dict[str, dict]:
         if not path.is_file() or path.name.startswith("."):  # macOS が作る「._名前」のファイルなどは、サブエージェントではない
             continue
         text = read_part(root, path)
-        meta, raw, body = ({"description": NOT_READ}, [], NOT_READ) if text is None else split_frontmatter(text, AGENT_KEYS)
+        meta, raw, body = ({"description": t(*NOT_READ)}, [], t(*NOT_READ)) if text is None else split_frontmatter(text, AGENT_KEYS)
         icon = meta.get("icon", "")
         agents[path.stem] = {
             "description": meta.get("description", ""),
@@ -367,13 +379,15 @@ def join_agent(name: str, description: str, tools: list[str], model: str, icon: 
 def save_agent(root: Path, *, name: str, description: str, body: str, icon: str, tools: list[str], model: str, create: bool) -> None:
     """サブエージェントを root/agents/<name>.md に書く。create なら新しく作り、そうでなければ書き換える。"""
     old = load_agents(root).get(name) if valid_name(name) else None
-    description = _check("サブエージェント", name, description, create, old)
+    description = _check(("サブエージェント", "sub-agent"), name, description, create, old)
     if old and old["path"].is_symlink():
-        raise PartError(400, LINKED)
+        raise PartError(400, t(*LINKED))
     path = root / "agents" / f"{name}.md"
     if old is None and (path.exists() or path.is_symlink()):  # 大文字と小文字だけが違うファイルを上書きしない
-        raise PartError(409, f"agents の中に、{name}.md というファイルがもうあります（大文字と小文字だけが違うものも同じとみなします）。"
-                             "別の名前にしてください。")
+        raise PartError(409, t(f"agents の中に、{name}.md というファイルがもうあります（大文字と小文字だけが違うものも同じとみなします）。"
+                               "別の名前にしてください。",
+                               f"agents already has a file named {name}.md (names that differ only in upper and lower case count as the same). "
+                               "Choose another name."))
     target = _inside(root, f"agents/{name}.md")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(join_agent(name, description, tools, model, icon, old["raw"] if old else [], body), encoding="utf-8")
@@ -382,9 +396,10 @@ def save_agent(root: Path, *, name: str, description: str, body: str, icon: str,
 def delete_agent(root: Path, name: str) -> None:
     agent = load_agents(root).get(name)
     if agent is None:
-        raise PartError(404, f"{name} というサブエージェントはありません。ほかの画面で消されたのかもしれません。")
+        raise PartError(404, t(f"{name} というサブエージェントはありません。ほかの画面で消されたのかもしれません。",
+                               f"There is no sub-agent named {name}. It may have been deleted in another window."))
     if agent["path"].is_symlink():
-        raise PartError(400, LINKED)
+        raise PartError(400, t(*LINKED))
     _inside(root, f"agents/{agent['path'].name}").unlink()
 
 
@@ -425,10 +440,10 @@ def load_builtin(root: Path) -> dict[str, dict]:
 def save_builtin(root: Path, *, name: str, description: str, enabled: bool, builtin_names: list[str]) -> None:
     """最初からある道具の説明とオン・オフを書く。説明が空でオンなら、元に戻す（ファイルから消す）。"""
     if name not in builtin_names:
-        raise PartError(404, f"{name} という、最初からある道具はありません。")
+        raise PartError(404, t(f"{name} という、最初からある道具はありません。", f"There is no built-in tool named {name}."))
     description = description.strip()
     if len(description) > MAX_DESCRIPTION:
-        raise PartError(400, f"説明は {MAX_DESCRIPTION} 文字までにしてください。")
+        raise PartError(400, t(f"説明は {MAX_DESCRIPTION} 文字までにしてください。", f"Keep the description to {MAX_DESCRIPTION} characters."))
     data = load_builtin(root)
     entry = {**({"description": description} if description else {}), **({} if enabled else {"enabled": False})}
     if entry:
@@ -442,12 +457,14 @@ def save_builtin(root: Path, *, name: str, description: str, enabled: bool, buil
 
 def _check_params(parameters) -> None:
     if not isinstance(parameters, dict) or len(parameters) > MAX_PARAMS:
-        raise PartError(400, f"引数は {MAX_PARAMS} 個までです。")
+        raise PartError(400, t(f"引数は {MAX_PARAMS} 個までです。", f"Up to {MAX_PARAMS} arguments."))
     for key, value in parameters.items():
         if not PARAM_NAME.fullmatch(key) or key == "tools":
-            raise PartError(400, f"引数の名前（{key}）は、英小文字で始め、英小文字と数字と _ で 32 文字までにしてください（tools は使えません）。")
+            raise PartError(400, t(f"引数の名前（{key}）は、英小文字で始め、英小文字と数字と _ で 32 文字までにしてください（tools は使えません）。",
+                                   f"An argument name ({key}) must start with a lowercase letter and use up to 32 lowercase letters, digits and _ (tools cannot be used)."))
         if not isinstance(value, str) or len(value) > 200:
-            raise PartError(400, f"引数 {key} の説明は、200 文字までの文字にしてください。")
+            raise PartError(400, t(f"引数 {key} の説明は、200 文字までの文字にしてください。",
+                                   f"The description of argument {key} must be a string of up to 200 characters."))
 
 
 def check_template(command, parameters: dict) -> list[str]:
@@ -459,32 +476,36 @@ def check_template(command, parameters: dict) -> list[str]:
     - プログラムは、名前（wc）か、{tools}/…か、絶対パス。作業フォルダの中のファイルは、AI が書き換えられるため
     """
     if not isinstance(command, str) or not command.strip():
-        raise PartError(400, "コマンドのひな形を書いてください（例：wc -l {path}）。")
+        raise PartError(400, t("コマンドのひな形を書いてください（例：wc -l {path}）。", "Write a command template (for example: wc -l {path})."))
     if len(command) > MAX_COMMAND:
-        raise PartError(400, f"コマンドのひな形は {MAX_COMMAND} 文字までです。")
+        raise PartError(400, t(f"コマンドのひな形は {MAX_COMMAND} 文字までです。", f"A command template can be up to {MAX_COMMAND} characters."))
     try:
         words = shlex.split(command)
     except ValueError:
-        raise PartError(400, "コマンドのひな形の引用符が閉じていません。") from None
+        raise PartError(400, t("コマンドのひな形の引用符が閉じていません。", "A quote in the command template is not closed.")) from None
     program = words[0] if words else ""
     if ("/" in program or "\\" in program) and not (program.startswith(("{tools}", "/")) or os.path.isabs(program)):
-        raise PartError(400, "動かすプログラムは、名前（例：wc）か、{tools}/…（workspace/tools/ の中）か、絶対パスで書いてください。"
-                             "作業フォルダの中のファイルは、AI が書き換えられるためです。")
+        raise PartError(400, t("動かすプログラムは、名前（例：wc）か、{tools}/…（workspace/tools/ の中）か、絶対パスで書いてください。"
+                               "作業フォルダの中のファイルは、AI が書き換えられるためです。",
+                               "Write the program to run as a name (for example: wc), as {tools}/… (inside workspace/tools/), or as an absolute path. "
+                               "Files in the work folder can be changed by the AI."))
     used = set()
     for i, word in enumerate(words):
         for name in PLACEHOLDER.findall(word):
             if name == "tools":
                 continue
             if name not in parameters:
-                raise PartError(400, f"ひな形の {{{name}}} は、引数にありません。")
+                raise PartError(400, t(f"ひな形の {{{name}}} は、引数にありません。", f"{{{name}}} in the template is not an argument."))
             if word != f"{{{name}}}":
-                raise PartError(400, f"{{{name}}} は、語の一部には書けません（{word}）。前後をスペースで区切って、1つの語にしてください。")
+                raise PartError(400, t(f"{{{name}}} は、語の一部には書けません（{word}）。前後をスペースで区切って、1つの語にしてください。",
+                                       f"{{{name}}} cannot be part of a word ({word}). Put spaces around it so it is a word by itself."))
             if i == 0:
-                raise PartError(400, "最初の語（動かすプログラム）に、引数は使えません。")
+                raise PartError(400, t("最初の語（動かすプログラム）に、引数は使えません。", "The first word (the program to run) cannot use an argument."))
             used.add(name)
     unused = [p for p in parameters if p not in used]
     if unused:
-        raise PartError(400, f"引数 {', '.join(unused)} が、ひな形で使われていません。")
+        raise PartError(400, t(f"引数 {', '.join(unused)} が、ひな形で使われていません。",
+                               f"The arguments {', '.join(unused)} are not used in the template."))
     return words
 
 
@@ -516,18 +537,20 @@ def save_custom_tool(root: Path, *, name: str, description: str, parameters: dic
                      create: bool, reserved: list[str]) -> None:
     """新しい道具を root/tools/<name>.json に書く。reserved は、最初からある道具の名前。"""
     if name in reserved or name == "builtin":
-        raise PartError(409, f"{name} は、最初からある道具の名前なので使えません。")
+        raise PartError(409, t(f"{name} は、最初からある道具の名前なので使えません。", f"{name} is the name of a built-in tool, so it cannot be used."))
     if valid_name(name) and not name[0].isalpha():
-        raise PartError(400, "道具の名前は、英字で始めてください（AI に渡す道具の名前の決まり）。")
+        raise PartError(400, t("道具の名前は、英字で始めてください（AI に渡す道具の名前の決まり）。",
+                               "Start the tool name with a letter (a rule for tool names given to the AI)."))
     old = load_custom_tools(root).get(name) if valid_name(name) else None
-    description = _check("道具", name, description, create, old)
+    description = _check(("道具", "tool"), name, description, create, old)
     _check_params(parameters)
     check_template(command, parameters)
     path = root / "tools" / f"{name}.json"
     if old and old["path"].is_symlink():
-        raise PartError(400, LINKED)
+        raise PartError(400, t(*LINKED))
     if old is None and (path.exists() or path.is_symlink()):
-        raise PartError(409, f"tools の中に、{name}.json というファイルがもうあります（大文字と小文字だけが違うものも同じとみなします）。")
+        raise PartError(409, t(f"tools の中に、{name}.json というファイルがもうあります（大文字と小文字だけが違うものも同じとみなします）。",
+                               f"tools already has a file named {name}.json (names that differ only in upper and lower case count as the same)."))
     target = _inside(root, f"tools/{name}.json")
     target.parent.mkdir(parents=True, exist_ok=True)
     data = {"name": name, "description": description, "parameters": parameters, "command": command, "icon": icon}
@@ -537,7 +560,8 @@ def save_custom_tool(root: Path, *, name: str, description: str, parameters: dic
 def delete_custom_tool(root: Path, name: str) -> None:
     tool = load_custom_tools(root).get(name)
     if tool is None:
-        raise PartError(404, f"{name} という道具はありません。最初からある道具は消せません（オフにはできます）。")
+        raise PartError(404, t(f"{name} という道具はありません。最初からある道具は消せません（オフにはできます）。",
+                               f"There is no tool named {name}. Built-in tools cannot be deleted (you can turn them off)."))
     if tool["path"].is_symlink():
-        raise PartError(400, LINKED)
+        raise PartError(400, t(*LINKED))
     _inside(root, f"tools/{tool['path'].name}").unlink()

@@ -213,7 +213,7 @@ def build_system_prompt(workspace: Path, folder: str = "", with_agents: bool = F
             sections.append({"kind": "agents_md", "label": t(f"AGENTS.md（{name}）", f"AGENTS.md ({name})"), "text": text})
     elif agents_md.is_file():
         text = read_part(workspace, agents_md)
-        sections.append({"kind": "agents_md", "label": "AGENTS.md", "text": NOT_READ if text is None else text})
+        sections.append({"kind": "agents_md", "label": "AGENTS.md", "text": t(*NOT_READ) if text is None else text})
     if memory:  # AGENTS.md（人が書いた決まり）のあと。基本ルールより下に置く
         sections.append({"kind": "memory", "label": t("業務日誌（Memory）", "Work journal (Memory)"), "text": MEMORY_HEAD.format(text=memory)})
     skills = load_skills(workspace) if with_skills else {}
