@@ -1,12 +1,12 @@
-"""Rudinex を裏で起動・停止・起動し直しするスクリプト（開発用。macOS と Linux）。
+"""Script that starts, stops and restarts Rudinex in the background (for development; macOS and Linux).
 
-  uv run python dev/serve.py start     起動する（ブラウザも開く）
-  uv run python dev/serve.py stop      止める
-  uv run python dev/serve.py restart   止めてから起動し直す（コードを変えたあとに）
-  uv run python dev/serve.py status    動いているかと、画面の URL を出す
+  uv run python dev/serve.py start     start it (also opens the browser)
+  uv run python dev/serve.py stop      stop it
+  uv run python dev/serve.py restart   stop it, then start it again (after changing code)
+  uv run python dev/serve.py status    show whether it is running, and the screen URL
 
-ポートは .env の RUDINEX_PORT（なければ 8765）。ログは dev/out/server.log、PID は dev/out/server.pid。
-ターミナルで uv run rudinex と打って起動したものは、このスクリプトでは止められません（そのターミナルで Ctrl+C）。
+The port is RUDINEX_PORT in .env (8765 if absent). The log is dev/out/server.log, the PID is dev/out/server.pid.
+One started by typing uv run rudinex in a terminal cannot be stopped by this script (press Ctrl+C in that terminal).
 """
 
 import os
@@ -28,12 +28,12 @@ PORT = int(os.getenv("RUDINEX_PORT") or dotenv_values(ROOT / ".env").get("RUDINE
 
 
 def running_pid() -> int | None:
-    """このスクリプトで起動した Rudinex の PID。動いていなければ None。"""
+    """The PID of the Rudinex this script started. None if it is not running."""
     try:
         pid = int(PID_FILE.read_text())
     except (FileNotFoundError, ValueError):
         return None
-    # PID は使い回されるので、その番号のプロセスが本当に Rudinex かを確かめる（別のプログラムを止めないため）
+    # PIDs get reused, so check that the process with that number really is Rudinex (so another program is not stopped)
     command = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True).stdout
     return pid if "-m rudinex" in command else None
 
@@ -44,13 +44,13 @@ def port_in_use() -> bool:
 
 
 def screen_url() -> str | None:
-    """ログから、画面の URL（?token= 付き）を探す。"""
+    """Find the screen URL (with ?token=) in the log."""
     found = re.search(r"画面: (\S+)", LOG_FILE.read_text(encoding="utf-8")) if LOG_FILE.exists() else None
     return found.group(1) if found else None
 
 
 def open_log():
-    """ログを空にして開く。画面の合言葉（?token=）が入るので、自分だけが読めるようにする。"""
+    """Empty the log and open it. It holds the screen passphrase (?token=), so only the owner can read it."""
     log = LOG_FILE.open("w", encoding="utf-8")
     LOG_FILE.chmod(0o600)
     return log
@@ -67,8 +67,8 @@ def start() -> None:
         proc = subprocess.Popen(
             [sys.executable, "-m", "rudinex", "--port", str(PORT)],
             cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-            start_new_session=True,  # このスクリプトが終わっても、動き続けるように
-            env={**os.environ, "PYTHONUNBUFFERED": "1"},  # print がすぐログに出るように
+            start_new_session=True,  # so it keeps running after this script ends
+            env={**os.environ, "PYTHONUNBUFFERED": "1"},  # so print shows in the log right away
         )
     PID_FILE.write_text(str(proc.pid))
     end = time.time() + 20
@@ -90,13 +90,13 @@ def stop() -> None:
         note = f"ポート {PORT} は使われています。ターミナルで起動したなら、そのターミナルで Ctrl+C を押してください。" if port_in_use() else ""
         print("このスクリプトで起動した Rudinex は動いていません。" + note)
         return
-    os.killpg(pid, signal.SIGINT)  # Ctrl+C と同じ止め方
+    os.killpg(pid, signal.SIGINT)  # the same way of stopping as Ctrl+C
     for _ in range(50):
         if subprocess.run(["ps", "-p", str(pid)], capture_output=True).returncode != 0:
             break
         time.sleep(0.1)
     else:
-        os.killpg(pid, signal.SIGKILL)  # 5 秒たっても止まらなければ、強く止める
+        os.killpg(pid, signal.SIGKILL)  # if it has not stopped after 5 seconds, force it
     print(f"止めました（PID {pid}）。")
 
 
