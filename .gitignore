@@ -26,3 +26,6 @@ _spike/
 .DS_Store
 .vscode/
 dev/out/
+
+# Personal rules for Claude Code
+CLAUDE.local.md
