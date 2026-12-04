@@ -1,12 +1,12 @@
-"""見本の MCP サーバー：今日の日付（today）と、さいころ（dice）の2つの道具を持っています。
+"""Sample MCP server: it has two tools, today (the date) and dice.
 
-MCP のサーバーは、標準入力から1行ずつ JSON を読み、標準出力に1行ずつ JSON を書くだけのプログラムです。
-どの AI のアプリからでもつなげます。この1つのファイルで動き、ネットにはつなぎません。
+An MCP server is just a program that reads one JSON per line from standard input and writes one JSON per line to standard output.
+Any AI app can connect to it. It runs from this one file and does not use the network.
 
-  要求：{"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
-  答え：{"jsonrpc": "2.0", "id": 1, "result": {"tools": [...]}}
+  Request: {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+  Reply:   {"jsonrpc": "2.0", "id": 1, "result": {"tools": [...]}}
 
-改造のヒント：このファイルを別のフォルダに写し、TOOLS と run() に道具を1つ足して、Rudinex につないでみよう。
+Hint for hacking: copy this file to another folder, add one tool to TOOLS and run(), and connect it to Rudinex.
 """
 
 import json
@@ -14,10 +14,10 @@ import random
 import sys
 from datetime import date
 
-MODERN = "2026-07-28"  # 新しい版。要求の1つ1つに、版が書いてある
-LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]  # 古い版。はじめに initialize が来る
+MODERN = "2026-07-28"  # the new version: every request states the version
+LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]  # the old versions: initialize comes first
 
-# 道具の説明書。AI は、この name と description と inputSchema を読んで、使うかどうかを決めます。
+# The tools' manual. The AI reads this name, description and inputSchema to decide whether to use a tool.
 TOOLS = [
     {
         "name": "today",
@@ -39,7 +39,7 @@ TOOLS = [
 
 
 def run(name: str, args: dict) -> str:
-    """道具を動かして、結果の文を返す。"""
+    """Run a tool and return the result as text."""
     if name == "today":
         d = date.today()
         return f"{d.year}年{d.month}月{d.day}日（{'月火水木金土日'[d.weekday()]}曜日）"
@@ -51,10 +51,10 @@ def run(name: str, args: dict) -> str:
 
 
 def answer(method: str, params: dict) -> dict:
-    """要求に答える。"""
-    if method == "server/discover":  # 新しい版のあいさつ
+    """Answer a request."""
+    if method == "server/discover":  # greeting of the new version
         return {"resultType": "complete", "supportedVersions": [MODERN, *LEGACY], "capabilities": {"tools": {}}, "ttlMs": 0, "cacheScope": "private"}
-    if method == "initialize":  # 古い版のあいさつ
+    if method == "initialize":  # greeting of the old versions
         asked = params.get("protocolVersion")
         return {"protocolVersion": asked if asked in LEGACY else LEGACY[0], "capabilities": {"tools": {}},
                 "serverInfo": {"name": "rudinex-sample", "version": "1.0.0"}}
@@ -63,7 +63,7 @@ def answer(method: str, params: dict) -> dict:
     if method == "tools/call" and params.get("name") in [t["name"] for t in TOOLS]:
         try:
             text, failed = run(params["name"], params.get("arguments") or {}), False
-        except (ValueError, TypeError) as e:  # 道具の失敗は、エラーではなく「失敗した結果」として返す（AI が読んで、言い直せる）
+        except (ValueError, TypeError) as e:  # A tool failure is returned as a failed result, not as an error (so the AI can read it and try again)
             text, failed = str(e), True
         return {"resultType": "complete", "content": [{"type": "text", "text": text}], "isError": failed}
     raise LookupError(method)
@@ -72,9 +72,9 @@ def answer(method: str, params: dict) -> dict:
 def main() -> None:
     sys.stdin.reconfigure(encoding="utf-8")
     sys.stdout.reconfigure(encoding="utf-8")
-    for line in sys.stdin:  # 標準入力が閉じたら終わる
+    for line in sys.stdin:  # stop when standard input closes
         request = json.loads(line)
-        if "id" not in request:  # 知らせ（答えなくてよい）
+        if "id" not in request:  # a notification (no reply needed)
             continue
         reply = {"jsonrpc": "2.0", "id": request["id"]}
         try:
