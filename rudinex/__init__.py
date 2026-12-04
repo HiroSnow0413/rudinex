@@ -1,11 +1,11 @@
-"""Rudinex：LLM（頭脳）とローカルツール（手足）を最小限のルールで結びつける、教育用の AI コーディングエージェント。
+"""Rudinex: an educational AI coding agent that ties an LLM (the brain) to local tools (the hands) with a minimum of rules.
 
-部品とファイルの対応：
-  頭脳       brain.py   Gemini の呼び出し、システムプロンプト、料金表
-  手足       tools.py   ファイルの読み書き、コマンドの実行、スキル
-  制御ループ agent.py   頭脳と手足を往復させる for ループ
-  安全装置   safety.py  作業場の外に出さない、人の承認を待つ
-  窓口       server.py  ブラウザ画面とのやりとり
+Parts and files:
+  brain      brain.py   Gemini calls, system prompt, price table
+  hands      tools.py   reading and writing files, running commands, skills
+  loop       agent.py   a for loop that goes back and forth between brain and hands
+  safety     safety.py  keep it inside the work folder, wait for human approval
+  window     server.py  exchanges with the browser screen
 """
 
 __version__ = "0.1.0"

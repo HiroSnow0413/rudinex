@@ -1,8 +1,8 @@
-"""残すファイル（会話、手元のプロジェクトの一覧、外のサーバー、ChatGPT のログイン）の、書き方と、壊れていたときの残し方。
+"""How the files we keep (conversations, the list of local projects, external servers, the ChatGPT login) are written, and how a broken one is kept.
 
-  write      … 本人だけが読める形で書く。書いている途中で落ちても、同時に書いても、壊れたファイルを置かない
-  write_text … write と同じ書き方で、文をそのまま書く（業務日誌）
-  set_aside  … 壊れたファイルを、名前を変えて残す（次の保存で、上書きして消さないように）
+  write      … write so only the owner can read it. Even if we crash midway or write at the same time, no broken file is left
+  write_text … write like write, but with the text as is (work journal)
+  set_aside  … rename a broken file and keep it (so the next save does not overwrite and lose it)
 """
 
 import contextlib
@@ -13,34 +13,34 @@ import tempfile
 import time
 from pathlib import Path
 
-STALE = 3600  # これより古い一時ファイルは、書いている途中で止められて残ったもの（秒）
+STALE = 3600  # A temp file older than this was left behind when a write was stopped midway (seconds)
 
 
 def write(path: Path, data, **style) -> None:
-    """JSON で書く（フォルダは 0700、ファイルは 0600）。style は json.dump に渡す書き方。"""
+    """Write as JSON (folder 0700, file 0600). style is the way of writing passed to json.dump."""
     _replace(path, lambda f: json.dump(data, f, **style))
 
 
 def write_text(path: Path, text: str) -> None:
-    """文をそのまま UTF-8 で書く（改行も変えない）。書き方は write と同じ。"""
+    """Write the text as is in UTF-8 (newlines are not changed either). Written the same way as write."""
     _replace(path, lambda f: f.write(text))
 
 
 def _replace(path: Path, fill) -> None:
-    """一時ファイルに fill で書いてから置き換える。一時ファイルの名前は書くたびに変える
-    （同じ名前だと、Rudinex を2つ動かしたときに、2人の書いたものが混ざる）。
+    """Write to a temp file with fill, then swap it in. The temp file name changes on every write
+    (with the same name, two running Rudinex would mix what the two wrote).
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     path.parent.chmod(0o700)
-    for old in path.parent.glob(glob.escape(path.name) + ".????????.tmp"):  # トークンが入っていることがあるので、残さない
+    for old in path.parent.glob(glob.escape(path.name) + ".????????.tmp"):  # it may hold a token, so do not leave it behind
         with contextlib.suppress(OSError):
             if old.stat().st_mtime < time.time() - STALE:
                 old.unlink()
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")  # 初めから 0600
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")  # 0600 from the start
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
             fill(f)
-        for wait in (0.02, 0.05, 0.1, 0.2, 0):  # Windows は、ほかのプログラムが読んでいる間の置き換えを断る
+        for wait in (0.02, 0.05, 0.1, 0.2, 0):  # Windows refuses to replace a file while another program is reading it
             try:
                 os.replace(tmp, path)
                 break
@@ -54,9 +54,9 @@ def _replace(path: Path, fill) -> None:
 
 
 def set_aside(path: Path, mark: str = "broken") -> Path:
-    """<名前>.broken.json（MEMORY.md なら MEMORY.broken.md）に名前を変えて、その場所を返す。前に残したものがあれば、.broken-2.json のように番号を付ける。
+    """Rename it to <name>.broken.json (MEMORY.broken.md for MEMORY.md) and return that location. If one was kept before, number it like .broken-2.json.
 
-    名前を変えられなければ、写しを取る（Windows で、ほかのプログラムが開いているとき）。写しも取れなければ、もとの場所を返す。
+    If it cannot be renamed, make a copy (on Windows, when another program has it open). If it cannot be copied, return the original location.
     """
     kept, before = path.with_name(f"{path.stem}.{mark}{path.suffix}"), []
     while os.path.lexists(kept):
@@ -67,7 +67,7 @@ def set_aside(path: Path, mark: str = "broken") -> Path:
         return kept
     with contextlib.suppress(OSError):
         data = path.read_bytes()
-        for old in before:  # 元が残っているので、読むたびに写しを増やさない
+        for old in before:  # the original is still there, so do not add a copy on every read
             if old.is_file() and old.read_bytes() == data:
                 return old
         fd = os.open(kept, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -75,6 +75,6 @@ def set_aside(path: Path, mark: str = "broken") -> Path:
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
             return kept
-        except OSError:  # 途中までの写しを残さない
+        except OSError:  # do not leave a half-written copy
             kept.unlink(missing_ok=True)
-    return path  # フォルダに書けない。次の保存もできないので、上書きの心配はない
+    return path  # cannot write to the folder. The next save cannot happen either, so there is no worry of overwriting

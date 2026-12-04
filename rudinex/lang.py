@@ -1,6 +1,6 @@
 """Pick the language of text Rudinex writes: Japanese (the default) or English.
 
-Each message is written in both languages where it is used, as t("日本語", "English"),
+Each message is written in both languages where it is used, as t(<Japanese>, <English>),
 so a reader sees both at once. The choice is RUDINEX_LANG (saved from Settings, also into os.environ),
 so a change applies to the next message without a restart.
 """
