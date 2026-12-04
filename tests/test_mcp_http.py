@@ -1,4 +1,4 @@
-"""MCP の通信（HTTP）のテスト。標準ライブラリの HTTP サーバーを、本物のソケットで動かす。"""
+"""Tests for MCP communication (HTTP). Run the standard library HTTP server on a real socket."""
 
 import json
 import socket
@@ -18,8 +18,8 @@ class Web(ThreadingHTTPServer):
 
     def __init__(self):
         super().__init__(("127.0.0.1", 0), Handler)
-        self.got: list[tuple] = []  # (HTTP の動詞, ヘッダー, 本文)
-        self.behave = lambda h, m: None  # 振る舞いを差し替える。True を返したら、答え終えた
+        self.got: list[tuple] = []  # (HTTP method, headers, body)
+        self.behave = lambda h, m: None  # swap out the behavior. If it returns True, it has finished answering
         self.tools = [TOOL]
         self.form = "json"
 
@@ -105,7 +105,7 @@ def text_of(result):
 
 
 def legacy(h, m):
-    """古い版だけのサーバー（Microsoft Learn のように、200 でエラーを返す）。"""
+    """A server with only the old version (like Microsoft Learn, it returns errors with 200)."""
     if m.get("method") == "server/discover":
         h.error(m, 200, -32601)
         return True
@@ -315,7 +315,7 @@ def test_endless_comments_do_not_stretch_the_deadline(web):
     with pytest.raises(mcp.TimedOut):
         c.call_tool("echo", {}, seconds=1)
     assert time.monotonic() - start < 3
-    assert gone.wait(3)  # 新しい版では、切ることが中止の合図になる
+    assert gone.wait(3)  # with the new version, cutting the connection is the signal to cancel
 
 
 def test_stop_button(web):

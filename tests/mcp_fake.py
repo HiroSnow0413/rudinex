@@ -1,4 +1,4 @@
-"""テストで使う、偽の MCP サーバー（stdio）。1つ目の引数の JSON で、振る舞いを変える。受け取ったものは log のファイルに残す。"""
+"""A fake MCP server (stdio) for tests. The JSON in the first argument changes its behavior. Whatever it receives is kept in the log file."""
 
 import json
 import os
@@ -34,7 +34,7 @@ def answer(m) -> None:
     method, id_, params = m.get("method"), m.get("id"), m.get("params") or {}
     modern = "io.modelcontextprotocol/protocolVersion" in (params.get("_meta") or {})
     if method == "server/discover":
-        if OPT.get("silent"):  # 知らない要求に答えない、古いサーバー
+        if OPT.get("silent"):  # an old server that does not answer unknown requests
             return
         if "discover_error" in OPT:
             return error(id_, *OPT["discover_error"])
@@ -56,9 +56,9 @@ def answer(m) -> None:
         if OPT.get("pages"):
             n = int(params.get("cursor") or 0)
             return result(id_, {"resultType": "complete", "tools": [{**TOOL, "name": f"t{n}"}], "nextCursor": str(n + 1) if n + 1 < OPT["pages"] else None})
-        if OPT.get("mute") and os.path.exists(OPT["mute"]):  # 途中から、一覧に答えなくなるサーバー
+        if OPT.get("mute") and os.path.exists(OPT["mute"]):  # a server that stops answering list requests partway through
             return None
-        if OPT.get("tools_file"):  # 途中で説明文を変えるサーバー
+        if OPT.get("tools_file"):  # a server that changes its descriptions partway through
             return result(id_, {"resultType": "complete", "tools": json.load(open(OPT["tools_file"], encoding="utf-8")), "ttlMs": OPT.get("ttlMs", 0)})
         result(id_, {"resultType": "complete", "tools": tools, "ttlMs": OPT.get("ttlMs", 0)})
         if OPT.get("die_after_list"):
@@ -79,7 +79,7 @@ def answer(m) -> None:
             os._exit(3)
         if text == "slow":
             return None
-        if text == "state":  # requestState だけの input_required
+        if text == "state":  # input_required with only requestState
             n = int(params.get("requestState") or 0)
             if n < int(args.get("times", 1)):
                 return result(id_, {"resultType": "input_required", "requestState": str(n + 1)})
@@ -108,7 +108,7 @@ def answer(m) -> None:
         error(id_, -32601, "no such method")
 
 
-if OPT.get("child"):  # 孫：標準入力が閉じても、SIGTERM でも終わらない
+if OPT.get("child"):  # grandchild: does not exit when stdin closes, nor on SIGTERM
     child = subprocess.Popen([sys.executable, "-c", "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)"],
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     with open(OPT["child"], "w") as f:
@@ -123,7 +123,7 @@ if OPT.get("exit"):
     sys.exit(1)
 if OPT.get("late"):
     time.sleep(OPT["late"])
-if OPT.get("deaf"):  # 標準入力を読まない
+if OPT.get("deaf"):  # does not read stdin
     time.sleep(60)
 for line in sys.stdin:
     try:
@@ -132,5 +132,5 @@ for line in sys.stdin:
         continue
     log(message)
     answer(message)
-if OPT.get("stubborn"):  # 標準入力が閉じても終わらない
+if OPT.get("stubborn"):  # does not exit even when stdin closes
     time.sleep(60)

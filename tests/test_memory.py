@@ -1,4 +1,4 @@
-"""業務日誌（memory.py）：足す・直す・消す、断るもの、上限、外での書き換え、壊れたファイル。"""
+"""Work journal (memory.py): add, fix, delete, what it refuses, limits, outside edits, broken files."""
 
 import os
 
@@ -74,7 +74,7 @@ def test_full_journal_refuses_add():
     size = len(memory.PATH.read_text(encoding="utf-8"))
     result, asked = edit("add", "いい", limit=size + 4)
     assert result.startswith("日誌がいっぱいです。") and asked == []
-    result, _ = edit("add", "いい", limit=size + 5)  # 「- いい\n」はちょうど5文字
+    result, _ = edit("add", "いい", limit=size + 5)  # a one-entry add is exactly 5 characters
     assert result == "業務日誌に足しました。"
 
 
@@ -108,9 +108,9 @@ def test_injection_is_shown_to_the_person():
 
 def test_external_change_detected():
     write(memory.HEADER + "\n- 起動したとき\n")
-    assert not memory.changed()  # まだ何も覚えていない
+    assert not memory.changed()  # nothing is remembered yet
     memory.start()
-    assert not memory.changed()  # 起動したときのファイルは信じる
+    assert not memory.changed()  # trust the file as it was at startup
     write(memory.HEADER + "\n- 外で書いた\n")
     assert memory.changed()
     result, asked = edit("add", "新しい")
@@ -119,11 +119,11 @@ def test_external_change_detected():
     memory.accept(old)
     assert not memory.changed()
     assert edit("add", "新しい")[0] == "業務日誌に足しました。"
-    assert not memory.changed()  # 自分で書いたものは外の書き換えではない
+    assert not memory.changed()  # what we wrote ourselves is not an outside edit
     with pytest.raises(memory.Stale):
         memory.accept(old)
     memory.PATH.unlink()
-    assert memory.changed()  # 消したのも外での書き換え
+    assert memory.changed()  # deleting it was also an outside edit
     memory.accept(memory.view(LIMIT)["sha256"])
     assert not memory.changed()
 
@@ -190,14 +190,14 @@ def test_add_refuses_near_duplicate(text):
     assert result.startswith("エラー: 同じ項目がもうあります") and asked == [], result
 
 
-# ── レビューで見つかったもの ──
+# ── Found in review ──
 
 def test_restart_keeps_an_unchecked_change():
-    """I3：外で変わったまま起動し直しても、信じない。人が確かめたものは、次の起動でも信じる。"""
+    """I3: even if restarted while changed outside, do not trust it. What a person has confirmed is trusted at the next startup too."""
     write(memory.HEADER + "\n- 起動したとき\n")
     memory.start()
     write(memory.HEADER + "\n- 外で書いた\n")
-    memory._known = None  # 起動し直す
+    memory._known = None  # restart
     memory.start()
     assert memory.changed()
     memory.accept(memory.view(LIMIT)["sha256"])
@@ -207,7 +207,7 @@ def test_restart_keeps_an_unchecked_change():
     assert edit("add", "新しい")[0] == "業務日誌に足しました。"
     memory._known = None
     memory.start()
-    assert not memory.changed()  # AI が書いたものも覚えている
+    assert not memory.changed()  # what the AI wrote is remembered too
 
 
 def test_first_start_trusts_the_file():
@@ -219,7 +219,7 @@ def test_first_start_trusts_the_file():
 @posix
 @pytest.mark.parametrize("make", ["no_permission", "folder", "link"])
 def test_unreadable_journal_does_not_crash(make, tmp_path):
-    """I2 と M6：読めない日誌（権限なし、フォルダ、リンク）は「外で変わった」として扱い、場所（ユーザー名）を出さない。"""
+    """I2 and M6: treat an unreadable journal (no permission, a folder, a link) as changed outside, and do not show the location (user name)."""
     write(memory.HEADER + "\n- 起動したとき\n")
     memory.start()
     if make == "no_permission":
@@ -242,7 +242,7 @@ def test_unreadable_journal_does_not_crash(make, tmp_path):
         with pytest.raises(memory.JournalError):
             memory.save("- x\n", view["sha256"])
         memory._known = None
-        memory.start()  # 起動しても落ちない
+        memory.start()  # it does not crash even when started
         assert memory.changed() and memory.prompt_text(LIMIT) == ""
     finally:
         if make == "no_permission":
@@ -250,7 +250,7 @@ def test_unreadable_journal_does_not_crash(make, tmp_path):
 
 
 def test_one_read_for_prompt(monkeypatch):
-    """I1：比べた中身と、台本に入れる中身は、同じ1回の読み取りから作る。"""
+    """I1: build what is compared and what goes into the system prompt from the same single read."""
     write(memory.HEADER + "\n- 信じた\n")
     memory.start()
     real, reads = memory._raw, []
@@ -258,7 +258,7 @@ def test_one_read_for_prompt(monkeypatch):
     def swap():
         reads.append(1)
         data = real()
-        write(memory.HEADER + "\n- 仕込み\n")  # 読んだすぐあとに入れ替える
+        write(memory.HEADER + "\n- 仕込み\n")  # swap it right after it was read (an injected entry)
         return data
 
     monkeypatch.setattr(memory, "_raw", swap)
@@ -281,7 +281,7 @@ def test_view_sha_matches_the_text_shown(monkeypatch):
 
 
 def test_broken_file_is_reported_after_start():
-    """I5：起動したときに名前を変えて残したものも、画面に出す。確かめたら（保存したら）消える。"""
+    """I5: also show on screen what was renamed and kept at startup. It is cleared once confirmed (saved)."""
     memory.PATH.parent.mkdir(parents=True, exist_ok=True)
     memory.PATH.write_bytes(b"\xff\xfe")
     memory.start()
@@ -292,7 +292,7 @@ def test_broken_file_is_reported_after_start():
 
 
 def test_bom_file_entries_can_be_changed():
-    """M1：先頭に BOM があっても、1行目の項目を直せる。"""
+    """M1: even with a BOM at the start, the first line's entry can be fixed."""
     memory.PATH.parent.mkdir(parents=True, exist_ok=True)
     memory.PATH.write_bytes("﻿- 最初の項目\n".encode("utf-8"))
     memory.start()
@@ -301,7 +301,7 @@ def test_bom_file_entries_can_be_changed():
 
 
 def test_change_that_changes_nothing_or_duplicates_is_refused():
-    """M2：同じ文への change と、ほかの項目と同じ文への change は、聞かずに断る。"""
+    """M2: a change to the same text, and a change to the same text as another entry, are refused without asking."""
     write(memory.HEADER + "\n- a\n- b\n")
     memory.start()
     for text, old in (("a", "a"), ("b。", "a")):

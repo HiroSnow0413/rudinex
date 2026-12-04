@@ -1,4 +1,4 @@
-"""残すファイルの書き方と、壊れていたときの残し方（store.py）。"""
+"""How the saved files are written, and how they are kept when broken (store.py)."""
 
 import json
 import os
@@ -13,7 +13,7 @@ posix = pytest.mark.skipif(os.name == "nt", reason="Windows には、この形�
 
 
 def broken_file(tmp_path, kind):
-    """壊れたファイルの置き場所と、それを読む関数。"""
+    """Where broken files are put, and the function that reads them."""
     path, read = {
         "会話": (conversation.path_for(tmp_path), lambda: conversation.load(tmp_path)),
         "手元のプロジェクト": (folders.STORE, folders.projects),
@@ -43,7 +43,7 @@ def test_the_screen_is_told_the_name_that_was_really_used(tmp_path):
 
 def test_an_old_conversation_kept_aside_is_not_erased_by_the_next(tmp_path):
     (tmp_path / "weather").mkdir()
-    for text in ("前の1", "前の2"):  # 移り先にもう会話がある
+    for text in ("前の1", "前の2"):  # there is already a conversation at the destination
         conversation.save(tmp_path, folder=tmp_path / "weather", earlier=[], history=[], context=None)
         path = conversation.path_for(tmp_path)
         path.write_text(json.dumps({"version": 1, "folder": "weather", "history": [{"role": "user", "text": text}]}))
@@ -74,7 +74,7 @@ def test_a_link_to_nowhere_is_not_overwritten(tmp_path):
 
 
 def test_a_file_that_cannot_be_renamed_is_copied(tmp_path, monkeypatch):
-    """Windows で、ほかのプログラムが開いていると、名前を変えられないことがある。次の保存で消えないように、写しを取る。"""
+    """On Windows, renaming can fail while another program has the file open. Take a copy so it is not lost at the next save."""
     path = tmp_path / "a.json"
     path.write_text("{first")
     monkeypatch.setattr(store.os, "replace", lambda *a: (_ for _ in ()).throw(PermissionError("使用中")))
@@ -110,7 +110,7 @@ def test_a_copy_is_private_and_whole(tmp_path, monkeypatch):
         fd = real(p, *a, **k)
         if "broken" in str(p):
             os.close(fd)
-            return real(tmp_path / "a.json", os.O_RDONLY)  # 書き込めない（ディスクがいっぱい）
+            return real(tmp_path / "a.json", os.O_RDONLY)  # cannot write (disk full)
         return fd
 
     monkeypatch.setattr(store.os, "open", full)
@@ -118,7 +118,7 @@ def test_a_copy_is_private_and_whole(tmp_path, monkeypatch):
 
 
 def test_write_waits_while_the_file_is_in_use(tmp_path, monkeypatch):
-    """Windows は、ほかのプログラムが読んでいる間の置き換えを断る。少し待って、もう一度。"""
+    """Windows refuses a replacement while another program is reading. Wait a little and try again."""
     path, left, real = tmp_path / "a.json", [3], os.replace
 
     def busy(a, b):
@@ -137,16 +137,16 @@ def test_write_waits_while_the_file_is_in_use(tmp_path, monkeypatch):
 
 
 def test_write_uses_the_same_disk_and_utf8(tmp_path, monkeypatch):
-    """別のディスクに書くと、置き換えられない。"""
+    """Writing to a different disk cannot replace."""
     monkeypatch.setattr(store.tempfile, "tempdir", str(tmp_path / "gone"))
     store.write(tmp_path / "a.json", {"a": "日本語"}, ensure_ascii=False)
     assert "日本語" in (tmp_path / "a.json").read_bytes().decode("utf-8")
 
 
 def test_an_old_half_written_file_is_cleaned(tmp_path):
-    """書いている途中で止められると、一時ファイルが残る。トークンが入っていることがあるので、次に書くときに消す（いま書いている人のものは消さない）。"""
+    """If stopped partway through writing, a temporary file is left. It may contain a token, so delete it at the next write (but not one that someone is writing right now)."""
     old, now, other = tmp_path / "a.json.abcd_123.tmp", tmp_path / "a.json.efgh4567.tmp", tmp_path / "b.json.abcd1234.tmp"
-    mine = [tmp_path / n for n in ("a.json.tmp", "a.json.bak.tmp", "a.json-old.tmp", "a.jsonx.tmp", "a.json.x1y2z3w4v5.tmp", "a.json.abcd1234.txt")]  # 人が置いたもの
+    mine = [tmp_path / n for n in ("a.json.tmp", "a.json.bak.tmp", "a.json-old.tmp", "a.jsonx.tmp", "a.json.x1y2z3w4v5.tmp", "a.json.abcd1234.txt")]  # ones a person placed
     for path in (old, now, other, *mine):
         path.write_text("x")
     for path in (old, other, *mine):
@@ -161,7 +161,7 @@ def test_a_list_that_cannot_be_read_is_not_erased(change):
     folders.remember(folders.HOME / "one")
     folders.STORE.chmod(0)
     try:
-        assert folders.projects() == [] and folders.last(folders.HOME) == ""  # 読むだけなら、空として続ける
+        assert folders.projects() == [] and folders.last(folders.HOME) == ""  # if only reading, continue as empty
         with pytest.raises(OSError):
             change()
     finally:
@@ -170,7 +170,7 @@ def test_a_list_that_cannot_be_read_is_not_erased(change):
 
 
 def test_changes_at_the_same_time_are_all_kept(tmp_path, monkeypatch):
-    """読んでから書くまでの間に、ほかのスレッドが書いたものを消さない。"""
+    """Do not erase what another thread wrote between the read and the write."""
     real = folders._load
     monkeypatch.setattr(folders, "_load", lambda *a, **k: (lambda data: (time.sleep(0.002), data)[1])(real(*a, **k)))
     threads = [threading.Thread(target=folders.remember, args=(tmp_path / f"p{n}",)) for n in range(20)]
@@ -198,10 +198,10 @@ def test_a_failed_write_keeps_the_old_file_and_leaves_nothing(tmp_path, bad):
     assert json.loads(path.read_text()) == {"a": 1} and os.listdir(tmp_path) == ["a.json"]
 
 
-@posix  # Windows は、読んでいる間の置き換えを断る
+@posix  # Windows refuses a replacement while it is being read
 @pytest.mark.parametrize("kind", ["会話", "手元のプロジェクト", "外のサーバー", "ChatGPT"])
 def test_writing_at_the_same_time_does_not_mix(tmp_path, kind):
-    """同時に書いても、失敗しないし、混ざったファイルにならない。"""
+    """Even when writing at the same time, it does not fail and the file does not get mixed."""
     path, save = {
         "会話": (conversation.path_for(tmp_path), lambda n: conversation.save(tmp_path, folder=tmp_path, earlier=[], context=None,
                                                                         history=[{"role": "user", "text": "x" * 4000 * n}])),
@@ -226,7 +226,7 @@ def test_writing_at_the_same_time_does_not_mix(tmp_path, kind):
     for t in threads:
         t.join()
     assert problems == [] and [p.name for p in path.parent.glob("*.tmp")] == []
-    if kind == "手元のプロジェクト":  # 読んでから書くまでの間に、ほかの人が足したものを消さない
+    if kind == "手元のプロジェクト":  # do not erase what someone else added between the read and the write
         assert len(folders.projects()) == 6
 
 

@@ -36,7 +36,7 @@ def test_folder_wins_over_legacy(tmp_path):
 
 
 def test_crlf_and_bom(tmp_path):
-    # Windows のメモ帳で作ったファイル
+    # a file made in Windows Notepad
     write(tmp_path / "skills/w/SKILL.md", skill_md().replace("\n", "\r\n"), encoding="utf-8-sig")
     assert load_skills(tmp_path)["w"]["description"] == "天気"
 
@@ -105,7 +105,7 @@ def test_bad_description(tmp_path, description):
 
 
 def test_save_keeps_unknown_keys(tmp_path):
-    # ほかのツールで作ったスキルを保存しても、Rudinex が知らない項目は消さない
+    # even when saving a skill made with another tool, do not delete fields Rudinex does not know
     write(tmp_path / "skills/w/SKILL.md", (
         "---\nname: w\ndescription: d\nlicense: MIT\nallowed-tools:\n  - Read\n  - Bash\n"
         "metadata:\n  author: x\n---\n本文\n"
@@ -150,7 +150,7 @@ def test_symlink_outside_refused(tmp_path):
     write(outside / "private.md", "x")
     (root / "skills").mkdir(parents=True)
     (root / "skills/ext").symlink_to(outside)
-    ext = load_skills(root)["ext"]  # 一覧には出すが、外の中身は読まない（借りたスキルのリンクで、秘密のファイルが AI に渡らないように）
+    ext = load_skills(root)["ext"]  # listed, but the outside content is not read (so that a secret file does not reach the AI through a borrowed skill's link)
     assert ext["outside"] and "読みません" in ext["description"] and "天気" not in str(ext) and ext["files"] == []
     for act in (
         lambda: save_skill(root, name="ext", description="x", body="", icon="", create=False),
@@ -162,11 +162,11 @@ def test_symlink_outside_refused(tmp_path):
     assert (outside / "SKILL.md").read_text(encoding="utf-8") == skill_md(name="ext")
 
 
-# ── レビューの指摘 ──
+# ── Review findings ──
 
 
 def test_create_refuses_existing_folder(tmp_path):
-    # SKILL.md のないフォルダ（メモなど）に混ぜない。消すときに中のファイルまで消えてしまうため
+    # do not mix into a folder without SKILL.md (such as notes). Deleting would delete the files inside too
     write(tmp_path / "skills/drafts/my-notes.txt", "メモ")
     with pytest.raises(PartError) as e:
         save_skill(tmp_path, name="drafts", description="d", body="", icon="", create=True)
@@ -191,7 +191,7 @@ def test_migrate_refuses_existing_folder(tmp_path):
 
 
 def test_metadata_lines_kept_as_written(tmp_path):
-    # metadata の値は、書いてあったとおりに残す（"1.0" を数の 1.0 に変えない、入れ子を消さない）
+    # keep metadata values as written (do not turn "1.0" into the number 1.0, do not drop nesting)
     write(tmp_path / "skills/w/SKILL.md", (
         '---\nname: w\ndescription: d\nmetadata:\n  version: "1.0"\n  date: "2024-01-01"\n'
         "  tags:\n    - a\n    - b\n  icon: scroll\n---\n本文\n"
@@ -203,7 +203,7 @@ def test_metadata_lines_kept_as_written(tmp_path):
 
 
 def test_inline_metadata_kept(tmp_path):
-    # 1行で書いた metadata は、そのまま残す（metadata を2つ書くと、YAML として読めなくなる）
+    # keep a metadata written on one line as is (writing metadata twice makes it unreadable as YAML)
     write(tmp_path / "skills/w/SKILL.md", "---\nname: w\ndescription: d\nmetadata: {author: a}\n---\n本文\n")
     save_skill(tmp_path, name="w", description="d", body="本文\n", icon="gear", create=False)
     text = (tmp_path / "skills/w/SKILL.md").read_text(encoding="utf-8")
@@ -230,7 +230,7 @@ def test_save_refuses_linked_legacy_file(tmp_path):
 
 
 def test_delete_removes_hidden_legacy_too(tmp_path):
-    # 同じ名前の古い形が隠れていたら、それも消す（消したはずのスキルが、古い中身で戻ってこないように）
+    # if an old form with the same name is hidden, delete that too (so a skill that was deleted does not come back with old content)
     write(tmp_path / "skills/w/SKILL.md", skill_md())
     write(tmp_path / "skills/w.md", skill_md(description="古い"))
     delete_skill(tmp_path, "w")
@@ -239,7 +239,7 @@ def test_delete_removes_hidden_legacy_too(tmp_path):
 
 @pytest.mark.parametrize("name", ["true", "yes", "123", "2024-01-01"])
 def test_ambiguous_names_quoted(tmp_path, name):
-    # YAML で文字以外（真偽、数、日付）に読まれる名前は、引用符で囲む
+    # quote names that YAML would read as non-strings (booleans, numbers, dates)
     save_skill(tmp_path, name=name, description="d", body="", icon="", create=True)
     assert f'name: "{name}"\n' in (tmp_path / f"skills/{name}/SKILL.md").read_text(encoding="utf-8")
 
@@ -271,7 +271,7 @@ def test_file_list_is_capped_and_skips_hidden_folders(tmp_path):
     assert len(files) == 200 and not any(".git" in f for f in files)
 
 
-# ── サブエージェント ──
+# ── Sub-agents ──
 
 from rudinex.parts import delete_agent, load_agents, map_tools, save_agent  # noqa: E402
 
@@ -297,7 +297,7 @@ def test_agent_without_tools_and_model(tmp_path):
 
 
 def test_claude_code_agent_round_trip(tmp_path):
-    # Claude Code から持ち込んだファイル。Rudinex にない道具やモデル、知らない項目も、保存して消さない
+    # a file brought in from Claude Code. Do not delete tools, models, or fields Rudinex does not have; save them
     (tmp_path / "agents").mkdir()
     (tmp_path / "agents/reviewer.md").write_text(
         "---\nname: reviewer\ndescription: Reviews code\ntools: Read, Grep, Bash(git:*)\nmodel: sonnet\ncolor: blue\n---\nYou review.\n",
@@ -320,7 +320,7 @@ def test_agent_tools_yaml_list(tmp_path):
 
 
 def test_agent_tools_value_quoted(tmp_path):
-    # 「Bash(git:*)」の「: 」や「*」は、引用符なしだと YAML で読めない
+    # the colon-space and the asterisk in a Bash(git:*) entry cannot be read as YAML without quotes
     save_agent(tmp_path, name="a", description="d", body="", icon="", tools=["Bash(git: *)"], model="", create=True)
     text = (tmp_path / "agents/a.md").read_text(encoding="utf-8")
     assert 'tools: "Bash(git: *)"\n' in text and load_agents(tmp_path)["a"]["tools"] == ["Bash(git: *)"]
@@ -386,7 +386,7 @@ def test_agent_symlink_refused(tmp_path):
 
 
 def test_agent_tools_yaml_list_at_column_zero(tmp_path):
-    # 字下げしない「- Read」も YAML のリスト（PyYAML の書き出しの形）。別の項目と読みちがえない
+    # an unindented list item is also a YAML list (the form PyYAML writes). Do not misread it as another field
     (tmp_path / "agents").mkdir()
     (tmp_path / "agents/c.md").write_text("---\nname: c\ndescription: d\ntools:\n- Read\n- Grep\ncolor: blue\n---\n", encoding="utf-8")
     assert load_agents(tmp_path)["c"]["tools"] == ["Read", "Grep"]
@@ -396,7 +396,7 @@ def test_agent_tools_yaml_list_at_column_zero(tmp_path):
 
 
 def test_hidden_files_are_not_parts(tmp_path):
-    # macOS が外付けのディスクなどに作る「._名前」のファイルを、部品として読まない
+    # do not read the dot-underscore-name files that macOS makes on external disks and the like as parts
     (tmp_path / "agents").mkdir()
     (tmp_path / "agents/._checker.md").write_bytes(b"\x00\x05")
     (tmp_path / "skills").mkdir()
@@ -409,7 +409,7 @@ def test_agent_tools_yaml_words_quoted(tmp_path):
     assert 'tools: "True"\n' in (tmp_path / "agents/a.md").read_text(encoding="utf-8")
 
 
-# ── 道具 ──
+# ── Tools ──
 
 import json  # noqa: E402
 
@@ -430,7 +430,7 @@ def test_builtin_override_round_trip(tmp_path):
     save_builtin(tmp_path, name="run_command", description="", enabled=False, builtin_names=BUILTIN)
     save_builtin(tmp_path, name="read_file", description="ファイルを読む（短く）", enabled=True, builtin_names=BUILTIN)
     assert load_builtin(tmp_path) == {"run_command": {"enabled": False}, "read_file": {"description": "ファイルを読む（短く）"}}
-    save_builtin(tmp_path, name="run_command", description="  ", enabled=True, builtin_names=BUILTIN)  # 元に戻したら、書かない
+    save_builtin(tmp_path, name="run_command", description="  ", enabled=True, builtin_names=BUILTIN)  # when restored, do not write
     assert load_builtin(tmp_path) == {"read_file": {"description": "ファイルを読む（短く）"}}
 
 
@@ -470,11 +470,11 @@ def test_custom_tool_name_rules(tmp_path, name):
 
 
 @pytest.mark.parametrize("command", [
-    "cat --file={path}",   # 語の一部の {path}
-    "{path} --help",       # 最初の語が引数
-    "wc -l {other}",       # 知らない名前
-    "wc -l",               # 引数を使っていない
-    "wc -l '{path}",       # 閉じていない引用符
+    "cat --file={path}",   # a {path} that is part of a word
+    "{path} --help",       # the first word is an argument
+    "wc -l {other}",       # an unknown name
+    "wc -l",               # does not use the argument
+    "wc -l '{path}",       # an unclosed quote
     "",
 ])
 def test_template_rules(command):
@@ -518,7 +518,7 @@ def test_custom_tool_symlink_refused(tmp_path):
 def test_bad_tool_file_skipped(tmp_path):
     (tmp_path / "tools").mkdir()
     (tmp_path / "tools/a.json").write_text("{", encoding="utf-8")
-    (tmp_path / "tools/b.json").write_text('{"description": "d", "parameters": {}, "command": "{x}"}', encoding="utf-8")  # 決まりに合わない
+    (tmp_path / "tools/b.json").write_text('{"description": "d", "parameters": {}, "command": "{x}"}', encoding="utf-8")  # does not fit the rules
     (tmp_path / "tools/Bad_Name.json").write_text('{"description": "d", "parameters": {}, "command": "date"}', encoding="utf-8")
     (tmp_path / "tools/builtin.json").write_text("{}", encoding="utf-8")
     (tmp_path / "tools/ok.json").write_text('{"description": "d", "parameters": {}, "command": "date"}', encoding="utf-8")
@@ -527,13 +527,13 @@ def test_bad_tool_file_skipped(tmp_path):
 
 @pytest.mark.parametrize("command", ["awk '{print $1}' {path}", "find {path} -exec wc -l {} +", "jq '{name: .x}' {path}"])
 def test_template_literal_braces(command):
-    # {英小文字} だけが引数。ほかの { } は、そのまま渡す（awk や find でよく使う）
+    # only {lowercase letters} is an argument. Other { } are passed as is (often used in awk and find)
     assert "{path}" in check_template(command, {"path": "p"})
 
 
 @pytest.mark.parametrize("command", ["scripts/check.sh {path}", "./run {path}", "../x.exe {path}"])
 def test_template_refuses_relative_program(command):
-    # 作業フォルダのファイルは AI が書き換えられるので、プログラムは名前か、{tools}/… か、絶対パスで書く
+    # the AI can rewrite files in the work folder, so write the program as a name, {tools}/..., or an absolute path
     with pytest.raises(PartError) as e:
         check_template(command, {"path": "p"})
     assert e.value.status == 400
@@ -544,7 +544,7 @@ def test_template_allows_tools_folder_and_absolute_program():
     assert check_template("/usr/bin/wc -l {path}", {"path": "p"})[0] == "/usr/bin/wc"
 
 
-# ── 公開前の確認で見つかったもの ──
+# ── Found in the pre-release check ──
 
 
 @pytest.mark.skipif(os.name == "nt", reason="シンボリックリンクを作るのに権限が要る")
@@ -563,7 +563,7 @@ def test_link_to_a_secret_file_is_not_read(tmp_path):
         (tmp_path / link).symlink_to(tmp_path / "app/.env")
     assert "SECRET" not in str(load_skills(tmp_path)) + str(load_agents(tmp_path))
     assert set(load_skills(tmp_path)) == {"a", "b"} and set(load_agents(tmp_path)) == {"c"}
-    with pytest.raises(PartError):  # 編集画面から保存しても、リンクの先を書き換えない
+    with pytest.raises(PartError):  # even saving from the edit screen does not rewrite the link target
         save_skill(tmp_path, name="a", description="x", body="y", icon="", create=False)
     assert "SECRET=1" in (tmp_path / "app/.env").read_text()
 

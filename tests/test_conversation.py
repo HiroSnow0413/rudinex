@@ -29,7 +29,7 @@ def test_save_and_load_roundtrip(tmp_path):
     assert data["earlier"] == [{"role": "user", "text": "前"}]
     assert all("raw" not in h for h in data["history"]) and data["history"][2]["result"] == "a.txt"
     assert data["history"][1]["tool_calls"] == [{"name": "list_files", "args": {}, "id": "c1"}]
-    assert "T" in data["saved_at"] and data["saved_at"][-6] in "+-"  # ISO 8601、タイムゾーン付き
+    assert "T" in data["saved_at"] and data["saved_at"][-6] in "+-"  # ISO 8601, with a time zone
     saved = json.loads(conversation.path_for(root).read_text(encoding="utf-8"))
     assert saved["version"] == 1 and saved["root"] == str(root.resolve())
 
@@ -45,7 +45,7 @@ def test_file_is_private(tmp_path):
 def test_path_differs_per_root(tmp_path):
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
-    a, b = make_root(tmp_path / "a"), make_root(tmp_path / "b")  # 名前は同じ workspace で、場所が違う
+    a, b = make_root(tmp_path / "a"), make_root(tmp_path / "b")  # same workspace name, different location
     assert conversation.path_for(a) != conversation.path_for(b)
     for p in (conversation.path_for(a), conversation.path_for(b)):
         assert p.name.startswith("workspace-") and p.suffix == ".json" and p.parent == conversation.DIR
@@ -122,10 +122,10 @@ def test_good_context_is_kept(tmp_path):
     assert conversation.load(root)["context"] == context
 
 
-# ── フォルダごとの会話 ──
+# ── Conversations per folder ──
 
 def legacy(root, folder):
-    """前の形（workspace に1つ。folder に作業フォルダの名前）のファイルを作る。"""
+    """Make a file in the old form (one per workspace, with the work folder name in folder)."""
     conversation.save(root, folder=root, earlier=[], history=history(), context=None)
     path = conversation.path_for(root)
     data = json.loads(path.read_text(encoding="utf-8"))
@@ -140,7 +140,7 @@ def test_each_folder_has_its_own_file(tmp_path):
     other_root = make_root(tmp_path, "other")
     paths = {conversation.path_for(root), conversation.path_for(root, root / "weather"), conversation.path_for(root, outside),
              conversation.path_for(other_root, outside)}
-    assert len(paths) == 4  # 別の場所の Rudinex で同じプロジェクトを開いても、別のファイル
+    assert len(paths) == 4  # opening the same project in Rudinex at a different location gives a different file
     assert conversation.path_for(root, root) == conversation.path_for(root)
     assert conversation.path_for(root, root / "weather") == conversation.path_for(root / "weather")
     assert conversation.path_for(root, outside).name.startswith("my-app-")
@@ -192,10 +192,10 @@ def test_migrate_ignores_missing_and_broken(tmp_path):
     assert conversation.migrate(root, ["weather"]) is None and conversation.path_for(root).exists()
 
 
-# ── レビューで見つかったもの ──
+# ── Found in review ──
 
 def test_unreadable_file_is_kept(tmp_path):
-    # 読めないファイルを「ない」とみなすと、次の保存で上書きして消してしまう
+    # treating an unreadable file as missing would overwrite and erase it on the next save
     root = make_root(tmp_path)
     conversation.save(root, folder=root, earlier=[], history=history(), context=None)
     path = conversation.path_for(root)
@@ -209,7 +209,7 @@ def test_unreadable_file_is_kept(tmp_path):
 
 
 def test_project_file_does_not_follow_a_swapped_link(tmp_path):
-    # 選んだあとでフォルダがリンクに変わっても、ほかのフォルダの会話のファイルを指さない
+    # even if a folder turns into a link after it was chosen, do not point at another folder's conversation file
     root, outside = make_root(tmp_path), make_root(tmp_path, "my-app")
     before = conversation.path_for(root, outside)
     outside.rmdir()

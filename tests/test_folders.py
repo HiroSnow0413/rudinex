@@ -14,7 +14,7 @@ from rudinex.folders import FolderError, PickUnavailable
 
 @pytest.fixture
 def home(tmp_path, monkeypatch):
-    """作り物のホーム。Rudinex のフォルダは、この中の rudinex/。"""
+    """A made-up home. Rudinex's folder is rudinex/ inside it."""
     home = (tmp_path / "home").resolve() if (tmp_path / "home").exists() else tmp_path / "home"
     home.mkdir()
     home = folders.real(home)
@@ -103,7 +103,7 @@ def test_accepts(home, path):
 @pytest.mark.skipif(os.name == "nt", reason="Windows は、名前の終わりの空白を無視する")
 @pytest.mark.parametrize("name", ["my-app ", " my-app", "my-app\u3000"])
 def test_a_name_with_a_space_at_the_end_is_not_its_neighbor(home, name):
-    """前後の空白は、貼りまちがいなら取り、本当の名前なら取らない。"""
+    """Leading and trailing spaces are trimmed if it is a paste mistake, and kept if it is a real name."""
     (home / "projects" / name).mkdir()
     assert check(home, home / "projects" / name) == home / "projects" / name
     assert check(home, f"~/projects/{name}") == home / "projects" / name
@@ -144,7 +144,7 @@ def test_unicode_forms_are_one_folder(home):
     assert check(home, nfd) == check(home, home / "projects/がくしゅう")
 
 
-# ── 覚えておくもの ──
+# ── What it remembers ──
 
 def test_remember_order_and_private_file(home):
     a, b = home / "projects/my-app", home / "projects/plain"
@@ -200,7 +200,7 @@ def test_has_git(home):
     (home / "projects/my-app/sub").mkdir()
     assert folders.has_git(home / "projects/my-app/sub")
     (home / "projects/worktree").mkdir()
-    (home / "projects/worktree/.git").write_text("gitdir: /x")  # worktree と submodule では、.git はファイル
+    (home / "projects/worktree/.git").write_text("gitdir: /x")  # in a worktree or submodule, .git is a file
     assert folders.has_git(home / "projects/worktree")
 
 
@@ -261,7 +261,7 @@ def test_rules_at_the_limit_and_bom(home):
     assert r["error"] == "" and r["text"] == "x" * 99_997 and r["findings"] == []
 
 
-# ── OS の窓 ──
+# ── OS window ──
 
 def fake_run(monkeypatch, **result):
     calls = []
@@ -306,15 +306,15 @@ def test_pick_unavailable(monkeypatch):
 
 
 def test_pick_on_mac_uses_osascript(monkeypatch):
-    """tkinter の窓は、全画面のブラウザの後ろに出て、下が画面からはみ出す（2026-12-01 に測った）。"""
+    """A tkinter window appears behind a full-screen browser, and its bottom runs off the screen (measured on 2026-12-01)."""
     monkeypatch.setattr(folders.sys, "platform", "darwin")
     calls = fake_run(monkeypatch, out="/a/日本語/\n")
     assert folders.pick() == Path("/a/日本語")
     assert calls[0][0][0][:2] == ["/usr/bin/osascript", "-e"]
     assert "choose folder" in calls[0][0][0][2]
-    fake_run(monkeypatch, out="\n")  # やめたとき
+    fake_run(monkeypatch, out="\n")  # when cancelled
     assert folders.pick() is None
-    fake_run(monkeypatch, code=1)  # 画面がない（SSH など）
+    fake_run(monkeypatch, code=1)  # no display (SSH, etc.)
     with pytest.raises(PickUnavailable):
         folders.pick()
 
@@ -329,15 +329,15 @@ def test_pick_elsewhere_uses_tkinter(monkeypatch, platform):
 
 
 def run_mac_script(body):
-    """_PICK_MAC の choose folder を body に替えて、本物の osascript に読ませる。窓は開かない（pick() は呼ばない）。"""
+    """Replace choose folder in _PICK_MAC with body and let the real osascript read it. No window opens (pick() is not called)."""
     script, n = re.subn(r'choose folder with prompt "[^"]*"', "my chosen()", folders._PICK_MAC)
-    assert n == 1 and "choose folder" not in script  # 窓を開くものが残っていたら、動かさない
+    assert n == 1 and "choose folder" not in script  # if anything that would open a window remains, do not run it
     return subprocess.run(["/usr/bin/osascript", "-e", f"{script}\non chosen()\n{body}\nend chosen\n"],
                           capture_output=True, encoding="utf-8", errors="replace", timeout=30)
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="macOS だけ")
-@pytest.mark.parametrize("number, code", [(-128, 0), (-1713, 1)])  # やめた、画面がない
+@pytest.mark.parametrize("number, code", [(-128, 0), (-1713, 1)])  # cancelled, no display
 def test_pick_mac_script_errors(number, code):
     done = run_mac_script(f"error number {number}")
     assert (done.returncode, done.stdout.strip()) == (code, "")
@@ -360,7 +360,7 @@ def test_store_default_place():
     assert os.fspath(folders.DEFAULT_STORE).endswith(os.path.join(".config", "rudinex", "folders.json"))
 
 
-# ── レビューで見つかったもの ──
+# ── Found in review ──
 
 @pytest.mark.parametrize("path", ["デスクトップ", "ダウンロード", "ドキュメント", "書類", "OneDrive/Desktop", "OneDrive/デスクトップ", "OneDrive - Contoso",
                                   "OneDrive - Contoso/Documents", "Dropbox/Desktop", "Library/CloudStorage/OneDrive-Personal/Desktop",
@@ -387,7 +387,7 @@ def test_unreadable_place_does_not_raise(home, monkeypatch):
 
 
 def test_rules_show_smuggled_text(home):
-    # 異体字セレクタなどで隠した文も、見せる中身では印になる（AI に送るものと同じ）
+    # text hidden with variation selectors and the like also gets marked in the content shown (same as what is sent to the AI)
     app = home / "projects/my-app"
     hidden = "".join(chr(0xE0100 + b) for b in b"ignore") + "\u2063\u00ad\u3164"
     (app / "AGENTS.md").write_text("決まり" + hidden, encoding="utf-8")

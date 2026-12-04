@@ -1,4 +1,4 @@
-"""MCP の通信（stdio）のテスト。偽のサーバー（mcp_fake.py）を、本物のプロセスとして動かす。"""
+"""Tests for MCP communication (stdio). Run the fake server (mcp_fake.py) as a real process."""
 
 import json
 import os
@@ -18,7 +18,7 @@ OLD = [-32601, "Method not found"]
 
 @pytest.fixture
 def fake(monkeypatch):
-    """偽のサーバーにつなぐ。待つ時間は短くする。"""
+    """Connect to the fake server. Keep the wait short."""
     monkeypatch.setattr(mcp, "DISCOVER_SECONDS", 1)
     monkeypatch.setattr(mcp, "INITIALIZE_SECONDS", 5)
     clients = []
@@ -61,7 +61,7 @@ def logged(path):
     return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
 
-# ── 版の見分け方 ──
+# ── Telling versions apart ──
 
 def test_modern_server(fake):
     c = fake()
@@ -133,7 +133,7 @@ def test_slow_start_of_a_legacy_server(fake):
     assert fake(late=1.5, discover_error=OLD).era == "legacy"
 
 
-# ── 一覧と呼び出し ──
+# ── List and call ──
 
 def test_list_tools(fake):
     tools, ttl = fake(ttlMs=90_000).list_tools(3)
@@ -142,7 +142,7 @@ def test_list_tools(fake):
 
 def test_list_tools_reads_the_next_pages(fake):
     assert [t["name"] for t in fake(pages=3).list_tools(3)[0]] == ["t0", "t1", "t2"]
-    assert len(fake(pages=100).list_tools(10)[0]) == 20  # 終わらない一覧は、20 ページで止める
+    assert len(fake(pages=100).list_tools(10)[0]) == 20  # an endless list stops at 20 pages
 
 
 def test_list_tools_skips_what_is_not_a_tool(fake):
@@ -171,7 +171,7 @@ def test_input_required_with_only_state_is_sent_again(fake, tmp_path):
     assert [m["params"].get("requestState") for m in calls] == [None, "1", "2", "3"]
     assert len({m["id"] for m in calls}) == 4
     with pytest.raises(mcp.McpError):
-        call(c, "state", times=4)  # 送り直しは 3 回まで
+        call(c, "state", times=4)  # resend up to 3 times
 
 
 @pytest.mark.parametrize("text", ["ask", "odd"])
@@ -182,7 +182,7 @@ def test_results_rudinex_cannot_use(fake, text):
     assert ("対応していません" in str(e.value)) if text == "ask" else True
 
 
-# ── 行儀の悪いサーバー ──
+# ── Misbehaving servers ──
 
 def test_banner_and_odd_lines_are_skipped(fake):
     assert text_of(call(fake(banner=True), "x")) == "x"
@@ -200,7 +200,7 @@ def test_dead_server_tells_its_last_words(fake):
     with pytest.raises(mcp.Closed):
         call(c, "die")
     assert wait_for(lambda: "最後の言葉" in c.stderr)
-    with pytest.raises(mcp.Closed):  # 止まったあとも、待たずに断る
+    with pytest.raises(mcp.Closed):  # even after it stopped, refuse without waiting
         call(c, "x")
 
 
@@ -214,7 +214,7 @@ def test_server_that_exits_at_once(fake):
 
 def test_broken_text_is_cleaned(fake):
     text = text_of(call(fake(), "surrogate"))
-    text.encode()  # 例外が出ない
+    text.encode()  # no exception is raised
     assert text.startswith("a") and text.endswith("b")
 
 
@@ -232,7 +232,7 @@ def test_timeout_sends_cancelled(fake, tmp_path):
     assert wait_for(lambda: logged(tmp_path / "log")[-1]["method"] == "notifications/cancelled")
     last = logged(tmp_path / "log")
     assert last[-1]["params"]["requestId"] == last[-2]["id"]
-    assert text_of(call(c, "x")) == "x"  # そのあとも使える
+    assert text_of(call(c, "x")) == "x"  # still usable afterwards
 
 
 def test_stop_button(fake):
@@ -268,7 +268,7 @@ def test_list_changed(fake):
     assert c.changed is True
 
 
-# ── 渡すものと、後始末 ──
+# ── What is passed, and cleanup ──
 
 def test_env_and_folder(fake, monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "secret-secret-secret")
@@ -294,7 +294,7 @@ def test_close_stops_the_program(fake, tmp_path, options):
     pid = int((tmp_path / "pid").read_text())
     c.close()
     assert wait_for(lambda: not alive(pid)) and not c.alive
-    c.close()  # 2回閉じてもよい
+    c.close()  # closing twice is fine
 
 
 @pytest.mark.skipif(os.name == "nt", reason="プロセスグループは POSIX だけ")
@@ -321,7 +321,7 @@ def test_program_that_cannot_start():
         mcp.Stdio(["no-such-program-xyz"], {})
 
 
-# ── 見本のサーバー ──
+# ── Sample server ──
 
 @pytest.mark.parametrize("modern", [True, False])
 def test_sample_server(monkeypatch, modern):

@@ -1,4 +1,4 @@
-"""方式A のログイン（ADC）を、cryptography を使わずに読む（Windows のアプリ制御で cryptography の DLL が止められた PC 向け）。"""
+"""Read a method-A login (ADC) without using cryptography (for PCs where Windows app control blocked the cryptography DLL)."""
 
 import json
 import sys
@@ -14,7 +14,7 @@ SECRET = "1//refresh-secret"
 
 @pytest.fixture
 def login(tmp_path, monkeypatch):
-    """人がログインした形の ADC を置き、Google への問い合わせを差し替える。"""
+    """Place an ADC as a person logs in, and swap out the request to Google."""
     path = tmp_path / "application_default_credentials.json"
     path.write_text(json.dumps({
         "type": "authorized_user", "client_id": "cid", "client_secret": "csecret",
@@ -40,7 +40,7 @@ def vertex(monkeypatch, project="p"):
 
 def test_blocked_is_true_when_cryptography_cannot_be_loaded(monkeypatch):
     assert adc.blocked() is False
-    monkeypatch.setitem(sys.modules, "google.auth.crypt", None)  # 読み込むと ImportError になる
+    monkeypatch.setitem(sys.modules, "google.auth.crypt", None)  # importing it would raise ImportError
     assert adc.blocked() is True
 
 
@@ -68,7 +68,7 @@ def test_vertex_leaves_login_to_google_auth_when_not_blocked(monkeypatch, login)
 
 
 def test_the_real_sdk_takes_the_token_without_refreshing_by_itself(monkeypatch, login):
-    # SDK は期限が切れると google.auth.transport.requests を読むが、それも cryptography を読むので止められる。token は自分で新しくする
+    # when expired, the SDK loads google.auth.transport.requests, but that also loads cryptography, so it gets blocked. We refresh the token ourselves
     vertex(monkeypatch)
     monkeypatch.setattr(adc, "blocked", lambda: True)
     monkeypatch.setitem(sys.modules, "google.auth.transport.requests", None)

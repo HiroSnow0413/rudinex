@@ -14,7 +14,7 @@ KEY = "sk-test-0000"
 
 
 class Fake:
-    """偽の Responses API。届いたものを覚え、決めた返事を返す。"""
+    """A fake Responses API. It remembers what arrives and returns the replies we set."""
 
     def __init__(self):
         self.requests: list[dict] = []
@@ -135,7 +135,7 @@ def test_errors_without_a_message_still_say_what_to_do(fake, status, body, expec
 
 @pytest.mark.parametrize("via", ["api_key", "chatgpt"])
 def test_no_answer_in_time(monkeypatch, via):
-    """つながったのに、返事が来ない。"""
+    """Connected, but no reply comes."""
     with socket.create_server(("127.0.0.1", 0)) as quiet:
         monkeypatch.setattr(brain_openai, "BASE_URL", f"http://127.0.0.1:{quiet.getsockname()[1]}")
         monkeypatch.setattr(brain_openai.brain, "TIMEOUT_SECONDS", 0.3)
@@ -147,7 +147,7 @@ def test_no_answer_in_time(monkeypatch, via):
 
 
 def test_unreachable(monkeypatch):
-    with socket.socket() as s:  # 空いているポートを借りて、すぐ閉じる（誰も待ち受けていない）
+    with socket.socket() as s:  # borrow a free port and close it right away (nobody is listening)
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     monkeypatch.setattr(brain_openai, "BASE_URL", f"http://127.0.0.1:{port}")
@@ -184,13 +184,13 @@ def test_to_input_replays_same_model_raw():
         {"role": "tool", "name": "list_files", "result": "a", "id": "c1"},
     ]
     assert to_input(history, "gpt-6-luna")[:2] == output
-    other = to_input(history, "gpt-6.1-sol")  # 別のモデルには、暗号化された推論を送らない
+    other = to_input(history, "gpt-6.1-sol")  # do not send encrypted reasoning to a different model
     assert other == [{"type": "function_call", "call_id": "c1", "name": "list_files", "arguments": "{}"},
                      {"type": "function_call_output", "call_id": "c1", "output": "a"}]
 
 
 def test_cut_off_reply_is_brain_error(fake):
-    # 返事の本文が途中で切れても（IncompleteRead）、案内の文になる。サブエージェントから親まで突き抜けないように
+    # even if the reply body is cut off midway (IncompleteRead), it becomes a guidance message. So it does not break through from a sub-agent to the parent
     class Cut(BaseHTTPRequestHandler):
         def do_POST(self):
             self.rfile.read(int(self.headers["Content-Length"]))
@@ -207,9 +207,9 @@ def test_cut_off_reply_is_brain_error(fake):
         call_openai([], [{"role": "user", "text": "x"}], [], "gpt-6-luna")
 
 
-# ── ChatGPT のプラン（ストリームで受け取る） ──
+# ── ChatGPT plan (received through the stream) ──
 
-PLAN_TOKEN = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJwbGFuIn0.c2ln"  # 作り物
+PLAN_TOKEN = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJwbGFuIn0.c2ln"  # made up
 USAGE = {"input_tokens": 50, "output_tokens": 30, "input_tokens_details": {"cached_tokens": 10},
          "output_tokens_details": {"reasoning_tokens": 20}}
 LINK = {"text": "Manage usage", "url": "https://chatgpt.com/settings/usage"}
@@ -311,13 +311,13 @@ def test_to_input_skips_other_via():
          "tool_calls": [{"name": "list_files", "args": {}, "id": "c1"}]},
         {"role": "tool", "name": "list_files", "result": "a", "id": "c1"},
     ]
-    assert to_input(history, "gpt-6-luna")[:2] == output  # 同じつなぎ方なら、そのまま送り返す
-    assert to_input(history, "gpt-6-luna", via="chatgpt")[0] == {  # 別の鍵では、暗号化された推論を読めないかもしれない
+    assert to_input(history, "gpt-6-luna")[:2] == output  # with the same connection, send it back as is
+    assert to_input(history, "gpt-6-luna", via="chatgpt")[0] == {  # with a different key, the encrypted reasoning may not be readable
         "type": "function_call", "call_id": "c1", "name": "list_files", "arguments": "{}", "namespace": "rudinex"}
-    history[0]["raw"]["via"] = "chatgpt"  # 逆も同じ（ChatGPT のプランから、API キーに替えた）
+    history[0]["raw"]["via"] = "chatgpt"  # the reverse is the same (switched from a ChatGPT plan to an API key)
     assert to_input(history, "gpt-6-luna", via="chatgpt")[:2] == output
     assert to_input(history, "gpt-6-luna")[0] == {"type": "function_call", "call_id": "c1", "name": "list_files", "arguments": "{}"}
-    history[0]["raw"] = {"model": "gpt-6-luna", "output": output}  # via のない古い返事は API キーのもの
+    history[0]["raw"] = {"model": "gpt-6-luna", "output": output}  # an old reply without via belongs to an API key
     assert to_input(history, "gpt-6-luna")[:2] == output
 
 
@@ -334,7 +334,7 @@ def test_to_input_rebuilt_calls_get_namespace_in_chatgpt():
 
 
 def test_to_input_restored_history_with_summary():
-    # 起動し直したあとの会話（raw がない）を、そのまま送れる形にする
+    # make the conversation after a restart (no raw) into a form that can be sent as is
     history = [
         {"role": "user", "summary": True, "before": 10, "after": 1, "text": "（要約）"},
         {"role": "user", "text": "続けて"},

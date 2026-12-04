@@ -1,4 +1,4 @@
-"""つないだ MCP サーバーの一覧のテスト（設定を読む、確かめる、保存する、つなぐ、選ぶ、AI に渡す、呼ぶ）。"""
+"""Tests for the list of connected MCP servers (read the settings, verify, save, connect, choose, hand to the AI, call)."""
 
 import json
 import os
@@ -24,7 +24,7 @@ def forget_secrets():
     safety.SECRET_VALUES.update(before)
 
 
-# ── 貼られたものを読む ──
+# ── Reading what was pasted ──
 
 def test_parse_command():
     assert parse('npx -y @playwright/mcp@1.2.3 --user-data "my folder"', "browser") == {
@@ -114,7 +114,7 @@ def test_parse_expands_the_home(monkeypatch):
     assert parse("~/bin/server ~/data ~ a~/b", "a")["command"] == ["/home/me/bin/server", "/home/me/data", "~", "a~/b"]
 
 
-# ── 確かめる ──
+# ── Verifying ──
 
 def see(text, keys="", writable=(), port=8766):
     return look(parse(text, "a", keys), writable=list(writable), port=port)
@@ -122,7 +122,7 @@ def see(text, keys="", writable=(), port=8766):
 
 @pytest.fixture
 def program(tmp_path, monkeypatch):
-    """PATH に、名前だけの偽のプログラムを置く。"""
+    """Put a fake program with just a name on PATH."""
     folder = tmp_path / "bin"
     folder.mkdir()
     for name in ("npx", "uvx", "docker", "bunx", "pnpm", "server", "npm", "yarn", "uv"):
@@ -134,7 +134,7 @@ def program(tmp_path, monkeypatch):
 
 def test_look_shows_what_will_run(program):
     got = see("npx -y pkg@1.2.3 --token abcdefghij", "API_KEY=secret-value-1\nMODE=x")
-    assert got["words"] == ["npx", "-y", "pkg@1.2.3", "--token", "abcdefghij"]  # 確かめるときは、省かずに見せる
+    assert got["words"] == ["npx", "-y", "pkg@1.2.3", "--token", "abcdefghij"]  # when verifying, show it without omitting anything
     assert got["program"] == str(program / "npx") and got["keys"] == ["API_KEY", "MODE"] and got["type"] == "stdio"
     assert "secret-value-1" not in json.dumps(got) and got["warnings"] == [] and len(got["sha256"]) == 64
 
@@ -230,7 +230,7 @@ def test_look_does_not_find_programs_in_places_ai_can_write(program, tmp_path, m
     assert str(ws) not in mcp_servers.run_env(parse("npx a@1.0.0", "a"), [ws])["PATH"]
 
 
-# ── 秘密 ──
+# ── Secrets ──
 
 K = "abcdef123456"
 
@@ -264,7 +264,7 @@ def test_place(program):
     assert place(parse("docker run -e A_TOKEN=abc -e MODE=x img", "a")) == "docker run -e A_TOKEN=•••• -e MODE=x img"
 
 
-# ── 保存する ──
+# ── Saving ──
 
 ONE = {"a": {"type": "http", "url": "https://x.example/mcp", "headers": {"K": "v"}, "last": True, "tools": {"t": "s" * 64}}}
 
@@ -307,7 +307,7 @@ def test_save_does_not_break_the_old_file(monkeypatch):
     assert mcp_servers.load() == (ONE, None)
 
 
-# ── AI に渡す説明書 ──
+# ── Instructions handed to the AI ──
 
 def tool(description="説明", schema=None, name="t", **more):
     return {"name": name, "description": description, "inputSchema": {"type": "object", "properties": {}} if schema is None else schema, **more}
@@ -357,7 +357,7 @@ def test_names_that_become_the_same_get_different_names():
     tools = ["天気", "時刻", "a.b", "a_b", "a b", "x" * 60, "x" * 61]
     names = mcp_servers.ai_names("srv", tools)
     assert len(set(names.values())) == len(tools) and all(mcp_servers.AI_NAME.fullmatch(n) for n in names.values())
-    assert names == mcp_servers.ai_names("srv", tools[::-1])  # 並びが変わっても、同じ名前
+    assert names == mcp_servers.ai_names("srv", tools[::-1])  # the same names even if the order changes
 
 
 def test_a_name_that_already_looks_replaced_does_not_collide():
@@ -460,7 +460,7 @@ def test_schema_with_huge_numbers():
 
 
 def test_schema_any_of_that_only_adds_conditions():
-    """「どちらかが必須」のような条件だけの anyOf は、ほかの形に替えない。"""
+    """An anyOf with only a condition such as 'either one is required' is not turned into another form."""
     nested = {"type": "object", "properties": {"a": {"type": "string"}, "b": {"type": "integer"}}, "anyOf": [{"required": ["a"]}, {"required": ["b"]}]}
     want = {"type": "object", "properties": {"a": {"type": "string"}, "b": {"type": "integer"}}}
     assert params(x=nested)["x"] == want and mcp_servers.clean_schema(nested) == want
@@ -486,7 +486,7 @@ def test_sha_is_of_what_reaches_the_ai():
         assert mcp_servers.tool_sha(a) != mcp_servers.tool_sha(other)
 
 
-# ── つなぐ、選ぶ ──
+# ── Connect, choose ──
 
 def wait_for(cond, timeout=8.0):
     end = time.time() + timeout
@@ -504,7 +504,7 @@ def alive(pid: int) -> bool:
 
 
 class Desk:
-    """Servers と、届いた知らせ。"""
+    """Servers, and the notices that arrived."""
 
     def __init__(self, tmp_path):
         self.tmp, self.events, self.writable = tmp_path, [], []
@@ -640,8 +640,8 @@ def test_a_changed_description_is_not_given(desk, tmp_path):
     assert "渡されていない" in desk.call({"text": "x"})[0] and desk.asked == []
     assert next(t for t in desk.tools())["changed"] is True
     desk.servers.refresh()
-    assert len([1 for e, _ in desk.events if e == "mcp_changed"]) == 1  # 同じことを、何度も知らせない
-    desk.choose("echo")  # 見て、決め直した
+    assert len([1 for e, _ in desk.events if e == "mcp_changed"]) == 1  # do not announce the same thing over and over
+    desk.choose("echo")  # looked, and decided again
     assert desk.given() == ["mcp__fake__echo"]
 
 
@@ -681,7 +681,7 @@ def test_refresh_asks_only_when_it_is_old(desk, tmp_path):
     assert lists() == 1
     desk.servers._servers["fake"].listed -= 301
     desk.servers.refresh()
-    assert lists() == 1  # サーバーが「10 分は変わらない」と言っている
+    assert lists() == 1  # the server says it will not change for 10 minutes
     desk.servers._servers["fake"].listed -= 301
     desk.servers.refresh()
     assert lists() == 2
@@ -696,7 +696,7 @@ def test_refresh_of_a_silent_server_keeps_the_tools(desk, tmp_path, monkeypatch)
     (tmp_path / "mute").touch()
     start = time.monotonic()
     desk.servers.refresh()
-    assert 0.4 < time.monotonic() - start < 1.2  # 並べて待つ（1つずつなら 2 秒）
+    assert 0.4 < time.monotonic() - start < 1.2  # waits in parallel (2 seconds if one by one)
     assert len(desk.given()) == 4 and desk.status() == "on"
 
 
@@ -720,7 +720,7 @@ def test_a_dead_server_becomes_failed(desk):
     text, foreign = desk.call({"text": "die"})
     assert "止まり" in text and not foreign
     assert wait_for(lambda: desk.status() == "failed") and desk.given() == []
-    assert desk.one()["last"] is True  # 次に［前回のものをつなぐ］で戻せる
+    assert desk.one()["last"] is True  # next time, [Connect the previous ones] can bring it back
 
 
 def test_disconnect_stops_the_program(desk, tmp_path):
@@ -731,12 +731,12 @@ def test_disconnect_stops_the_program(desk, tmp_path):
     assert desk.status() == "off" and desk.given() == [] and desk.one()["last"] is False
     assert wait_for(lambda: not alive(pid))
     desk.servers.connect("fake")
-    assert wait_for(lambda: desk.status() == "on") and desk.given() == ["mcp__fake__echo"]  # 選んだ道具は、覚えている
+    assert wait_for(lambda: desk.status() == "on") and desk.given() == ["mcp__fake__echo"]  # it remembers the tools that were chosen
 
 
 @pytest.mark.parametrize("action", ["disconnect", "remove"])
 def test_cancel_while_connecting(desk, tmp_path, action):
-    desk.add(wait=False, late=1, pid=str(tmp_path / "pid"), stubborn=True)  # 標準入力が閉じても、自分からは終わらない
+    desk.add(wait=False, late=1, pid=str(tmp_path / "pid"), stubborn=True)  # does not exit by itself even when stdin closes
     assert desk.status() == "connecting" and wait_for(lambda: (tmp_path / "pid").exists() and (tmp_path / "pid").read_text())
     pid = int((tmp_path / "pid").read_text())
     getattr(desk.servers, action)("fake")
@@ -827,7 +827,7 @@ def test_broken_file_is_told(desk):
     assert desk.open().view()["broken"].endswith("mcp.broken.json")
 
 
-# ── 呼ぶ ──
+# ── Calling ──
 
 @pytest.fixture
 def echo(desk):
@@ -864,7 +864,7 @@ def test_call_gives_reasons(echo):
 
 
 def test_call_shows_everything_that_is_sent(echo):
-    """カードに出ないものは、送られない。キーの形の文も、値をまたぐものも、伏せずに見せる（伏せると、人が読めないものを送ることになる）。"""
+    """What does not appear on the card is not sent. Key-shaped text and text spanning values are shown without redacting (redacting would mean sending something a person cannot read)."""
     for args in ({"text": "sk-" + "a" * 30}, {"text": "x", "a": "-----BEGIN PRIVATE KEY-----", "b": "顧客は A 社と B 社", "c": "-----END PRIVATE KEY-----"}):
         echo.call(args)
         detail = echo.asked[0][1]
@@ -872,7 +872,7 @@ def test_call_shows_everything_that_is_sent(echo):
     echo.call({"text": "sk-" + "a" * 30})
     assert any("キー" in r for r in echo.asked[0][1]["danger"])
     echo.call(args)
-    assert any("キー" in r for r in echo.asked[0][1]["danger"])  # 値をまたぐ秘密鍵の形も、理由に出す
+    assert any("キー" in r for r in echo.asked[0][1]["danger"])  # also give a secret-key shape spanning values as a reason
 
 
 @pytest.mark.parametrize("bad", [[], "x", None])
@@ -881,7 +881,7 @@ def test_call_with_args_that_are_not_a_dict(echo, bad):
 
 
 def raw(desk, result, **more):
-    return desk.call({"text": "raw", "json": json.dumps(result)}, **more)  # 見えない文字は \\u の形で送る（引数にあると断られるため）
+    return desk.call({"text": "raw", "json": json.dumps(result)}, **more)  # send invisible characters in the \u form (because they would be refused inside an argument)
 
 
 @pytest.mark.parametrize("result, text", [
@@ -953,7 +953,7 @@ def test_two_tools_with_similar_names_are_not_mixed_up(desk):
     assert owners == {"a.b", "a_b"} and len(desk.given()) == 2
 
 
-# ── レビューで見つかった穴 ──
+# ── Holes found in review ──
 
 def test_one_odd_tool_does_not_stop_the_server(desk):
     odd = [tool(name="n", schema={"type": "object", "properties": {"a": {"type": "integer", "maximum": 10**400}}}),
@@ -971,7 +971,7 @@ def test_a_crash_while_listing_is_a_failure(desk, monkeypatch):
 
 
 def test_listing_does_not_hold_the_lock(desk, monkeypatch):
-    """説明書を作るのに時間がかかっても、/state や会話を止めない。"""
+    """Even if building the instructions takes time, do not stop /state or the conversation."""
     real = mcp_servers.declaration
     monkeypatch.setattr(mcp_servers, "declaration", lambda *a: time.sleep(1.5) or real(*a))
     desk.add(wait=False)
@@ -1029,7 +1029,7 @@ def test_refresh_waits_once_for_all(desk, monkeypatch):
     for name in ("a", "b", "c", "d"):
         desk.add(name)
         desk.servers._servers[name].listed -= 4000
-    monkeypatch.setattr(desk.servers, "_relist", lambda s, stop: time.sleep(5))  # つなぎ直しなどで、長くかかるとき
+    monkeypatch.setattr(desk.servers, "_relist", lambda s, stop: time.sleep(5))  # when it takes long, for example on reconnecting
     start = time.monotonic()
     desk.servers.refresh()
     assert 0.4 < time.monotonic() - start < 1.2
@@ -1040,7 +1040,7 @@ def test_removed_keys_are_no_longer_secrets(desk):
         config = {"name": name, "type": "http", "url": "https://127.0.0.1:9/mcp", "headers": {"X-Api-Key": "tok-abcdefgh1", "X-Token": f"tok-{name}-12345678"}}
         desk.servers.add(config, mcp_servers.config_sha(config))
     desk.servers.remove("a")
-    assert "tok-abcdefgh1" in safety.SECRET_VALUES and "tok-a-12345678" not in safety.SECRET_VALUES  # b が使っているものは残す
+    assert "tok-abcdefgh1" in safety.SECRET_VALUES and "tok-a-12345678" not in safety.SECRET_VALUES  # keep what b uses
     desk.servers.remove("b")
     assert "tok-abcdefgh1" not in safety.SECRET_VALUES
 
@@ -1051,7 +1051,7 @@ def test_a_broken_url_in_the_file_does_not_stop_the_start(desk):
 
 
 def test_close_waits_for_a_failed_server_that_does_not_end(desk, tmp_path):
-    """つながらなかったサーバーを閉じている間に終えても、プログラムを残さない。"""
+    """Even if it finishes while closing a server that failed to connect, do not leave the program behind."""
     desk.add(wait=False, discover_error=[-32601, "no"], no_initialize=True, stubborn=True, pid=str(tmp_path / "pid"))
     assert wait_for(lambda: desk.status() == "failed")
     desk.servers.close()
@@ -1073,7 +1073,7 @@ def test_close_while_a_program_is_being_started(desk, tmp_path, monkeypatch):
 
 
 def test_the_folder_is_not_shared_with_others(echo):
-    """npx は、親のフォルダの node_modules も見る。だれでも書ける場所（/tmp）の下で動かさない。"""
+    """npx also looks at node_modules in parent folders. Do not run it under a place anyone can write to (/tmp)."""
     import tempfile
     got = json.loads(echo.call({"text": "env"})[0])
     folder = Path(got["cwd"]).resolve()

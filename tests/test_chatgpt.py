@@ -1,4 +1,4 @@
-"""ChatGPT のログインの部品のテスト。偽の auth.openai.com と API を立てて確かめる（本物にはつながない）。"""
+"""Tests for the ChatGPT login parts. Set up a fake auth.openai.com and API to check (never connects to the real ones)."""
 
 import base64
 import hashlib
@@ -13,7 +13,7 @@ import pytest
 from rudinex import chatgpt, safety
 
 ISS = "https://auth.openai.com"
-CLIENT = "oaiapp_" + "x" * 25  # 作り物
+CLIENT = "oaiapp_" + "x" * 25  # made up
 FULL = chatgpt.SCOPE
 
 
@@ -36,7 +36,7 @@ MODELS = {"models": [{"slug": "gpt-6.2-sol", "display_name": "GPT-6.2-Sol", "vis
 
 
 class Fake:
-    """偽の auth と API。届いたものを覚え、道ごとに決めた返事を返す。"""
+    """A fake auth and API. It remembers what arrives and returns the reply set for each path."""
 
     def __init__(self):
         self.calls: list[dict] = []
@@ -103,7 +103,7 @@ def back(q, **over) -> dict:
 
 
 def logged_in(fake, **over):
-    """ログインを1回通す（偽の返事を用意してから戻りを渡す）。"""
+    """Run one login through (prepare the fake reply, then hand over the redirect)."""
     q = begin()
     fake.reply(TOKEN, 200, tokens(q["nonce"], **over))
     return chatgpt.finish_login(back(q))
@@ -118,7 +118,7 @@ def saved() -> dict:
     return json.loads(chatgpt.STORE.read_text())
 
 
-# ── ログインを始める ──
+# ── Starting the login ──
 
 
 def test_start_login_first_time(fake):
@@ -139,10 +139,10 @@ def test_start_login_again_uses_saved_client(fake):
     assert q["client_id"] == CLIENT and "agent_name_hint" not in q and q["ext_agent_host_id"] == "urn:uuid:1"
     assert "prompt" not in q
     write_store({"client_id": CLIENT, "host_id": "urn:uuid:1", **tokens(scope="openid email")})
-    assert begin()["prompt"] == "consent"  # プランを断ったあとは、同意の画面をもう一度出す
+    assert begin()["prompt"] == "consent"  # after the plan is declined, show the consent screen again
 
 
-# ── 戻り ──
+# ── Redirect ──
 
 
 def test_finish_login_saves_tokens_and_models(fake):
@@ -169,7 +169,7 @@ def test_finish_login_rejects_bad_state_without_forgetting(fake):
     assert not result["ok"] and "Rudinex が始めたものではない" in result["message"]
     assert not fake.sent(TOKEN) and "access_token" not in saved()
     fake.reply(TOKEN, 200, tokens(q["nonce"]))
-    assert chatgpt.finish_login(back(q))["ok"]  # 本物の戻りは、まだ通る
+    assert chatgpt.finish_login(back(q))["ok"]  # a real redirect still goes through
 
 
 def test_finish_login_twice(fake):
@@ -224,7 +224,7 @@ def test_finish_login_without_plan_scope(fake):
     assert not fake.sent("/models") and chatgpt.status() == {"logged_in": True, "plan": False, "account": "st…@example.com"}
 
 
-# ── 状態 ──
+# ── State ──
 
 
 def test_status_reads_spike_file(fake):
@@ -247,12 +247,12 @@ def test_models_after_login(fake):
     assert chatgpt.models() == ["gpt-6.2-sol", "gpt-6-luna"]
 
 
-# ── トークンの更新 ──
+# ── Refreshing the token ──
 
 
 def test_access_token_fresh_and_refresh(fake):
     logged_in(fake)
-    assert chatgpt.access_token().startswith("at-1") and not fake.sent(TOKEN)[1:]  # まだ新しい：送らない
+    assert chatgpt.access_token().startswith("at-1") and not fake.sent(TOKEN)[1:]  # still fresh: do not send
     data = saved()
     data.update(expires_at=time.time() + 100, earliest_refresh_at=time.time() - 1)
     write_store(data)
@@ -266,7 +266,7 @@ def test_access_token_fresh_and_refresh(fake):
 def test_refresh_waits_for_earliest(fake):
     logged_in(fake)
     data = saved()
-    data.update(expires_at=time.time() + 100, earliest_refresh_at=time.time() + 50)  # まだ更新してはいけない時刻
+    data.update(expires_at=time.time() + 100, earliest_refresh_at=time.time() + 50)  # a time when it must not be refreshed yet
     write_store(data)
     assert chatgpt.access_token().startswith("at-1") and len(fake.sent(TOKEN)) == 1
 
@@ -284,17 +284,17 @@ def test_access_token_refreshes_once_for_two_threads(fake):
         t.start()
     for t in threads:
         t.join()
-    assert len(fake.sent(TOKEN)) == 2  # ログインの交換1回と、更新1回
+    assert len(fake.sent(TOKEN)) == 2  # one exchange for the login and one refresh
     assert got == [got[0], got[0]] and got[0].startswith("at-2")
 
 
 def test_refresh_picks_up_other_process(fake, monkeypatch):
     logged_in(fake)
     data = saved()
-    write_store({**data, "access_token": "at-other-" + "o" * 20, "expires_at": time.time() + 3600})  # ほかのプロセスが更新した
+    write_store({**data, "access_token": "at-other-" + "o" * 20, "expires_at": time.time() + 3600})  # another process refreshed it
     assert chatgpt.access_token().startswith("at-other") and len(fake.sent(TOKEN)) == 1
 
-    # 更新が refresh_token_reused で断られ、そのときファイルに新しいトークンがある → それを使う
+    # the refresh is refused with refresh_token_reused, and the file now holds a new token -> use that
     write_store({**data, "expires_at": time.time() - 1})
 
     def other_process_wrote(*_):
@@ -351,7 +351,7 @@ def test_access_token_without_login(fake):
     assert str(e.value) == chatgpt.NO_PLAN
 
 
-# ── ログアウト ──
+# ── Logout ──
 
 
 def test_logout_revokes_and_keeps_client(fake):
@@ -366,7 +366,7 @@ def test_logout_revokes_and_keeps_client(fake):
 
 @pytest.mark.parametrize("status", [429, 408, 403])
 def test_refresh_other_failure_keeps_login(fake, status):
-    # 断られたのでなく、混んでいる・止められたなどの失敗では、ログインを消さない
+    # on failures other than a refusal, such as being busy or blocked, do not delete the login
     logged_in(fake)
     write_store({**saved(), "expires_at": time.time() - 1})
     fake.reply(TOKEN, status, {"error": {"code": "rate_limit_exceeded"}})
@@ -377,7 +377,7 @@ def test_refresh_other_failure_keeps_login(fake, status):
 
 def test_finish_login_never_raises(fake, monkeypatch):
     q = begin()
-    fake.reply(TOKEN, 200, {**tokens(q["nonce"]), "expires_in": "3600s"})  # 数でない期限
+    fake.reply(TOKEN, 200, {**tokens(q["nonce"]), "expires_in": "3600s"})  # an expiry that is not a number
     assert chatgpt.finish_login(back(q))["ok"] and saved()["expires_at"] > time.time() + 3000
     q = begin()
     fake.reply(TOKEN, 200, tokens(q["nonce"]))
