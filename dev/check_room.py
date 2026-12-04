@@ -684,6 +684,32 @@ def check_lang_switch_hint(r: Room):
 
 
 @check
+def check_lang_no_token_follows_browser(r: Room):
+    # before /state is read (here it never is), the screen follows the browser language
+    r.use_locale("en-US")
+    r.page.goto(f"http://127.0.0.1:{r.server.server_address[1]}/")
+    r.until("!!document.querySelector('.banner')", why="トークンなしの案内が出ない")
+    banner = r.page.inner_text(".banner")
+    assert banner and not lang.JAPANESE.search(banner), f"English のブラウザで、案内が日本語：{banner}"
+    r.session.settings["lang"] = "ja"  # the saved language wins once /state is read
+    r.open()
+    r.until(f"document.documentElement.lang === 'ja' && {JP_JS}.test(document.querySelector('#messages .empty-hint')?.textContent || '')",
+            why="日本語に決めてあるのに、English のブラウザだとチャットの案内が English のまま")
+
+
+@check
+def check_lang_switch_waiting_approval(r: Room):
+    r.open()
+    ask_later(r, "main", "write_file", WRITE)
+    r.until(BUBBLE_SHOWN, 2.0, "承認の吹き出しが出ない")
+    r.page.evaluate("saveSetting({ lang: 'en' }, '')")
+    texts = "[document.getElementById('ask-bubble').innerText, document.querySelector('#messages .approval').innerText].join('')"
+    r.until(f"document.documentElement.lang === 'en' && !{JP_JS}.test({texts})", why="English にしても、待っている承認が日本語のまま")
+    r.page.click("#ask-bubble .ask-yes")
+    r.until("document.querySelector('#messages .approval .done').textContent === 'Allowed'", why="作り直した承認の［Allow］が効かない")
+
+
+@check
 def check_lang_samples_dialog(r: Room):
     from rudinex.parts import SAMPLES, load_skills
     root, en = r.session.root, load_skills(SAMPLES / "en")

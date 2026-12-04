@@ -814,9 +814,11 @@ if (location.search) {
   sessionStorage.setItem("rudinex-token", token || "");
   history.replaceState(null, "", location.pathname);
 }
+// A Japanese browser gets Japanese, anything else gets English (before /state is read, and on the first launch before a language is chosen)
+const firstLang = () => ((navigator.language || "").toLowerCase().startsWith("ja") ? "ja" : "en");
 const S = {
   selected: "context",
-  lang: "ja",             // Language of the screen and notices (in English, amounts are in dollars). settings.lang from /state
+  lang: firstLang(),      // Language of the screen and notices (in English, amounts are in dollars). settings.lang from /state
   auth: { method: "vertex", key_hint: null, project: null },  // How we connect to the AI (the key itself is never sent)
   rootName: "workspace", folder: "", folders: [],  // Work folder (if folder is empty, it is workspace itself)
   mcp: { servers: [], broken: null },  // Connected external servers (descriptions and keys are not sent)
@@ -855,8 +857,6 @@ function h(tag, attrs = {}, ...children) {
 }
 // ── Screen language ──
 const T = (ja, en) => (S.lang === "en" ? en : ja);  // Text built in JS is written with both languages side by side
-// A Japanese browser gets Japanese, anything else gets English (on the first launch, before a language is chosen)
-const firstLang = () => ((navigator.language || "").toLowerCase().startsWith("ja") ? "ja" : "en");
 // Text written directly in HTML keeps Japanese as the body, and English in data-en (text only), data-en-html (when it contains its own HTML such as <a>),
 // and data-en-<attribute>. The Japanese is copied to data-ja* before JS rewrites it
 const LANG_ATTRS = ["title", "placeholder", "aria-label", "label", "alt"];
@@ -1452,7 +1452,9 @@ function diffStat(text) {
   return T(`+${n("add")}行 −${n("del")}行`, `+${n("add")} −${n("del")} lines`);
 }
 function approvalCard(req) {
-  if (findCard(req.id)) return;  // Do not show the same approval twice
+  if (!findCard(req.id)) addMsg(approvalNode(req));  // Do not show the same approval twice
+}
+function approvalNode(req) {
   const isCmd = req.kind === "run_command";
   const diff = req.detail.diff || T("（変更なし）", "(no changes)");
   // A diff tends to be long, so keep it closed. A command is short, so keep it open
@@ -1464,7 +1466,7 @@ function approvalCard(req) {
   const no = h("button", { class: "btn", type: "button", onclick: () => answerApproval(req.id, false) }, T("拒否する", "Deny"));
   const all = h("button", { class: "btn allow-all", type: "button", title: T("このあとの承認を、確認なしで許可します", "Allows later approvals without asking"), onclick: askAllowAll }, T("全て許可", "Allow all"));
   const danger = risky(req);
-  addMsg(h("div", { class: "approval win", "data-id": req.id, ...(mustAsk(req) ? { "data-danger": "" } : {}) },
+  const card = h("div", { class: "approval win", "data-id": req.id, ...(mustAsk(req) ? { "data-danger": "" } : {}) },
     h("h3", {}, askTitle(req)), h("div", { class: "hint" }, askHint(req)), body,
     danger ? dangerBox(req) : null,
     isCmd ? h("div", { class: "hint" }, T(`コマンドは ${hereLabel()} で実行されますが、PC 全体に触れられます。中身を読んでから決めてください。`, `The command runs in ${hereLabel()}, but it can touch the whole PC. Read it before you decide.`)) : null,
@@ -1474,7 +1476,9 @@ function approvalCard(req) {
     danger && S.allowAll && !isMcp(req) && !isMemory(req) ? h("div", { class: "hint" }, T("全て許可の間でも、危ないものは確かめます。", "Dangerous things are checked even during Allow all.")) : null,
     danger && !S.allowAll && !S.confirmWrite && !isCmd && !isMcp(req) && !isMemory(req) ? h("div", { class: "hint" }, T("書き込みを確認なしにしていても、危ないものは確かめます。", "Dangerous things are checked even when writes are not confirmed.")) : null,
     req.always && !danger && isCmd ? h("div", { class: "hint" }, T("手元のプロジェクトでは、全て許可の間も、コマンドを毎回確かめます。", "In a local project, commands are checked every time, even during Allow all.")) : null,
-    h("div", { class: "row" }, yes, no, mustAsk(req) ? null : all), h("div", { class: "done" })));
+    h("div", { class: "row" }, yes, no, mustAsk(req) ? null : all), h("div", { class: "done" }));
+  card.req = req;  // Kept so the card can be rebuilt in the other language while it waits
+  return card;
 }
 // Allow all: show the warning, then switch. While it is on, make that clear on the guard's tag and panel
 const askAllowAll = () => $("allow-all-dialog").showModal();
@@ -2773,6 +2777,8 @@ async function saveSetting(body, done) {
     applyLang();
     labelParts();
     for (const p of messages.querySelectorAll(".empty-hint")) p.replaceWith(hintNode());  // The hint is the screen's own text, not part of the conversation
+    for (const c of messages.querySelectorAll(".approval")) if (c.req && !c.querySelector(".row button:disabled")) { const n = approvalNode(c.req); linkSub(n); c.replaceWith(n); }  // Approvals still waiting
+    if (room.asking) showAskBubble(room.asking);
     const { edited = [] } = await res.json();  // samples whose description the user rewrote (the others already follow the language)
     if (edited.length) { $("samples-names").textContent = edited.join(", "); $("samples-dialog").showModal(); }
     $("settings-msg").textContent = T("言語を変えました。", "Language changed.");  // The T() at the time of the call uses the language before switching
