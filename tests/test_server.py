@@ -24,15 +24,15 @@ TOKEN = "t0ken"
 
 @pytest.fixture
 def srv(tmp_path, monkeypatch):
-    # 設定の保存は os.environ も書き換えるので、テストのあとで元に戻るようにしておく
+    # Saving settings also rewrites os.environ, so restore it after the test
     monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", "true")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_CLOUD_PROJECT", raising=False)
     monkeypatch.delenv("RUDINEX_LANG", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    for limit in LIMITS.values():  # 上限の保存も os.environ を変えるので、次のテストに漏らさない
+    for limit in LIMITS.values():  # Saving limits also changes os.environ, so don't leak it into the next test
         monkeypatch.delenv(limit.env, raising=False)
-    monkeypatch.setattr(chatgpt, "AUTH_BASE", "http://127.0.0.1:9")  # 本物の auth.openai.com にはつながない
+    monkeypatch.setattr(chatgpt, "AUTH_BASE", "http://127.0.0.1:9")  # Never connect to the real auth.openai.com
     monkeypatch.setattr(chatgpt, "API_BASE", "http://127.0.0.1:9")
     monkeypatch.setattr(chatgpt, "_pending", None)
     s = make_server(0, tmp_path, TOKEN, env_path=tmp_path / ".env")
@@ -117,7 +117,7 @@ def test_model_switch(srv):
 
 def test_forbidden_explains_how_to_open(srv):
     body = request(srv, "POST", "/chat", {"text": "x"}, token="wrong").read().decode()
-    assert "URL" in body  # 再起動後の古いタブでも、何をすればよいかが分かる
+    assert "URL" in body  # Even an old tab after a restart tells you what to do
 
 
 def wait_for(cond, timeout=2.0):
@@ -133,7 +133,7 @@ def test_non_ascii_token_is_rejected(srv):
 
 
 def test_events_carry_seq_and_state_knows_it(srv):
-    # 再読み込みのとき、/state より前の知らせと後の知らせを見分けるための通し番号
+    # A serial number to tell notices before /state from notices after it, on reload
     resp = request(srv, "GET", f"/events?token={TOKEN}", token=None)
     wait_for(lambda: srv.session.subscribers)
     srv.session.emit("hello", {"agent": "main"})
@@ -144,13 +144,13 @@ def test_events_carry_seq_and_state_knows_it(srv):
 
 def test_usage_log_survives_reload(srv, monkeypatch):
     monkeypatch.setattr(server, "run_agent", lambda *a, **k: None)
-    assert srv.session.start("x")  # 1つ目の指示
+    assert srv.session.start("x")  # the first instruction
     wait_for(lambda: not srv.session.running)
     usage = {"agent": "main", "step": 1, "model": "m", "input": 10, "cached": 0, "output": 1, "thoughts": 0, "cost_usd": 0.001, "cost_jpy": 0.15}
     srv.session.emit("usage", usage)
     state = json.loads(request(srv, "GET", "/state").read())
     assert state["usage"] == [{**usage, "turn": 1}]
-    assert state["turn"] == 1  # 画面は、動いている途中の指示かどうかをこれで知る
+    assert state["turn"] == 1  # The screen uses this to know whether an instruction is mid-run
 
 
 KEY = "AIzaTEST_key-0123456789"
@@ -161,11 +161,11 @@ def test_saving_api_key_writes_env_and_switches(srv, tmp_path):
     env.write_text("GOOGLE_GENAI_USE_VERTEXAI=true\nGOOGLE_CLOUD_PROJECT=p\n")
     res = request(srv, "POST", "/settings", {"api_key": KEY})
     assert res.status == 200
-    assert KEY not in res.read().decode()  # キーそのものは画面に返さない
+    assert KEY not in res.read().decode()  # The key itself is never returned to the screen
     text = env.read_text()
     assert f"GEMINI_API_KEY={KEY}" in text and "GOOGLE_GENAI_USE_VERTEXAI=false" in text
-    assert "GOOGLE_CLOUD_PROJECT=p" in text  # 元の方式の設定は残す（戻せるように）
-    assert env.stat().st_mode & 0o777 == 0o600  # 自分だけが読める
+    assert "GOOGLE_CLOUD_PROJECT=p" in text  # Keep the original connection's settings (so it can be switched back)
+    assert env.stat().st_mode & 0o777 == 0o600  # Readable only by the owner
     state = json.loads(request(srv, "GET", "/state").read())
     assert state["auth"] == {"method": "api_key", "key_hint": "…6789", "project": None, "openai_key_hint": None, "openai_method": "api_key",
                              "chatgpt": {"logged_in": False, "plan": False, "account": None}}
@@ -173,18 +173,18 @@ def test_saving_api_key_writes_env_and_switches(srv, tmp_path):
 
 
 def test_saving_project_writes_env_and_switches_to_vertex(srv, tmp_path, monkeypatch):
-    # .env を手で書き換えなくても、［設定］からプロジェクト ID を入れられる
+    # The project ID can be entered from [Settings] without editing .env by hand
     from rudinex import brain
 
     monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", "false")
     monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "your-project-id")
     monkeypatch.setattr(brain, "_client", object())
-    assert json.loads(request(srv, "GET", "/state").read())["auth"]["project"] is None  # 見本の値は、入れていないのと同じに見せる
+    assert json.loads(request(srv, "GET", "/state").read())["auth"]["project"] is None  # Show a sample value as if nothing was entered
     res = request(srv, "POST", "/settings", {"project": "  my-project-123 "})
     assert res.status == 200
     text = (tmp_path / ".env").read_text()
     assert "GOOGLE_CLOUD_PROJECT=my-project-123" in text and "GOOGLE_GENAI_USE_VERTEXAI=true" in text
-    assert brain._client is None  # 次の呼び出しで、新しいプロジェクトの Client を作る
+    assert brain._client is None  # The next call builds a Client for the new project
     auth = json.loads(request(srv, "GET", "/state").read())["auth"]
     assert auth["project"] == "my-project-123" and auth["method"] == "vertex"
 
@@ -202,7 +202,7 @@ def test_project_change_while_running_is_conflict(srv):
 
 
 def test_api_key_with_newline_is_rejected(srv, tmp_path):
-    # 改行を混ぜて .env に別の設定を書き込ませない
+    # Don't let a newline smuggle another setting into .env
     assert request(srv, "POST", "/settings", {"api_key": "abcdefghijkl\nRUDINEX_MODEL=x"}).status == 400
     assert not (tmp_path / ".env").exists()
 
@@ -229,7 +229,7 @@ def test_auth_switch_rebuilds_client(srv, monkeypatch):
 
     monkeypatch.setattr(brain, "_client", object())
     request(srv, "POST", "/settings", {"api_key": KEY})
-    assert brain._client is None  # 次の呼び出しで、新しい方式の Client を作り直す
+    assert brain._client is None  # The next call rebuilds a Client for the new connection
 
 
 def test_language_setting_is_saved(srv, tmp_path):
@@ -244,7 +244,7 @@ def test_state_has_price_page_per_model(srv):
     assert pages["gemini-3.8-flash"].startswith("https://cloud.google.com/vertex-ai/")
 
 
-# ── 作業フォルダ ──
+# ── Work folder ──
 
 
 def state_of(srv):
@@ -260,11 +260,11 @@ def test_folders_list_and_switch(srv, tmp_path):
     assert (st["folder"], st["folders"], st["root_name"]) == ("", ["weather"], tmp_path.name)
     assert request(srv, "POST", "/folder", {"name": "weather"}).status == 200
     assert srv.session.workspace == tmp_path / "weather"
-    assert srv.session.history == []  # 前のフォルダの話は持ち越さない（前のフォルダのファイルに残る）
+    assert srv.session.history == []  # Don't carry over the previous folder's conversation (it stays in that folder's file)
     assert state_of(srv)["folder"] == "weather"
-    assert request(srv, "POST", "/folder", {"name": ""}).status == 200  # 空なら workspace そのもの
+    assert request(srv, "POST", "/folder", {"name": ""}).status == 200  # Empty means the workspace itself
     assert srv.session.workspace == tmp_path
-    assert srv.session.history == [{"role": "user", "text": "前の話"}]  # 戻ると、続きから話せる
+    assert srv.session.history == [{"role": "user", "text": "前の話"}]  # Going back lets you continue from where you left off
 
 
 def test_new_folder_is_created(srv, tmp_path):
@@ -303,7 +303,7 @@ def test_open_shows_results_in_os(srv, tmp_path, monkeypatch):
     for body in ({}, {"path": "index.html"}, {"path": "run.command"}):
         assert request(srv, "POST", "/open", body).status == 200
     root = tmp_path.resolve()
-    # HTML はブラウザで開く。ほかのファイルは、開くと実行されることがあるので、場所だけを見せる
+    # HTML opens in the browser. Other files may run when opened, so only show where they are
     assert opened == [(tmp_path, False), (root / "index.html", False), (root / "run.command", True)]
 
 
@@ -316,7 +316,7 @@ def test_open_refuses_outside_and_missing(srv, monkeypatch):
 
 
 def test_home_dir_is_repo_root_wherever_started(tmp_path, monkeypatch):
-    # workspace の中などで起動しても、rudinex フォルダの .env と workspace を使う
+    # Even when started inside workspace etc., use the rudinex folder's .env and workspace
     monkeypatch.chdir(tmp_path)
     assert server.home_dir() == Path(server.__file__).resolve().parent.parent
 
@@ -325,7 +325,7 @@ def test_allow_all_switch_and_reset(srv):
     assert state_of(srv)["allow_all"] is False
     assert request(srv, "POST", "/allow_all", {"on": True}).status == 200
     assert state_of(srv)["allow_all"] is True and srv.session.approvals.all_allowed
-    assert request(srv, "POST", "/reset", {}).status == 200  # 会話をリセットしたら（作業フォルダを変えたときも）、元に戻す
+    assert request(srv, "POST", "/reset", {}).status == 200  # After a conversation reset (also when the work folder changes), go back to the original
     assert state_of(srv)["allow_all"] is False
     request(srv, "POST", "/allow_all", {"on": True})
     assert request(srv, "POST", "/allow_all", {"on": False}).status == 200
@@ -349,11 +349,11 @@ def test_parts_skills_crud(srv, tmp_path):
     assert listed == {"items": [], "icons": listed["icons"]} and "book-blue" in listed["icons"]
     skill = {"name": "weather-app", "description": "天気", "body": "手順\n", "icon": "scroll", "create": True}
     assert request(srv, "POST", "/parts/skills", skill).status == 200
-    assert request(srv, "POST", "/parts/skills", skill).status == 409  # 同じ名前は作れない
+    assert request(srv, "POST", "/parts/skills", skill).status == 409  # The same name can't be created
     item = get_json(srv, "/parts/skills")["items"][0]
     assert {k: item[k] for k in ("name", "description", "body", "icon", "files", "legacy")} == {
         "name": "weather-app", "description": "天気", "body": "手順\n", "icon": "scroll", "files": [], "legacy": False}
-    assert set(item) == {"name", "description", "body", "icon", "files", "legacy"}  # ファイルの場所は画面に渡さない
+    assert set(item) == {"name", "description", "body", "icon", "files", "legacy"}  # Don't hand file locations to the screen
     assert request(srv, "POST", "/parts/skills", {**skill, "description": "天気2", "create": False}).status == 200
     assert get_json(srv, "/parts/skills")["items"][0]["description"] == "天気2"
     assert request(srv, "POST", "/parts/skills/delete", {"name": "weather-app"}).status == 200
@@ -362,16 +362,16 @@ def test_parts_skills_crud(srv, tmp_path):
 
 
 def test_parts_skills_come_from_root(srv, tmp_path):
-    # 作業フォルダを変えても、スキルは workspace の直下のものを使う
+    # Even if the work folder changes, skills come from directly under workspace
     request(srv, "POST", "/folder", {"name": "app", "create": True})
     request(srv, "POST", "/parts/skills", {"name": "a", "description": "d", "body": "", "icon": "", "create": True})
     assert (tmp_path / "skills/a/SKILL.md").is_file()
 
 
 @pytest.mark.parametrize("body", [
-    {"name": "a", "description": "d", "body": "", "icon": "../room/bg", "create": True},  # 候補にないアイコン
-    {"name": "a", "description": "d", "body": 3, "icon": "", "create": True},  # 本文が文字でない
-    {"name": ["a"], "description": "d", "body": "", "icon": "", "create": True},  # 名前が文字でない
+    {"name": "a", "description": "d", "body": "", "icon": "../room/bg", "create": True},  # an icon not among the candidates
+    {"name": "a", "description": "d", "body": 3, "icon": "", "create": True},  # body is not a string
+    {"name": ["a"], "description": "d", "body": "", "icon": "", "create": True},  # name is not a string
 ])
 def test_parts_bad_request(srv, tmp_path, body):
     assert request(srv, "POST", "/parts/skills", body).status == 400
@@ -423,11 +423,11 @@ def test_parts_agents_claude_code_file(srv, tmp_path):
 
 
 @pytest.mark.parametrize("change", [
-    {"tools": "read_file"},  # リストでない
-    {"tools": [3]},  # 文字でない
-    {"tools": ["a, b"]},  # カンマを含む
-    {"tools": ["a\nb"]},  # 改行を含む
-    {"model": "a\nb"},  # 改行を含む
+    {"tools": "read_file"},  # not a list
+    {"tools": [3]},  # not a string
+    {"tools": ["a, b"]},  # contains a comma
+    {"tools": ["a\nb"]},  # contains a newline
+    {"model": "a\nb"},  # contains a newline
     {"model": 3},
 ])
 def test_parts_agents_bad_request(srv, tmp_path, change):
@@ -443,7 +443,7 @@ def test_parts_agents_changed_event(srv):
 
 
 def test_parts_agents_tool_map(srv, tmp_path):
-    # 画面が、もとの名前（Read など）のまま保存できるように、名前ごとの読み替えを返す
+    # Return a per-name mapping so the screen can save with the original names (Read etc.)
     (tmp_path / "agents").mkdir()
     (tmp_path / "agents/r.md").write_text("---\nname: r\ndescription: d\ntools: Read, WebFetch, Bash(git:*)\n---\n", encoding="utf-8")
     item = get_json(srv, "/parts/agents")["items"][0]
@@ -451,9 +451,9 @@ def test_parts_agents_tool_map(srv, tmp_path):
 
 
 @pytest.mark.parametrize("change, status", [
-    ({"tools": ["it's #1 [x]"]}, 200),  # 引用符や # を含む名前も、引用符で囲んで書ける
+    ({"tools": ["it's #1 [x]"]}, 200),  # Names containing quotes or # can also be written by quoting them
     ({"model": "my model"}, 200),
-    ({"tools": ["a\x85b"]}, 400),  # 改行のように読まれる文字は断る
+    ({"tools": ["a\x85b"]}, 400),  # Refuse characters that are read like a newline
     ({"model": "a b"}, 400),
 ])
 def test_parts_agents_names_with_symbols(srv, tmp_path, change, status):
@@ -517,7 +517,7 @@ def test_parts_tools_cannot_delete_builtin(srv):
 
 
 def test_parts_tools_with_new_builtin_without_icon(srv, monkeypatch):
-    # README の「道具を増やす」のとおり DECLARATIONS に足しても、編集画面が開ける（アイコンは工具）
+    # Even when a tool is added to DECLARATIONS as the README's section on adding tools says, the edit screen still opens (the icon is a wrench)
     from rudinex.tools import DECLARATIONS
 
     new = {"name": "now", "description": "今の時刻", "parameters": {"type": "object", "properties": {}, "required": []}}
@@ -538,7 +538,7 @@ def test_parts_agents_marks_disabled_tools(srv, tmp_path):
     assert (item["unknown_tools"], item["off_tools"]) == (["WebFetch"], ["Bash"])
 
 
-# ── 上限（［設定］の「エージェントの上限」） ──
+# ── Limits (the agent limits in [Settings]) ──
 
 def test_state_has_limits(srv):
     state = json.loads(request(srv, "GET", "/state").read())
@@ -546,7 +546,7 @@ def test_state_has_limits(srv):
 
 
 def test_saving_settings_at_the_same_time_keeps_every_line(tmp_path, monkeypatch):
-    """.env は「読んで、書き換えて、書く」ので、重なると、先に書いた行（API キーなど）が消える。"""
+    """.env is "read, rewrite, write", so when writes overlap, the line written first (the API key, etc.) is lost."""
     path, names = tmp_path / ".env", [f"RUDINEX_TEST_{n}" for n in range(8)]
     for name in names:
         monkeypatch.setenv(name, "")
@@ -600,7 +600,7 @@ def test_session_reads_limits_from_env(tmp_path, monkeypatch):
     assert session.settings["limits"]["max_steps"] == 7 and session.settings["limits"]["list_files"] == 200
 
 
-# ── OpenAI（モデルを足す） ──
+# ── OpenAI (adding models) ──
 
 OPENAI_KEY = "sk-proj-Abc_123-xyz9"
 
@@ -634,11 +634,11 @@ def test_settings_accepts_openai_model(srv):
     assert srv.session.settings["model"] == "gpt-6-luna"
 
 
-# ── ChatGPT にログイン ──
+# ── Log in with ChatGPT ──
 
 
 def login_file(plan=True):
-    """ログイン済みのファイルを置く（トークンもメールアドレスも作り物）。"""
+    """Place a logged-in file (token and email address are both fake)."""
     claims = base64.urlsafe_b64encode(json.dumps({"email": "student@example.com"}).encode()).rstrip(b"=").decode()
     chatgpt.save({
         "client_id": "oaiapp_" + "x" * 25, "host_id": "urn:uuid:1", "access_token": "at-secret-" + "a" * 20,
@@ -699,7 +699,7 @@ def test_settings_openai_auth(srv, tmp_path):
     assert "RUDINEX_OPENAI_AUTH=chatgpt" in env_text(tmp_path)
     assert request(srv, "POST", "/settings", {"model": "gpt-6.2-sol"}).status == 200
     assert request(srv, "POST", "/settings", {"openai_auth": "api_key"}).status == 200
-    assert srv.session.settings["model"] == brain.model_name()  # ChatGPT だけのモデルは、API キーでは選べない
+    assert srv.session.settings["model"] == brain.model_name()  # A ChatGPT-only model can't be chosen with an API key
     assert request(srv, "POST", "/settings", {"openai_auth": "magic"}).status == 400
     srv.session.running = True
     assert request(srv, "POST", "/settings", {"openai_auth": "chatgpt"}).status == 409
@@ -736,15 +736,15 @@ def test_state_has_chatgpt_status_without_tokens(srv, monkeypatch):
 
 
 def test_chatgpt_without_login_stays_chatgpt(srv, monkeypatch):
-    monkeypatch.setenv("RUDINEX_OPENAI_AUTH", "chatgpt")  # .env は同期されたが、この PC にはログインがない
+    monkeypatch.setenv("RUDINEX_OPENAI_AUTH", "chatgpt")  # .env was synced, but this PC has no login
     state = json.loads(request(srv, "GET", "/state").read())
     assert state["auth"]["openai_method"] == "chatgpt" and state["auth"]["chatgpt"]["logged_in"] is False
     assert state["models"][-2:] == ["gpt-6.1-sol", "gpt-6-luna"]
 
 
 def test_saving_openai_key_switches_from_chatgpt(srv, tmp_path, monkeypatch):
-    # 上限に当たったあと「API キーに切り替えられます」の案内どおり、キーを保存したら、そのキーで動く
-    monkeypatch.setenv("OPENAI_API_KEY", "")  # 保存で書かれたキーを、テストのあとで消すため
+    # After hitting the limit, as the notice about switching to an API key says, saving the key makes it run with that key
+    monkeypatch.setenv("OPENAI_API_KEY", "")  # So the key written by the save is cleared after the test
     login_file()
     request(srv, "POST", "/settings", {"openai_auth": "chatgpt"}).read()
     request(srv, "POST", "/settings", {"model": "gpt-6.2-sol"}).read()
@@ -753,7 +753,7 @@ def test_saving_openai_key_switches_from_chatgpt(srv, tmp_path, monkeypatch):
     assert srv.session.settings["model"] == brain.model_name()
 
 
-# ── ロゴ ──
+# ── Logo ──
 
 
 def test_logo_is_served(srv):
@@ -766,12 +766,12 @@ def test_callback_page_has_icon(srv):
     assert '<link rel="icon" href="/img/logo.png">' in body
 
 
-# ── 会話を残す ──
+# ── Keeping the conversation ──
 
 
 @pytest.fixture
 def second(tmp_path):
-    """同じ workspace で起動し直したサーバー（テストの最後に閉じる）。"""
+    """A server restarted on the same workspace (closed at the end of the test)."""
     made = []
 
     def start():
@@ -787,7 +787,7 @@ def second(tmp_path):
 
 
 def answering(text="はい"):
-    """指示と返事を1つずつ会話に足す、偽のエージェント。"""
+    """A fake agent that adds one instruction and one reply to the conversation."""
     def fake(instruction, history, **_):
         history += [{"role": "user", "text": instruction}, {"role": "assistant", "text": text, "tool_calls": [], "raw": object()}]
     return fake
@@ -875,7 +875,7 @@ def test_no_save_during_instruction(srv, tmp_path, monkeypatch):
     monkeypatch.setattr(server, "run_agent", slow)
     srv.session.start("二")
     inside.wait(5)
-    assert [h["role"] for h in conversation.load(tmp_path)["history"]] == ["user", "assistant"]  # 途中の会話は書かない
+    assert [h["role"] for h in conversation.load(tmp_path)["history"]] == ["user", "assistant"]  # The conversation in progress is not written
     release.set()
     wait_for(lambda: not srv.session.running)
     assert len(conversation.load(tmp_path)["history"]) == 5
@@ -898,11 +898,11 @@ def test_save_failure_is_reported(srv, monkeypatch):
     assert got[-1]["event"] == "idle"
 
 
-# ── 会話を縮める ──
+# ── Compacting the conversation ──
 
 
 def summarizing(monkeypatch, text="要約です", calls=None):
-    """本物の AI の代わりに、要約を返す偽の頭脳。"""
+    """A fake brain that returns a summary instead of the real AI."""
     calls = calls if calls is not None else []
 
     def fake(system, history, tools, model=None):
@@ -914,7 +914,7 @@ def summarizing(monkeypatch, text="要約です", calls=None):
 
 
 def seeing(seen):
-    """呼ばれたときの会話を写す、偽のエージェント。"""
+    """A fake agent that records the conversation it was called with."""
     def fake(instruction, history, **_):
         seen.append([dict(h) for h in history])
     return fake
@@ -951,7 +951,7 @@ def test_auto_compact_counts_only_conversation(srv, monkeypatch):
     calls = summarizing(monkeypatch)
     monkeypatch.setattr(server, "run_agent", seeing([]))
     srv.session.history.append({"role": "user", "text": "作って"})
-    srv.session.last_context = thick(1_000, rules_tokens=45_000)  # 合計は超えるが、縮められるのは会話の部分だけ
+    srv.session.last_context = thick(1_000, rules_tokens=45_000)  # The total is over, but only the conversation part can be compacted
     srv.session.start("次")
     wait_for(lambda: not srv.session.running)
     assert calls == []
@@ -986,11 +986,11 @@ def test_compact_endpoint(srv, tmp_path, monkeypatch):
     assert len(calls) == 1 and len(srv.session.history) == 1 and srv.session.history[0]["summary"] is True
     assert srv.session.turn == turn + 1
     assert conversation.load(tmp_path)["history"][0]["summary"] is True
-    assert request(srv, "POST", "/compact", {}).status == 400  # 要約しかないので、もう縮めるものがない
+    assert request(srv, "POST", "/compact", {}).status == 400  # Only a summary is left, so there is nothing more to compact
 
 
 def test_auto_compact_is_saved_before_instruction_runs(srv, tmp_path, monkeypatch):
-    # 自動で縮めたら、指示が終わる前に保存する（途中で止めても、払った要約が残る）
+    # After an auto compact, save before the instruction ends (even if stopped midway, the paid-for summary remains)
     summarizing(monkeypatch)
     release, inside = threading.Event(), threading.Event()
 
@@ -1009,7 +1009,7 @@ def test_auto_compact_is_saved_before_instruction_runs(srv, tmp_path, monkeypatc
     assert saved["history"][0]["summary"] is True and saved["earlier"] == [{"role": "user", "text": "作って"}]
 
 
-# ── サブエージェントが動いている間の再読み込み ──
+# ── Reload while a sub-agent is running ──
 
 def test_state_tells_which_sub_is_working(srv):
     def sub():
@@ -1022,16 +1022,16 @@ def test_state_tells_which_sub_is_working(srv):
     srv.session.emit("sub_end", {"agent": "sub", "result": "x"})
     assert sub() is None
     srv.session.emit("sub_start", start)
-    srv.session.emit("idle", {"agent": "main"})  # 想定外のエラーで、sub_end が出ないまま終わったとき
+    srv.session.emit("idle", {"agent": "main"})  # When it ended without sub_end because of an unexpected error
     assert sub() is None
 
 
-# ── 会話をフォルダごとに残す ──
+# ── Keeping conversations per folder ──
 
 
 @pytest.fixture
 def app():
-    """手元のプロジェクト（作り物のホームの中の my-app）。"""
+    """A local project (my-app inside a fake home)."""
     path = folders.HOME / "projects" / "my-app"
     path.mkdir(parents=True)
     return path
@@ -1088,7 +1088,7 @@ def test_switch_takes_off_loosened_guards(srv, tmp_path, app):
     s.approvals.allow_all(True)
     s.switch(tmp_path)
     assert s.approvals.all_allowed is False and s.approvals.ask_commands is False
-    assert s.settings["confirm_write"] is False  # workspace に戻っても、人が外した確認はそのまま
+    assert s.settings["confirm_write"] is False  # Even after returning to the workspace, a confirmation the person turned off stays as is
 
 
 def test_switch_fails_when_saving_fails(srv, tmp_path, app, monkeypatch):
@@ -1119,7 +1119,7 @@ def test_switch_fails_when_remembering_fails(srv, tmp_path, app, monkeypatch):
 
 
 def test_no_instruction_slips_in_while_switching(srv, tmp_path, app, monkeypatch):
-    # 切り替えの途中で別のタブが指示を送ると、前のフォルダの会話が、次のフォルダのファイルに混ざる
+    # If another tab sends an instruction mid-switch, the previous folder's conversation gets mixed into the next folder's file
     s, real_save, started = srv.session, conversation.save, []
     talk(s, "大事な話")
 
@@ -1150,7 +1150,7 @@ def test_restart_returns_to_the_project(srv, tmp_path, app, second):
 
 def test_restart_does_not_return_to_an_unconfirmed_project(srv, tmp_path, app, second):
     srv.session.switch(app)
-    folders.forget(str(app))  # 一覧にない＝人が確かめていない
+    folders.forget(str(app))  # not in the list = the person hasn't checked it
     s = second().session
     assert s.workspace == tmp_path and s.restored["folder_missing"] == "my-app" and s.restored["count"] == 0
 
@@ -1188,7 +1188,7 @@ def test_start_up_survives_an_unreadable_store(tmp_path, second):
     assert second().session.workspace == tmp_path
 
 
-# ── 手元の AGENTS.md を台本に入れる ──
+# ── Put a local AGENTS.md into the system prompt ──
 
 
 def test_project_rules_only_when_decided(srv, app, monkeypatch):
@@ -1202,9 +1202,9 @@ def test_project_rules_only_when_decided(srv, app, monkeypatch):
 
     assert run() == (None, [])  # workspace
     srv.session.switch(app)
-    assert run() == ({"name": "my-app", "agents_md": ""}, [])  # AGENTS.md がない
+    assert run() == ({"name": "my-app", "agents_md": ""}, [])  # no AGENTS.md
     (app / "AGENTS.md").write_text("手元の決まり", encoding="utf-8")
-    project, notes = run()  # まだ決めていない
+    project, notes = run()  # not decided yet
     assert project["agents_md"] == "" and [n["name"] for n in notes] == ["my-app"] and notes[0]["error"] == ""
     folders.decide(app, folders.rules(app)["sha256"], True)
     assert run() == ({"name": "my-app", "agents_md": "手元の決まり"}, [])
@@ -1218,7 +1218,7 @@ def test_project_rules_only_when_decided(srv, app, monkeypatch):
     assert project["agents_md"] == "" and "UTF-8" in notes[0]["error"]
 
 
-# ── 手元のプロジェクトを選ぶ窓口 ──
+# ── The entry point for choosing a local project ──
 
 
 def post(srv, path, body=None, **kw):
@@ -1257,7 +1257,7 @@ def test_first_time_needs_confirm(srv, tmp_path, app):
     assert post(srv, "/folder", {"project": str(app)})[0] == 400 and srv.session.workspace == tmp_path
     assert post(srv, "/folder", {"project": str(app), "confirm": True})[0] == 200 and srv.session.workspace == app
     assert post(srv, "/folder", {"name": ""})[0] == 200 and srv.session.workspace == tmp_path
-    assert post(srv, "/folder", {"project": str(app)})[0] == 200 and srv.session.workspace == app  # 2回目からは確かめない
+    assert post(srv, "/folder", {"project": str(app)})[0] == 200 and srv.session.workspace == app  # no check from the second time on
 
 
 def test_agents_md_must_be_decided(srv, tmp_path, app):
@@ -1271,7 +1271,7 @@ def test_agents_md_must_be_decided(srv, tmp_path, app):
     assert post(srv, "/folder", {**body, "agents_md": {"sha256": sha(app), "use": True}})[0] == 200
     assert folders.rules(app)["decided"] is True
     post(srv, "/folder", {"name": ""})
-    assert post(srv, "/folder", {"project": str(app)})[0] == 200  # 同じ中身なら、聞かない
+    assert post(srv, "/folder", {"project": str(app)})[0] == 200  # if the content is the same, don't ask
     post(srv, "/folder", {"name": ""})
     (app / "AGENTS.md").write_text("変えた", encoding="utf-8")
     assert post(srv, "/folder", {"project": str(app)})[0] == 409 and srv.session.workspace == tmp_path
@@ -1283,9 +1283,9 @@ def test_unreadable_agents_md_does_not_block(srv, app):
 
 
 def test_rules_endpoint(srv, app):
-    assert post(srv, "/folder/rules", {"sha256": "x", "use": True})[0] == 400  # workspace では決められない
+    assert post(srv, "/folder/rules", {"sha256": "x", "use": True})[0] == 400  # can't be decided in the workspace
     post(srv, "/folder", {"project": str(app), "confirm": True})
-    assert post(srv, "/folder/rules", {"sha256": "x", "use": True})[0] == 409  # ない
+    assert post(srv, "/folder/rules", {"sha256": "x", "use": True})[0] == 409  # doesn't exist
     (app / "AGENTS.md").write_text("手元の決まり", encoding="utf-8")
     assert post(srv, "/folder/rules", {"sha256": "x" * 64, "use": True})[0] == 409
     assert post(srv, "/folder/rules", {"sha256": sha(app), "use": 1})[0] == 400
@@ -1300,11 +1300,11 @@ def test_forget(srv, tmp_path, app):
     post(srv, "/folder", {"project": str(app), "confirm": True})
     talk(srv.session, "手元の話")
     other.rmdir()
-    assert post(srv, "/folder/forget", {"project": str(other)})[0] == 200  # 見つからないものも外せる
+    assert post(srv, "/folder/forget", {"project": str(other)})[0] == 200  # even one that can't be found can be removed
     assert srv.session.workspace == app and [p["path"] for p in folders.projects()] == [str(app)]
     assert post(srv, "/folder/forget", {"project": str(app)})[0] == 200
     assert srv.session.workspace == tmp_path and folders.projects() == []
-    assert len(conversation.load(tmp_path, app)["history"]) == 1  # もう一度選べば、続きから話せる
+    assert len(conversation.load(tmp_path, app)["history"]) == 1  # select it again and you can continue from where you left off
     assert post(srv, "/folder/forget", {"project": 3})[0] == 400
 
 
@@ -1324,11 +1324,11 @@ def test_pick(srv, app, monkeypatch):
     t = threading.Thread(target=post, args=(srv, "/folder/pick"), daemon=True)
     t.start()
     inside.wait(5)
-    assert post(srv, "/folder/pick")[0] == 409  # 窓は1つだけ
+    assert post(srv, "/folder/pick")[0] == 409  # only one window
     release.set()
     t.join(5)
     monkeypatch.setattr(folders, "pick", lambda: None)
-    assert post(srv, "/folder/pick")[0] == 200  # 閉じたら、また開ける
+    assert post(srv, "/folder/pick")[0] == 200  # once closed, it can be opened again
 
 
 @pytest.mark.parametrize("path", ["/folder", "/folder/pick", "/folder/look", "/folder/rules", "/folder/forget"])
@@ -1395,11 +1395,11 @@ def test_store_failure_is_500(srv, tmp_path, app, monkeypatch):
     assert srv.session.workspace == tmp_path
 
 
-# ── レビューで見つかったもの ──
+# ── Found in review ──
 
 
 def swap_to_link(app, target):
-    """選んだあとで、フォルダがリンクに変わる（git pull など）。"""
+    """After choosing, the folder turns into a link (git pull etc.)."""
     app.rmdir()
     app.symlink_to(target)
 
@@ -1418,7 +1418,7 @@ def test_chat_refused_when_the_project_became_a_link(srv, app, monkeypatch):
 
 
 def test_project_stays_outside_after_becoming_a_link(srv, tmp_path, app):
-    # workspace の中へのリンクに変わっても、手元のプロジェクトの守り（コマンドを毎回聞く、会話のファイル）のまま
+    # Even if it turns into a link into the workspace, keep the local project's protections (ask for commands every time, the conversation file)
     (tmp_path / "weather").mkdir()
     srv.session.switch(app)
     talk(srv.session, "手元の話")
@@ -1478,7 +1478,7 @@ def test_deciding_again_for_the_current_project_tells_the_screens(srv, app):
 
 
 def test_many_connections_at_once(srv):
-    # 画面は絵をまとめて読む。待ち行列が短いと（既定は 5）、あふれた分が切れて、絵が欠ける
+    # The screen reads the images in a batch. If the queue is short (default 5), the overflow is cut off and images are missing
     failed = []
 
     def get():
@@ -1500,11 +1500,11 @@ def test_save_survives_text_that_cannot_be_written(srv):
     session, q = srv.session, queue.Queue()
     session.subscribe(q)
     session.history.append({"role": "user", "text": "\ud800"})
-    session.save()  # 例外を出さない（出すと「実行中」のまま戻らない）
+    session.save()  # does not raise (if it did, it would stay "running" forever)
     assert "会話を保存できませんでした" in q.get(timeout=1)
 
 
-# ── MCP（外の道具のサーバー） ──
+# ── External tools (MCP) ──
 
 FAKE = str(Path(__file__).parent / "mcp_fake.py")
 
@@ -1715,7 +1715,7 @@ def test_seen_is_rebuilt_from_the_saved_conversation(srv, tmp_path):
 @pytest.mark.skipif(os.name == "nt", reason="SIGTERM は POSIX だけ")
 @pytest.mark.parametrize("sig, times", [("SIGTERM", 1), ("SIGHUP", 1), ("SIGINT", 1), ("SIGINT", 3), ("SIGTERM", 3)])
 def test_servers_stop_when_rudinex_ends(tmp_path, sig, times):
-    """Rudinex を別のプロセスで動かし、止めたときに、サーバーのプログラムが残らないかを確かめる。"""
+    """Run Rudinex in a separate process and check that no server program is left behind when it stops."""
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -1740,7 +1740,7 @@ def test_servers_stop_when_rudinex_ends(tmp_path, sig, times):
         assert wait_until(lambda: (home / "pid").exists() and (home / "pid").read_text())
         pid = int((home / "pid").read_text())
         time.sleep(0.5)
-        for _ in range(times):  # 待ちきれずに、何度も押しても
+        for _ in range(times):  # even if pressed many times out of impatience
             proc.send_signal(getattr(signal, sig))
             time.sleep(0.4)
         assert proc.wait(10) == 0
@@ -1749,7 +1749,7 @@ def test_servers_stop_when_rudinex_ends(tmp_path, sig, times):
             out = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
             return not out or out.startswith("Z")
         assert wait_until(gone)
-        assert (home / ".config" / "rudinex" / "mcp.json").exists()  # 本物のホームには書かない
+        assert (home / ".config" / "rudinex" / "mcp.json").exists()  # Don't write to the real home
     finally:
         proc.kill()
         proc.communicate()
@@ -1767,7 +1767,7 @@ def test_port_in_use_still_tells_so(srv, tmp_path):
 
 @pytest.mark.skipif(os.name == "nt", reason="SIGHUP は POSIX だけ")
 def test_nohup_is_respected(tmp_path):
-    """nohup で起動したものは、ターミナルを閉じても動き続ける。"""
+    """Something started with nohup keeps running even if the terminal is closed."""
     home = folders.real(tmp_path)
     (home / "workspace").mkdir()
     code = ("import signal\nsignal.signal(signal.SIGHUP, signal.SIG_IGN)\nfrom pathlib import Path\nfrom rudinex import server\n"
@@ -1785,19 +1785,19 @@ def test_nohup_is_respected(tmp_path):
         proc.communicate()
 
 
-# ── 公開前の確認で見つかったもの ──
+# ── Found in pre-release checks ──
 
 
 def test_env_file_wins_for_what_the_settings_write(tmp_path, monkeypatch):
-    # シェルに古いキーがあると、起動し直すたびに、［設定］で入れたキーの代わりに使われてしまう
+    # If the shell has an old key, it would be used on every restart instead of the key entered in [Settings]
     for name in (*server.ENV_FIRST, "RUDINEX_MODEL", "RUDINEX_LANG"):
         monkeypatch.setenv(name, "shell")
     assert set(server.ENV_FIRST) == {"GEMINI_API_KEY", "OPENAI_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_CLOUD_PROJECT", "RUDINEX_OPENAI_AUTH"}
     (tmp_path / ".env").write_text("GEMINI_API_KEY=file\nOPENAI_API_KEY=\nGOOGLE_GENAI_USE_VERTEXAI=false\nRUDINEX_MODEL=file\n", encoding="utf-8")
     server.load_env(tmp_path / ".env")
     assert os.environ["GEMINI_API_KEY"] == "file" and os.environ["GOOGLE_GENAI_USE_VERTEXAI"] == "false"
-    assert os.environ["OPENAI_API_KEY"] == "shell"  # .env の空の行では消さない
-    assert os.environ["RUDINEX_MODEL"] == "shell"  # 1回だけ変えて起動できるように、ほかの項目は今までどおり
+    assert os.environ["OPENAI_API_KEY"] == "shell"  # An empty line in .env does not erase it
+    assert os.environ["RUDINEX_MODEL"] == "shell"  # Other items stay as before so you can start with a one-time change
 
 
 def test_no_env_file_is_fine(tmp_path):
@@ -1816,7 +1816,7 @@ def start_with(tmp_path, monkeypatch, env, *args):
 
 @pytest.mark.parametrize("value", ["abc", "70000", "-1", "8765.5"])
 def test_wrong_port_in_env_is_explained(tmp_path, monkeypatch, value):
-    monkeypatch.setenv("RUDINEX_PORT", "")  # .env から入った値が、テストのあとに残らないように
+    monkeypatch.setenv("RUDINEX_PORT", "")  # So the value that came in from .env doesn't remain after the test
     text = start_with(tmp_path, monkeypatch, f"RUDINEX_PORT={value}\n".encode())
     assert "RUDINEX_PORT" in text and value in text
 
@@ -1832,7 +1832,7 @@ def test_wrong_port_on_the_command_line_is_explained(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("windows", [True, False])
 def test_second_rudinex_does_not_share_the_port_on_windows(tmp_path, monkeypatch, windows):
-    # Windows の SO_REUSEADDR は、待ち受け中のポートにも重ねて入れてしまう。macOS と Linux では、起動し直すのに要る
+    # Windows' SO_REUSEADDR lets a second one bind even to a port that is being listened on. On macOS and Linux it is needed for restarting
     monkeypatch.setattr(server, "WINDOWS", windows)
     s = make_server(0, tmp_path, TOKEN)
     try:
@@ -1844,7 +1844,7 @@ def test_second_rudinex_does_not_share_the_port_on_windows(tmp_path, monkeypatch
 @pytest.mark.skipif(os.name == "nt", reason="POSIX のシェルで確認")
 def test_closing_stops_the_running_command(tmp_path):
     s = make_server(0, tmp_path, TOKEN)
-    # 停止の合図を見ていないコマンドでも止まる（合図を見て止めるスレッドは、Rudinex が終わると間に合わない）
+    # It stops even a command that doesn't watch the stop signal (a thread that watches the signal can't make it in time once Rudinex ends)
     e = tools.ToolEnv(tmp_path, ask=lambda k, d: True, settings={}, emit=lambda n, d: None, stop=None)
     t = threading.Thread(target=lambda: tools.run_tool("run_command", {"command": "echo $$ > pid; sleep 30"}, e), daemon=True)
     t.start()
@@ -1858,8 +1858,8 @@ def test_closing_stops_the_running_command(tmp_path):
 
 @pytest.mark.skipif(os.name == "nt", reason="ファイルの権限は POSIX だけ")
 def test_dev_server_log_is_only_for_the_owner(tmp_path, monkeypatch):
-    # ログには、画面の合言葉（?token=）が入る
-    monkeypatch.setenv("RUDINEX_PORT", "8765")  # 本物の .env を読まない
+    # The log contains the screen's passphrase (?token=)
+    monkeypatch.setenv("RUDINEX_PORT", "8765")  # Don't read the real .env
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("dev_serve", Path(__file__).resolve().parent.parent / "dev" / "serve.py")
@@ -1881,7 +1881,7 @@ def test_env_with_nul_is_explained(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("method, path", [("GET", "/state"), ("POST", "/reset")])
 def test_unexpected_error_is_answered(srv, monkeypatch, method, path):
-    # 返事をせずに切ると、画面は「つながらない」と取り違える
+    # If it hangs up without replying, the screen mistakes it for a lost connection
     def boom(*a, **k):
         raise OSError(13, "Permission denied: sk-abcdefghijklmnopqrstuvwxyz")
 
@@ -1912,7 +1912,7 @@ def test_session_trusts_the_journal_at_start(tmp_path):
 
 
 
-# ── 業務日誌（memory） ──
+# ── Work journal (memory) ──
 
 def test_memory_view_save_accept(srv):
     from rudinex import memory
@@ -1942,7 +1942,7 @@ def test_memory_needs_token(srv):
     assert request(srv, "POST", "/memory/accept", {"sha256": ""}, token=None).status == 403
 
 
-# ── 言語（英語対応その1） ─────────────────────────────
+# ── Language (English support, part 1) ─────────────────────────────
 
 def english(text: str) -> bool:
     from rudinex import lang
@@ -2011,7 +2011,7 @@ def test_startup_text(tmp_path, monkeypatch, capsys, chosen, has_ja, has_en):
 
 @pytest.mark.parametrize("env", ["RUDINEX_PORT=99999\n", "RUDINEX_PORT=abc\n"])
 def test_startup_errors_in_both_before_lang_chosen(tmp_path, monkeypatch, env):
-    """言語をまだ選んでいない起動で止まるときは、日本語と英語の両方で書く（英語の人もターミナルで読める）。"""
+    """When stopped at a startup where no language is chosen yet, write in both Japanese and English (English speakers can also read it in the terminal)."""
     monkeypatch.setattr(server, "home_dir", lambda: tmp_path)
     monkeypatch.delenv("RUDINEX_PORT", raising=False)
     monkeypatch.delenv("RUDINEX_LANG", raising=False)

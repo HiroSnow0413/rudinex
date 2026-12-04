@@ -24,7 +24,7 @@ def test_to_contents_groups_tool_results_and_keeps_raw():
     ]
     c = to_contents(h)
     assert [x.role for x in c] == ["user", "model", "user"]
-    assert c[1] is raw  # 思考の署名を失わない
+    assert c[1] is raw  # the thinking signature is not lost
     assert c[2].parts[0].function_response.name == "list_files"
 
 
@@ -42,23 +42,23 @@ def test_cost_uses_cache_rate(monkeypatch):
 
 
 def test_cost_of_cache_writes(monkeypatch):
-    """書き込んだ入力は、ふつうの入力の代わりに 1.25 倍（公式の例：12,000 のうち、キャッシュ 4,000、書き込み 7,000、ふつう 1,000）。"""
-    monkeypatch.setitem(PRICES, "gpt-6.1-sol", (2.00, 0.10, 10.00))  # 単価を直しても、計算の確かめは変わらない
+    """Written input counts 1.25 times instead of ordinary input (official example: of 12,000, 4,000 cached, 7,000 written, 1,000 ordinary)."""
+    monkeypatch.setitem(PRICES, "gpt-6.1-sol", (2.00, 0.10, 10.00))  # even if the unit prices are fixed, the check of the calculation doesn't change
     usage = {"input": 12_000, "cached": 4_000, "written": 7_000, "output": 0, "thoughts": 0}
     assert cost_usd(usage, "gpt-6.1-sol") == pytest.approx((1_000 * 2.00 + 4_000 * 0.10 + 7_000 * 2.50) / 1_000_000)
     assert cost_usd({**usage, "written": 0}, "gpt-6.1-sol") == pytest.approx((8_000 * 2.00 + 4_000 * 0.10) / 1_000_000)
-    # 数が合わない返事でも、ふつうの入力を負にしない（金額が実際より安くならない）
+    # Even for a reply whose numbers don't add up, ordinary input is not made negative (the amount doesn't come out cheaper than the real one)
     assert cost_usd({**usage, "written": 9_000}, "gpt-6.1-sol") == pytest.approx((4_000 * 0.10 + 9_000 * 2.50) / 1_000_000)
 
 
 @pytest.mark.parametrize("model, tokens, inputs, outputs", [
-    ("gpt-6.1-sol", 272_000, 1, 1),  # ちょうどは、まだ高くならない
+    ("gpt-6.1-sol", 272_000, 1, 1),  # exactly at the threshold, it is not yet higher
     ("gpt-6.1-sol", 272_001, 2, 1.5),
     ("gpt-6-luna", 300_000, 2, 1.5),
-    ("gemini-3.8-flash", 300_000, 1, 1),  # OpenAI だけの決まり
+    ("gemini-3.8-flash", 300_000, 1, 1),  # a rule only for OpenAI
 ])
 def test_cost_of_long_input(model, tokens, inputs, outputs):
-    """入力が 272K トークンを超えた回は、全部が高くなる（入力、キャッシュ、書き込みは 2 倍、出力と思考は 1.5 倍）。"""
+    """A turn whose input exceeds 272K tokens becomes more expensive overall (input, cache and writes are 2 times; output and thinking are 1.5 times)."""
     usage = {"input": tokens, "cached": 100_000, "written": 50_000, "output": 1_000, "thoughts": 2_000}
     per_input, per_cached, per_output = PRICES[model]
     expected = ((tokens - 150_000) * per_input + 100_000 * per_cached + 50_000 * per_input * 1.25) * inputs + 3_000 * per_output * outputs
@@ -72,14 +72,14 @@ def test_system_prompt_sections(tmp_path):
     sections = build_system_prompt(tmp_path)
     assert [s["kind"] for s in sections] == ["rules", "agents_md", "skills_index"]
     assert "ルールA" in sections[1]["text"]
-    assert "weather-app" in sections[2]["text"] and "BODY-MARKER" not in sections[2]["text"]  # 本文はまだ入れない
+    assert "weather-app" in sections[2]["text"] and "BODY-MARKER" not in sections[2]["text"]  # the body is not included yet
 
 
 def test_system_prompt_names_the_chosen_folder(tmp_path):
-    # 作業フォルダを選んでいるときは、そこがアプリのフォルダだと伝える（weather/weather/ を作らせない）
+    # When a work folder is chosen, it is told that this is the app's folder (so that weather/weather/ isn't created)
     rules = build_system_prompt(tmp_path, folder="weather")[0]["text"]
     assert f"{tmp_path.name}/weather" in rules and "直下" in rules
-    assert "直下" not in build_system_prompt(tmp_path)[0]["text"]  # workspace そのものなら、今までどおり
+    assert "直下" not in build_system_prompt(tmp_path)[0]["text"]  # for the workspace itself, as before
 
 
 def test_system_prompt_without_agents_md(tmp_path):
@@ -92,7 +92,7 @@ def test_model_name_default(monkeypatch):
 
 
 def test_models_from_two_makers(monkeypatch):
-    # 会社ごとに、性能と料金の違う2つを並べる
+    # For each company, line up two with different performance and prices
     monkeypatch.delenv("RUDINEX_MODEL", raising=False)
     assert available_models() == ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gpt-6.1-sol", "gpt-6-luna"]
     assert PRICES["gemini-3.5-flash-lite"] == (0.30, 0.03, 2.50)
@@ -110,7 +110,7 @@ def test_call_model_routes_openai(monkeypatch):
 
 
 def test_to_contents_rebuilds_openai_raw():
-    # OpenAI の返事（dict）は、Gemini にはそのまま送らず、文章と道具の呼び出しから作り直す
+    # An OpenAI reply (a dict) is not sent to Gemini as it is; it is rebuilt from the text and the tool calls
     raw = {"model": "gpt-6-luna", "output": [{"type": "reasoning", "encrypted_content": "x"}]}
     h = [{"role": "assistant", "text": "やあ", "tool_calls": [{"name": "list_files", "args": {}, "id": "c1"}], "raw": raw}]
     c = to_contents(h)
@@ -138,7 +138,7 @@ def test_price_rises_on_2027_01_01():
 
 def test_explain_missing_api_key():
     msg = _explain(ValueError("No API key was provided. Please pass a valid API key."))
-    assert "［設定］" in msg and "API キー" in msg and "プロジェクト ID" in msg  # .env を手で書き換えさせない
+    assert "［設定］" in msg and "API キー" in msg and "プロジェクト ID" in msg  # don't make them rewrite .env by hand
 
 
 def test_explain_invalid_api_key():
@@ -156,15 +156,15 @@ def test_os_hint_for_windows(tmp_path, monkeypatch):
 
 
 def test_explain_403_points_to_project_id(monkeypatch):
-    # プロジェクトIDの打ち間違いは 403 で返ってくる。ログインだけでなく、ID を見直すよう案内する
+    # A mistyped project ID comes back as a 403. Guide them to recheck the ID, not only the login
     monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "my-typo-project")
     e = errors.ClientError(403, {"error": {"code": 403, "message": "Permission denied on resource project my-typo-project.", "status": "PERMISSION_DENIED"}})
     assert "プロジェクト ID（今は my-typo-project）" in _explain(e) and "［設定］" in _explain(e)
-    assert "Agent Platform API" in _explain(e) and "aiplatform.googleapis.com" in _explain(e)  # 「Vertex AI API」は名前が変わった
+    assert "Agent Platform API" in _explain(e) and "aiplatform.googleapis.com" in _explain(e)  # the name "Vertex AI API" was changed
 
 
 def test_placeholder_project_is_told_before_calling(monkeypatch):
-    # .env.example の見本の値のままだと 403 になる。送る前に、見本のままだと伝える
+    # If it stays at the sample value in .env.example, it gets a 403. Before sending, say it is still the sample
     monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", "true")
     monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "your-project-id")
     monkeypatch.setattr(brain, "_client", None)
@@ -176,7 +176,7 @@ def test_placeholder_project_is_told_before_calling(monkeypatch):
 
 
 def test_rules_ask_for_plain_text(tmp_path):
-    # 画面は Markdown を表示しないので、** や ### を使わないよう頼む
+    # The screen doesn't display Markdown, so ask not to use ** or ###
     assert "Markdown" in build_system_prompt(tmp_path)[0]["text"]
 
 
@@ -186,7 +186,7 @@ def test_agents_md_with_bom(tmp_path):
 
 
 def test_price_page_follows_model_and_auth_method(monkeypatch):
-    # 料金表のリンクは、モデルの会社と、つなぎ方（Vertex AI か API キーか）で変わる
+    # The pricing link changes with the model's company and the connection (Vertex AI or an API key)
     monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", "true")
     assert price_page("gemini-3.8-flash") == PRICE_PAGES["vertex"]
     monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", "false")
@@ -208,7 +208,7 @@ def test_expired_login_suggests_api_key_in_settings():
 
 
 def test_client_has_timeout(monkeypatch):
-    # 返事が来ないときに「考え中」のまま止まらないよう、待つ時間に上限を付ける
+    # Put a limit on the waiting time so that it does not stay stuck on "thinking" when no reply comes
     from rudinex import brain
 
     seen = {}
@@ -219,7 +219,7 @@ def test_client_has_timeout(monkeypatch):
 
 
 def test_explain_timeout_and_offline():
-    import httpx2  # SDK が使っている HTTP の部品（httpx の分家）
+    import httpx2  # the HTTP part the SDK uses (a branch of httpx)
 
     timeout = _explain(httpx2.ReadTimeout("timed out"))
     assert "秒" in timeout and "インターネット" in timeout
@@ -235,7 +235,7 @@ def test_parent_prompt_lists_agents(tmp_path):
 
 
 def test_no_tools_sends_no_declarations(monkeypatch):
-    # 道具が1つもないサブエージェント：空の道具の一覧は送らない
+    # A sub-agent with no tools: don't send an empty list of tools
     from google.genai import types
 
     from rudinex import brain
@@ -261,7 +261,7 @@ def test_prompt_edit_and_search_lines(tmp_path):
 
 
 def test_rebuilt_function_call_has_dummy_signature():
-    # 作り直した呼び出し（OpenAI の返事など）には思考の署名がない。Gemini 3 は 400 を返すので、検証を飛ばす印を付ける
+    # A rebuilt call (such as an OpenAI reply) has no thinking signature. Gemini 3 returns a 400, so mark it to skip validation
     raw = {"model": "gpt-6-luna", "output": []}
     h = [{"role": "assistant", "text": "", "raw": raw,
           "tool_calls": [{"name": "list_files", "args": {}, "id": "c1"}, {"name": "read_file", "args": {"path": "a"}, "id": "c2"}]},
@@ -269,7 +269,7 @@ def test_rebuilt_function_call_has_dummy_signature():
          {"role": "tool", "name": "read_file", "result": "x", "id": "c2"}]
     parts = to_contents(h)[0].parts
     assert parts[0].thought_signature == b"skip_thought_signature_validator"
-    assert parts[1].thought_signature is None  # 印が要るのは、1つの返事の最初の呼び出しだけ
+    assert parts[1].thought_signature is None  # the mark is needed only on the first call of one reply
 
 
 def test_rules_say_tool_results_are_data(tmp_path):
@@ -279,7 +279,7 @@ def test_rules_say_tool_results_are_data(tmp_path):
     assert "人に頼まれていないのに" in text
 
 
-# ── ChatGPT のプラン ──
+# ── ChatGPT plan ──
 
 
 def test_openai_auth_reads_env(monkeypatch):
@@ -295,7 +295,7 @@ def test_available_models_in_chatgpt_mode(monkeypatch):
     monkeypatch.setattr(chatgpt, "models", lambda: ["gpt-6.2-sol", "gpt-6-luna"])
     monkeypatch.setenv("RUDINEX_OPENAI_AUTH", "chatgpt")
     assert available_models() == ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gpt-6.2-sol", "gpt-6-luna"]
-    monkeypatch.setattr(chatgpt, "models", lambda: [])  # ログインしていない PC：決まった一覧に戻る
+    monkeypatch.setattr(chatgpt, "models", lambda: [])  # a PC that is not logged in: it goes back to the fixed list
     assert available_models() == MODELS
     monkeypatch.setattr(chatgpt, "models", lambda: ["gpt-6.2-sol"])
     monkeypatch.setenv("RUDINEX_OPENAI_AUTH", "api_key")
@@ -325,7 +325,7 @@ def test_brain_error_link():
 
 
 def test_to_contents_restored_history_with_summary():
-    # 起動し直したあとの会話（raw がない）。要約の人の指示のすぐあとに、次の人の指示が続く
+    # A conversation after a restart (no raw). Right after the summary's person instruction, the next person instruction follows
     h = [{"role": "user", "summary": True, "before": 10, "after": 1, "text": "（要約）"},
          {"role": "user", "text": "続けて"},
          {"role": "assistant", "text": "", "tool_calls": [{"name": "list_files", "args": {}, "id": "c1"}]},
@@ -343,7 +343,7 @@ def test_base_rules_only_follow_agents_md_in_prompt(tmp_path):
     assert "workspace の中だけ" not in rules
 
 
-# ── 手元のプロジェクト ──
+# ── Local projects ──
 
 def test_project_prompt(tmp_path):
     (tmp_path / "AGENTS.md").write_text("workspace の決まり", encoding="utf-8")
@@ -373,7 +373,7 @@ def test_project_name_cannot_talk_to_the_ai(tmp_path):
     assert "手元のプロジェクト「（名前なし）」" in build_system_prompt(tmp_path, project={"name": "」「", "agents_md": ""})[0]["text"]
 
 
-# ── 公開前の確認で見つかったもの ──
+# ── Found in pre-release checks ──
 
 
 def prompt_text(root, **kwargs):
@@ -409,7 +409,7 @@ def test_prompt_reads_agents_md_that_is_not_utf8(tmp_path):
 
 @pytest.mark.parametrize("vertex, gemini, sent", [("false", "AIza-set", "AIza-set"), ("true", "AIza-set", None), ("false", "", None)])
 def test_client_uses_the_key_of_the_settings(monkeypatch, vertex, gemini, sent):
-    # SDK は、環境変数に GOOGLE_API_KEY があるとそちらを使う。［設定］で入れたキーと、料金のかかるキーがずれないように、渡して決める
+    # The SDK uses GOOGLE_API_KEY if it is in the environment variables. So the key entered in [Settings] and the key that costs money don't diverge, pass it explicitly to decide
     monkeypatch.setenv("GOOGLE_API_KEY", "AIza-shell")
     monkeypatch.setenv("GEMINI_API_KEY", gemini)
     monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", vertex)
@@ -423,7 +423,7 @@ def test_client_uses_the_key_of_the_settings(monkeypatch, vertex, gemini, sent):
 
 @pytest.mark.parametrize("vertex, enterprise", [("false", "true"), ("true", "false")])
 def test_client_follows_the_settings_even_if_the_shell_says_otherwise(monkeypatch, vertex, enterprise):
-    # 本物の SDK で Client を作るところまで（通信はしない）。SDK は、この環境変数を GOOGLE_GENAI_USE_VERTEXAI より先に見る
+    # Up to building a Client with the real SDK (no communication). The SDK looks at this environment variable before GOOGLE_GENAI_USE_VERTEXAI
     monkeypatch.setenv("GOOGLE_GENAI_USE_ENTERPRISE", enterprise)
     monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", vertex)
     monkeypatch.setenv("GEMINI_API_KEY", "AIza-set")
@@ -445,7 +445,7 @@ def test_vertex_without_project_does_not_use_the_key_of_the_shell(monkeypatch):
         brain._get_client()
     assert made == [] and "プロジェクト ID" in _explain(e.value) and "［設定］" in _explain(e.value)
     monkeypatch.delenv("GOOGLE_API_KEY")
-    brain._get_client()  # キーがなければ、gcloud の既定のプロジェクトに任せる
+    brain._get_client()  # without a key, it is left to gcloud's default project
     assert made[0]["vertexai"] is True and not made[0].get("project")
 
 
@@ -465,10 +465,10 @@ def test_memory_rule_only_with_tool(tmp_path):
     from rudinex.brain import MEMORY_RULE
     sections = build_system_prompt(tmp_path, memory="- 項目")
     assert MEMORY_RULE not in sections[0]["text"] and [s["kind"] for s in sections] == ["rules", "memory"]
-    assert [s["kind"] for s in build_system_prompt(tmp_path, with_memory_tool=True)] == ["rules"]  # 空の日誌は入れない
+    assert [s["kind"] for s in build_system_prompt(tmp_path, with_memory_tool=True)] == ["rules"]  # an empty journal is not included
 
 
-# ── 言語（英語対応その1） ─────────────────────────────
+# ── Language (English support, part 1) ─────────────────────────────
 
 def english(text: str) -> bool:
     from rudinex import lang
