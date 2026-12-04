@@ -1,4 +1,4 @@
-# 秘密の情報（API キーやプロジェクトID）
+# Secrets (API keys and project IDs)
 .env
 
 # Python
@@ -7,7 +7,7 @@ __pycache__/
 *.pyc
 .pytest_cache/
 
-# エージェントの作業場：サンプル以外は管理しない
+# The agent's work area: only the samples are tracked
 workspace/*
 !workspace/AGENTS.md
 !workspace/skills/
@@ -20,7 +20,7 @@ workspace/skills/*
 workspace/agents/*
 !workspace/agents/checker.md
 
-# 開発用
+# For development
 _spike/
 .superpowers/
 .DS_Store

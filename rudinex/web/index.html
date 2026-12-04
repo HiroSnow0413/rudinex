@@ -32,7 +32,7 @@
   button, select, textarea { font: inherit; color: inherit; }
   :focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
 
-  /* ゲームの会話ウィンドウ風の枠 */
+  /* A frame like a game's dialogue window */
   .win {
     background: var(--paper);
     border: 2px solid var(--ink);
@@ -49,9 +49,9 @@
   .btn:disabled { opacity: .45; cursor: default; }
   .btn.primary { background: var(--blue); color: #fff; }
   .btn.danger { background: var(--red); color: #fff; }
-  a.btn { display: inline-block; text-decoration: none; }  /* リンクのボタン（応援、Manage usage）に下線を出さない */
+  a.btn { display: inline-block; text-decoration: none; }  /* Keep link-buttons (Support, Manage usage) from showing an underline */
 
-  /* ── 全体の配置 ── */
+  /* ── Overall layout ── */
   .app {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 400px;
@@ -64,26 +64,26 @@
     grid-column: 1 / -1;
     display: flex;
     align-items: center;
-    gap: 14px 10px;  /* 横を詰めて、起動したときに、幅 1440px で1段に収める */
+    gap: 14px 10px;  /* Tighten the horizontal gap so everything fits on one row at 1440px wide on launch */
     flex-wrap: wrap;
   }
   .logo { font-size: 22px; font-weight: 700; letter-spacing: .02em; margin-right: 4px; }
   .logo small { font-size: 13px; font-weight: 400; color: var(--ink-soft); margin-left: 6px; }
-  img.logo { width: 28px; height: 28px; vertical-align: -6px; margin: 0 6px 0 0; }  /* ロゴ（タブのアイコンと同じ絵） */
+  img.logo { width: 28px; height: 28px; vertical-align: -6px; margin: 0 6px 0 0; }  /* Logo (the same picture as the tab icon) */
   .meter { display: flex; align-items: baseline; gap: 10px; padding: 4px 12px; font-variant-numeric: tabular-nums; }
   .meter b { font-size: 18px; }
   .meter span { color: var(--ink-soft); font-size: 13px; }
   .meter a { font-size: 13px; color: var(--blue); }
-  .meter .chip { font-size: 13px; padding: 0 10px; border: 2px solid var(--ink); border-radius: 999px; background: var(--yellow); color: var(--ink); font-weight: 700; line-height: 18px; text-decoration: none; }  /* 請求額ではなく推定だと、ひと目で分かるように */
+  .meter .chip { font-size: 13px; padding: 0 10px; border: 2px solid var(--ink); border-radius: 999px; background: var(--yellow); color: var(--ink); font-weight: 700; line-height: 18px; text-decoration: none; }  /* So it is clear at a glance that this is an estimate, not a bill */
   .meter { position: relative; }
   .meter #estimate-tip { display: none; position: absolute; z-index: 5; top: calc(100% + 6px); right: 0; width: max-content; max-width: 32em; padding: 2px 8px; border: 1px solid var(--ink-soft); background: var(--paper); font-size: 12px; pointer-events: none; }
   @media (max-width: 760px) { .meter #estimate-tip { max-width: 100%; } }
-  .meter .chip:hover ~ #estimate-tip, .meter .chip:focus-visible ~ #estimate-tip { display: block; }  /* 札にカーソルを合わせるか、キーボードで移ると出る */
+  .meter .chip:hover ~ #estimate-tip, .meter .chip:focus-visible ~ #estimate-tip { display: block; }  /* Shown when the cursor is over the tag or when keyboard focus moves to it */
 
-  /* ── 設定 ── */
+  /* ── Settings ── */
   dialog.settings { --pad-y: 18px; --pad-x: 22px; width: min(34rem, calc(100vw - 32px)); padding: var(--pad-y) var(--pad-x); border: 3px solid var(--ink); background: var(--paper); color: var(--ink); }
   dialog.settings::backdrop { background: rgba(0, 0, 0, .35); }
-  #settings { height: min(40rem, calc(100vh - 32px)); }  /* 高さを決めておく（タブを替えても、タブの帯が動かないように） */
+  #settings { height: min(40rem, calc(100vh - 32px)); }  /* Fix the height (so the tab strip does not move when the tab changes) */
   .settings h2 { margin: 0 0 12px; font-size: 18px; }
   .settings fieldset { border: 2px solid var(--ink); margin: 14px 0 0; padding: 8px 12px 12px; display: grid; gap: 8px; }
   .settings legend { font-weight: 700; padding: 0 4px; }
@@ -95,15 +95,15 @@
   .settings input[type=number] { border: 2px solid var(--ink); padding: 2px 6px; font: inherit; text-align: right; }
   .settings details { display: grid; gap: 8px; }
   .settings summary { cursor: pointer; font-weight: 700; margin-bottom: 6px; }
-  /* ── 部品の編集画面 ── */
+  /* ── Part edit screen ── */
   dialog.editor { --pad-y: 16px; --pad-x: 20px; width: min(64rem, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: var(--pad-y) var(--pad-x); border: 3px solid var(--ink); background: var(--paper); color: var(--ink); }
-  /* 見出しの帯：題名と［保存］［閉じる］、結果の文。中身をスクロールしても、ダイアログの上に残る */
+  /* Header strip: title, [Save] [Close], and the result message. It stays at the top of the dialog while the content scrolls */
   .dlg-head { position: sticky; top: calc(-1 * var(--pad-y)); z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
     margin: calc(-1 * var(--pad-y)) calc(-1 * var(--pad-x)) 10px; padding: 12px var(--pad-x) 10px; background: var(--paper); border-bottom: 2px solid var(--ink); }
   .dlg-head h2 { margin: 0; font-size: 18px; }
   .dlg-head .msg-line { flex-basis: 100%; margin: 0; font-weight: 700; }
   .dlg-head .msg-line:empty { display: none; }
-  /* 設定のタブ。選んでいるタブは、下の中身とつながって見える */
+  /* Settings tabs. The selected tab looks joined to the content below */
   .tabs { flex-basis: 100%; display: flex; gap: 4px; margin: 4px 0 -10px; }
   .tabs [role=tab] { font: inherit; font-size: 14px; padding: 4px 12px; border: 2px solid var(--ink); border-bottom: 0; background: var(--wall); color: var(--ink); cursor: pointer; }
   .tabs [role=tab][aria-selected=true] { background: var(--paper); font-weight: 700; margin-bottom: -2px; padding-bottom: 6px; }
@@ -125,7 +125,7 @@
   .editor-form .hint { font-weight: 400; }
   .icon-pick { display: flex; flex-wrap: wrap; gap: 2px; border: 0; padding: 0; margin: 0; }
   .icon-pick legend { font-weight: 700; padding: 0; margin-bottom: 2px; }
-  .icon-pick label { position: relative; cursor: pointer; }  /* 見えない選択ボタンを、絵の中に閉じこめる（スクロールしたとき、ほかのボタンの上に出ないように） */
+  .icon-pick label { position: relative; cursor: pointer; }  /* Keep the invisible selection button inside its picture (so it does not appear over other buttons when scrolling) */
   .icon-pick input { position: absolute; opacity: 0; }
   .icon-pick img { display: block; width: 38px; height: 38px; object-fit: contain; image-rendering: pixelated; padding: 2px; border: 2px solid transparent; }
   .icon-pick input:checked + img { border-color: var(--ink); background: var(--blue-pale); }
@@ -141,14 +141,14 @@
   .spacer { flex: 1; }
   label.switch { display: flex; align-items: center; gap: 6px; font-size: 14px; cursor: pointer; }
   select { border: 2px solid var(--ink); background: var(--paper); padding: 3px 6px; }
-  #model { width: 12.5rem; }  /* 幅を決めておく（並べたモデルの一番長い名前で広がり、上の帯が2段にならないように） */
+  #model { width: 12.5rem; }  /* Fix the width (so the longest model name in the list does not widen it and wrap the top strip to two rows) */
 
   .left { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 14px; min-height: 0; }
 
-  /* ── 部屋 ── */
+  /* ── Room ── */
   .stage { position: relative; aspect-ratio: 1376 / 768; width: min(100%, calc(62vh * 1376 / 768)); margin: 0 auto; overflow: hidden; }
   .stage img.room { display: block; width: 100%; height: 100%; image-rendering: pixelated; user-select: none; }
-  /* 部屋の部品の絵。位置は今までの1枚の絵（1376x768）に合わせた % */
+  /* Pictures of the room's parts. Positions are % of the single full-room picture used so far (1376x768) */
   .sprite { position: absolute; height: auto; image-rendering: pixelated; pointer-events: none; user-select: none; }
   #robot { left: 41.1%; top: 30.3%; width: 18.9%; z-index: 1; }
   #desk { left: 35.5%; top: 51.1%; width: 29.1%; z-index: 2; }
@@ -157,7 +157,7 @@
   #guard { left: 6.5%; top: 69.2%; width: 18.5%; z-index: 3; }
   #mcp { left: 87.2%; top: 13%; width: 9.6%; z-index: 3; }
   #stop-sign { left: 16.1%; top: 28.0%; width: 10.0%; z-index: 3; }
-  /* クリックできる場所。枠は出さず、マウスを乗せたときだけ薄く光らせる */
+  /* Clickable areas. No outline is drawn; they glow faintly only while the mouse is over them */
   .part {
     position: absolute;
     z-index: 7;
@@ -168,7 +168,7 @@
   }
   .part:hover { background: rgba(255, 255, 255, .18); }
   .part.locked { background: rgba(120, 130, 150, .55); filter: grayscale(1); }
-  /* 業務日誌（背景に描いてある本）：AI が書く間と、承認を待つ間は光らせる */
+  /* Work journal (the book drawn in the background): glows while the AI writes and while waiting for approval */
   .part.journal-glow { animation: journal .6s steps(2) infinite; background: rgba(255, 214, 79, .25); box-shadow: 0 0 6px 2px var(--yellow); }
   @keyframes journal { 50% { background: rgba(255, 214, 79, .5); box-shadow: 0 0 10px 4px var(--yellow); } }
   .part.locked::after { content: var(--locked-label); position: absolute; inset: auto 0 6px; text-align: center; font-size: 12px; color: #fff; font-weight: 700; }
@@ -204,10 +204,10 @@
   .bubble.think::after { content: ""; display: inline-block; width: 1.5em; text-align: left; animation: dots 1.2s steps(4) infinite; }
   @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
 
-  /* Context（資料の束）。トークンの量で、4段階の束の絵（img/room/papers_1〜4.png、同じ幅と底の線）に替わる */
+  /* Context. The picture switches between 4 stack pictures (img/room/papers_1 to 4.png, same width and bottom line) by token amount */
   .papers { position: absolute; left: 37.2%; width: 7.4%; bottom: 40.6%; height: auto; pointer-events: none; z-index: 2; }
   .papers.glow { filter: drop-shadow(0 0 2px var(--yellow)) drop-shadow(0 0 2px var(--yellow)); }
-  /* 部品の動き。コマ数の少ない steps() で、ドット絵らしくカクカク動かす */
+  /* Part animations. Use steps() with few frames so the motion looks choppy, like pixel art */
   #robot[data-pose="think"] { animation: bob 1s steps(2) infinite; }
   #robot[data-pose="tool"] { animation: bob .5s steps(2) infinite; }
   #robot[data-pose="done"] { animation: hop .5s steps(2) 3; }
@@ -218,11 +218,11 @@
   #guard.shake { animation: shake .15s steps(2) 6; }
   #stop-sign.blink { animation: blink .5s steps(2) infinite; }
   @keyframes bob { 50% { transform: translateY(-2%); } }
-  @keyframes work { 50% { transform: scaleY(.94); } }  /* 床に着いたまま、頭だけが大きく上下する */
+  @keyframes work { 50% { transform: scaleY(.94); } }  /* Stays on the floor; only the head bobs up and down a lot */
   @keyframes hop { 50% { transform: translateY(-6%); } }
   @keyframes shake { 50% { transform: translateX(4%); } }
   @keyframes blink { 50% { filter: brightness(1.2) drop-shadow(0 0 4px rgb(255 77 64 / .6)); } }
-  /* 承認の吹き出し（ロボットかサブエージェントの頭の上に出る） */
+  /* Approval bubble (shown above the robot's or sub-agent's head) */
   .ask-bubble {
     position: absolute;
     z-index: 10;
@@ -248,7 +248,7 @@
     border-bottom: 0;
   }
   .ask-bubble.at-sub { left: 93%; top: 45%; transform: translate(-95%, -100%); }
-  /* 部屋が小さくて上にはみ出すときは、部屋の上端から下向きに出す */
+  /* When the room is small and the bubble would overflow the top, open it downward from the room's top edge */
   .ask-bubble.drop { top: 1%; transform: translate(-50%, 0); }
   .ask-bubble.at-sub.drop { transform: translate(-95%, 0); }
   .ask-bubble.drop::after { display: none; }
@@ -256,11 +256,11 @@
   .ask-bubble .hint { font-size: 12px; color: var(--ink-soft); }
   .ask-bubble code { display: block; font-size: 13px; background: #f3f5fa; border: 1px solid var(--wall-deep); padding: 2px 6px; margin: 4px 0 6px; word-break: break-all; max-height: 7.5em; overflow: auto; }
   .ask-bubble .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  /* 会話の中の、押すと部屋の部品の説明が開く言葉 */
+  /* Words in the conversation that open a room part's explanation when clicked */
   .part-link { display: inline; font: inherit; color: inherit; background: none; border: 0; padding: 0; text-decoration: underline dotted; cursor: pointer; user-select: text; -webkit-user-select: text; }
   .part-link:hover { text-decoration-style: solid; }
   .linkish { background: none; border: 0; padding: 0; color: var(--blue); text-decoration: underline; cursor: pointer; font-size: 13px; }
-  /* 本棚から机へ、道具箱から手へ飛ぶ小物 */
+  /* Small items that fly from the bookshelf to the desk, and from the toolbox to the hand */
   .sprite.flying { z-index: 6; transform: translate(-50%, -50%); transition: left .7s steps(7), top .7s steps(7); }
   .loop-label {
     position: absolute;
@@ -276,10 +276,10 @@
     z-index: 4;
   }
 
-  /* ── 部品の説明パネル ── */
+  /* ── Part explanation panel ── */
   .inspector { --pad-y: 12px; --pad-x: 16px; padding: var(--pad-y) var(--pad-x); overflow: auto; min-height: 0; }
   .inspector .insp-head h2 { font-size: 18px; }
-  /* 説明のポップアップ：部屋の物の説明（#inspector そのもの）を、画面を暗くして大きく見せる。閉じると下の欄に戻る */
+  /* Explanation popup: shows the room object's explanation (#inspector itself) large, with the screen dimmed. Closing returns it to the panel below */
   dialog.part-dialog { width: min(56rem, calc(100vw - 32px)); max-height: 85vh; padding: 0; border: 0; background: transparent; overflow: visible; }
   dialog.part-dialog::backdrop { background: rgba(0, 0, 0, .45); }
   dialog.part-dialog .inspector { max-height: 85vh; font-size: 16px; }
@@ -312,7 +312,7 @@
   .who { font-size: 12px; padding: 0 6px; border: 1px solid var(--ink); margin-right: 6px; background: var(--blue-pale); }
   .who.sub { background: #f4e2c6; }
 
-  /* ── チャット ── */
+  /* ── Chat ── */
   .chat { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; }
   .folder-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 2px solid var(--ink); font-size: 13px; }
   .folder-bar .switch { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
@@ -325,7 +325,7 @@
   .note.warn { color: #8a3a12; border-color: var(--orange); }
   .note .btn { margin-left: 6px; padding: 0 8px; font-size: 12px; box-shadow: 1px 1px 0 var(--ink); }
   .note.err { color: #9b1c14; border-color: var(--red); background: #fdeceb; padding: 6px 8px; }
-  /* 会話を縮めたところ：区切りの線と、要約の札 */
+  /* Where the conversation was compacted: a divider line and the summary tag */
   .compact-line { align-self: stretch; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-soft); }
   .compact-line::before, .compact-line::after { content: ""; flex: 1; border-top: 2px dashed var(--wall-deep); }
   .summary-card { align-self: stretch; font-size: 13px; background: #fffbea; border: 2px solid var(--ink); padding: 6px 10px; }
@@ -339,12 +339,12 @@
   dialog .row { display: flex; gap: 10px; justify-content: flex-end; margin-top: 14px; }
   .tag.warn { background: var(--orange); color: #fff; }
   .tag.warn[data-part="mcp"] { background: var(--red); }
-  /* ドアの表札（作業フォルダ）。手元のプロジェクトのときはオレンジ。変えたときに、大きくはねる */
+  /* The door's nameplate (work folder). Orange for a local project. It bounces big when changed */
   .tag.outside { background: var(--orange); color: #fff; }
   .tag.hop { animation: plate .4s steps(4) 2; }
   @keyframes plate { 50% { transform: translate(-50%, -100%) translateY(-1.8em); } }
-  .tag[data-part="folder"], .tag[data-part="guard"] { max-width: 22%; overflow: hidden; text-overflow: ellipsis; }  /* 左の端にあるので、長い名前がはみ出さないように */
-  /* MCP（外の道具のサーバー） */
+  .tag[data-part="folder"], .tag[data-part="guard"] { max-width: 22%; overflow: hidden; text-overflow: ellipsis; }  /* It is at the left edge, so keep long names from overflowing */
+  /* MCP (servers of external tools) */
   .mcp-row { border-top: 1px solid var(--wall-deep); padding: 8px 0; }
   .mcp-row .head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
   .mcp-row .head .spacer { flex: 1; }
@@ -364,7 +364,7 @@
   #mcp-dialog ul { margin: 8px 0; padding-left: 1.3em; }
   #mcp-dialog .danger, .mcp-row .danger { color: #9b1c14; background: #fdeceb; border: 2px solid var(--red); padding: 6px 8px; margin-top: 6px; font-size: 13px; }
   #mcp-dialog .danger ul { margin: 2px 0 0; }
-  #mcp-dialog .foot { position: sticky; bottom: calc(-1 * var(--pad-y)); background: var(--paper); padding: 4px 0 10px; margin-bottom: -10px; }  /* 道具が多くても、ボタンと知らせがいつも見えるように */
+  #mcp-dialog .foot { position: sticky; bottom: calc(-1 * var(--pad-y)); background: var(--paper); padding: 4px 0 10px; margin-bottom: -10px; }  /* So the buttons and the notice stay visible even with many tools */
   #mcp-dialog .foot p { margin: 4px 0; }
   #mcp-dialog .foot .row { margin-top: 6px; }
   #mcp-error { white-space: pre-wrap; word-break: break-word; }
@@ -374,7 +374,7 @@
   .mcp-tool label { margin: 0 !important; font-weight: 700; }
   .approval .args, #ask-bubble code.args { white-space: pre-wrap; word-break: break-word; }
   .approval .args { max-height: 24em; overflow: auto; }
-  /* 手元のプロジェクトを選ぶダイアログ */
+  /* Dialog for choosing a local project */
   #project-dialog { width: min(40rem, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; }
   #project-dialog .path { word-break: break-all; font-size: 13px; color: var(--ink-soft); }
   #project-dialog ul { margin: 8px 0; padding-left: 1.3em; }
@@ -388,7 +388,7 @@
   #project-dialog .paste input { width: 100%; }
   #project-dialog .danger { color: #9b1c14; background: #fdeceb; border: 2px solid var(--red); padding: 6px 8px; margin-top: 6px; font-size: 13px; }
   .approval .done { font-size: 13px; color: var(--ink-soft); margin-top: 6px; }
-  /* 危ないところの理由（柵が見つけたもの） */
+  /* Reasons for risky spots (what the guard found) */
   .approval .danger, #ask-bubble .danger { color: #9b1c14; background: #fdeceb; border: 2px solid var(--red); padding: 6px 8px; margin-top: 6px; font-size: 13px; }
   .approval .danger ul { margin: 2px 0 0; padding-left: 1.2em; }
   .guard-list { margin: 4px 0 6px; padding-left: 1.2em; }
@@ -398,8 +398,8 @@
 
   .composer { border-top: 2px solid var(--ink); padding: 10px; display: grid; grid-template-columns: 1fr auto; gap: 8px; }
   .composer textarea { resize: none; height: 64px; border: 2px solid var(--ink); padding: 6px 8px; background: #fff; }
-  .composer .btns { display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; }  /* 入力欄を大きくしても、送るは下のまま */
-  /* 文の欄の右下の「大きくする」ボタン（もう一度押すと元の大きさ） */
+  .composer .btns { display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; }  /* Even when the input box is made bigger, Send stays at the bottom */
+  /* The "enlarge" button at the bottom right of the text box (press again to restore the size) */
   .grow-wrap { position: relative; display: grid; }
   .grow-wrap > textarea { min-width: 0; padding-right: 48px; }
   button.grow { position: absolute; right: 18px; bottom: 6px; width: 26px; height: 26px; padding: 0; border: 2px solid var(--ink);
@@ -410,16 +410,16 @@
   .editor-form textarea.big { height: 70vh; }
 
   .banner { grid-column: 1 / -1; padding: 10px 14px; border-color: var(--red); }
-  .app:has(> .banner) { grid-template-rows: auto auto minmax(0, 1fr); }  /* 案内の分の行を足す（足りないと、上の帯が部屋の下に隠れる） */
+  .app:has(> .banner) { grid-template-rows: auto auto minmax(0, 1fr); }  /* Add a row for the notice (without it, the top strip hides below the room) */
 
   @media (max-width: 980px) {
-    .ask-bubble { display: none !important; }  /* 部屋が小さいときは、承認はチャットだけで受ける */
+    .ask-bubble { display: none !important; }  /* When the room is small, approvals are taken in the chat only */
     .app { grid-template-columns: 1fr; grid-template-rows: auto auto auto; height: auto; }
     .chat { min-height: 70vh; }
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
-    /* 点滅や揺れの代わりに、止まった印を出す */
+    /* Show a "stopped" mark instead of blinking or shaking */
     #stop-sign.blink, #guard.shake { filter: brightness(1.2) drop-shadow(0 0 3px rgb(255 77 64)) drop-shadow(0 0 5px rgb(255 77 64)); }
     #mcp.work { filter: brightness(1.15) drop-shadow(0 0 3px var(--yellow)) drop-shadow(0 0 5px var(--yellow)); }
     .part.journal-glow { background: rgba(255, 214, 79, .5); box-shadow: 0 0 10px 4px var(--yellow); }
@@ -705,7 +705,7 @@
 <script>
 "use strict";
 // ─────────────────────────────────────────────
-// 部屋の部品：画像（1376x768）に対する位置を % で書いています
+// Positions of the room's parts, written as % of the image (1376x768)
 // ─────────────────────────────────────────────
 const PARTS = {
   guard: {
@@ -727,7 +727,7 @@ const PARTS = {
   context: {
     get title() { return T("Context（資料の束）", "Context (stack of papers)"); },
     get desc() { return T("モデルに毎回送っている中身のすべてです。ルール、道具の説明書、会話、道具の結果が積み重なっていきます。束が厚いほど、使うトークン（＝料金）が増えます。長くなったら、AI が要約して薄くします（自動、または［今すぐ縮める］）。", "Everything sent to the model every time. Rules, tool declarations, the conversation and tool results pile up. The thicker the stack, the more tokens (= cost) it uses. When it gets long, the AI summarizes it to make it thinner (automatically, or with [Compact now])."); },
-    spots: [[36.2, 33.0, 8.6, 27.0]], tag: [40.5, 66.0],  // 上は、いちばん高い束（papers_4）の上まで
+    spots: [[36.2, 33.0, 8.6, 27.0]], tag: [40.5, 66.0],  // The top reaches above the tallest stack (papers_4)
   },
   model: {
     get title() { return T("モデル（AI の頭脳）", "Model (the AI's brain)"); },
@@ -781,8 +781,8 @@ const KIND_COLORS = {
   rules: "#3d6cb3", agents_md: "#6c8fd0", skills_index: "#a9bde3", agents_index: "#b9a6dc", agent_prompt: "#7d62b3", tools: "#8a97b3", mcp_tools: "#c9659b",
   user: "#e2703a", assistant: "#2f8f6a", tool: "#b87a45", skill: "#f1c232", summary: "#d4a017", memory: "#5fa35a",
 };
-const CONVERSATION_KINDS = ["user", "assistant", "tool", "skill", "summary"];  // 縮められる部分（ルールと道具の説明書は縮められない）
-// 資料の束の内訳の、種類の説明（読むときの言語で）
+const CONVERSATION_KINDS = ["user", "assistant", "tool", "skill", "summary"];  // Parts that can be compacted (the rules and the tool descriptions cannot be compacted)
+// Descriptions of the kinds in the context breakdown (in the reading language)
 const kindHelp = (kind) => ({
   rules: T("Rudinex が最初から入れているルール", "Rules Rudinex puts in from the start"), agents_md: T("AGENTS.md の中身", "The contents of AGENTS.md"),
   skills_index: T("スキルの名前と説明だけの一覧", "A list of skill names and descriptions only"),
@@ -795,9 +795,9 @@ const kindHelp = (kind) => ({
 })[kind];
 
 // ─────────────────────────────────────────────
-// 画面の状態
+// Screen state
 // ─────────────────────────────────────────────
-// 合言葉は、読み込んだら URL から消し、このタブの中だけに持つ（ブラウザを動かす道具が、開いているタブの URL を読んでも、分からないように）
+// Remove the passphrase from the URL once loaded and keep it only inside this tab (so a tool that drives the browser cannot learn it by reading the open tab's URL)
 const token = new URLSearchParams(location.search).get("token") || sessionStorage.getItem("rudinex-token");
 if (location.search) {
   sessionStorage.setItem("rudinex-token", token || "");
@@ -805,29 +805,29 @@ if (location.search) {
 }
 const S = {
   selected: "context",
-  lang: "ja",             // 画面と案内の言語（English では金額はドル）。/state の settings.lang
-  auth: { method: "vertex", key_hint: null, project: null },  // AI へのつなぎ方（キーそのものは来ない）
-  rootName: "workspace", folder: "", folders: [],  // 作業フォルダ（folder が空なら workspace そのもの）
-  mcp: { servers: [], broken: null },  // つないだ外のサーバー（説明文とキーは来ない）
-  memory: { entries: 0, changed: false },  // 業務日誌の項目の数と、Rudinex の外で変わったか（札に出す）
-  journal: null, journalEditing: false, journalMsg: "", journalDraft: null,  // 業務日誌のポップアップ（GET /memory の中身。キーは伏せてある）。journalDraft は書きかけ（描き直しても、断られても消さない）
-  project: null, projects: [],  // 手元のプロジェクト（workspace の外。project は、いま選んでいるもの）
-  allowAll: false,        // 全て許可（承認を待たずに通す）
-  confirmWrite: true,     // 書き込みを毎回確認する（［設定］で変える）
-  limits: {}, limitsTable: [],  // エージェントの上限と、その表（名前・単位・範囲。サーバーの rudinex/limits.py から）
-  pricePages: {},         // モデルごとの料金表の URL
+  lang: "ja",             // Language of the screen and notices (in English, amounts are in dollars). settings.lang from /state
+  auth: { method: "vertex", key_hint: null, project: null },  // How we connect to the AI (the key itself is never sent)
+  rootName: "workspace", folder: "", folders: [],  // Work folder (if folder is empty, it is workspace itself)
+  mcp: { servers: [], broken: null },  // Connected external servers (descriptions and keys are not sent)
+  memory: { entries: 0, changed: false },  // Number of work journal entries, and whether it changed outside Rudinex (shown on the tag)
+  journal: null, journalEditing: false, journalMsg: "", journalDraft: null,  // Work journal popup (the contents of GET /memory; keys are redacted). journalDraft is the text being written (kept even after a redraw or a refusal)
+  project: null, projects: [],  // Local projects (outside workspace; project is the one currently selected)
+  allowAll: false,        // Allow all (let things through without waiting for approval)
+  confirmWrite: true,     // Confirm every write (changed in [Settings])
+  limits: {}, limitsTable: [],  // The agent's limits and their table (name, unit, range; from the server's rudinex/limits.py)
+  pricePages: {},         // URL of each model's pricing page
   totals: { input: 0, output: 0, thoughts: 0, cost_usd: 0, cost_jpy: 0 },
-  context: null,          // 親が最後に送った中身
-  subContext: null,       // サブエージェントが最後に送った中身
-  usage: [],              // ステップごとのトークンと料金
-  tools: [],              // 道具の記録
+  context: null,          // What the parent sent last
+  subContext: null,       // What the sub-agent sent last
+  usage: [],              // Tokens and cost per step
+  tools: [],              // Record of tools
   skillsLoaded: [],
   subLog: [],
   guardLog: [],
   lastPrompt: "",
   running: false,
   step: null,
-  reportedTurn: 0,        // 料金のまとめをチャットに出し終えた指示の番号
+  reportedTurn: 0,        // Number of the instruction whose cost summary has already been shown in the chat
 };
 
 const $ = (id) => document.getElementById(id);
@@ -838,16 +838,16 @@ function h(tag, attrs = {}, ...children) {
     else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
     else el.setAttribute(k, v);
   }
-  if (tag === "pre") el.dataset.freeText = "";  // pre の中は、人や AI やサーバーが書いた文（言語を変えても、そのまま）
-  for (const c of children) if (c != null) el.append(c);  // 文字は append で入れる（HTML として解釈させない）
+  if (tag === "pre") el.dataset.freeText = "";  // Inside pre is text written by a person, the AI or a server (left as is even when the language changes)
+  for (const c of children) if (c != null) el.append(c);  // Add text with append (so it is not interpreted as HTML)
   return el;
 }
-// ── 画面の言語 ──
-const T = (ja, en) => (S.lang === "en" ? en : ja);  // JS で作る文は、2つの言語を並べて書く
-// 日本語のブラウザなら日本語、ほかは English（まだ選んでいない、初めての起動のとき）
+// ── Screen language ──
+const T = (ja, en) => (S.lang === "en" ? en : ja);  // Text built in JS is written with both languages side by side
+// A Japanese browser gets Japanese, anything else gets English (on the first launch, before a language is chosen)
 const firstLang = () => ((navigator.language || "").toLowerCase().startsWith("ja") ? "ja" : "en");
-// HTML に直接書いた文は、日本語を本文に、英語を data-en（文だけ）、data-en-html（自分の HTML の <a> などを含む）、
-// data-en-<属性> に持つ。日本語は、JS が書き換える前に data-ja* に写しておく
+// Text written directly in HTML keeps Japanese as the body, and English in data-en (text only), data-en-html (when it contains its own HTML such as <a>),
+// and data-en-<attribute>. The Japanese is copied to data-ja* before JS rewrites it
 const LANG_ATTRS = ["title", "placeholder", "aria-label", "label", "alt"];
 for (const el of document.querySelectorAll("[data-en]")) el.dataset.ja = el.textContent;
 for (const el of document.querySelectorAll("[data-en-html]")) el.dataset.jaHtml = el.innerHTML;
@@ -857,7 +857,7 @@ function applyLang() {
   document.documentElement.lang = en ? "en" : "ja";
   for (const el of document.querySelectorAll("[data-en]")) {
     const [from, to] = en ? [el.dataset.ja, el.dataset.en] : [el.dataset.en, el.dataset.ja];
-    if (el.textContent === from) el.textContent = to;  // JS が書き換えた文（待機中 → Step 1 / 20 など）は、そのまま
+    if (el.textContent === from) el.textContent = to;  // Text that JS rewrote (idle -> Step 1 / 20, etc.) is left as is
   }
   for (const el of document.querySelectorAll("[data-en-html]")) {
     if ((el.dataset.shown || "ja") !== S.lang) el.innerHTML = en ? el.dataset.enHtml : el.dataset.jaHtml;
@@ -877,8 +877,8 @@ const fmt = (n) => Number(n || 0).toLocaleString("ja-JP");
 const k = (n) => (n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n));
 const yen = (v) => (v == null ? T("料金未設定", "Price not set") : "¥" + (v < 1 ? v.toFixed(2) : v.toFixed(1)));
 const usd = (v) => (v == null ? T("料金未設定", "Price not set") : "$" + v.toFixed(4));
-const money = (jpy, dollars) => (S.lang === "en" ? usd(dollars) : yen(jpy));  // 日本語は円、英語はドル
-// 1つの指示で使った量。サブエージェントの分も足し込み、別にも数える
+const money = (jpy, dollars) => (S.lang === "en" ? usd(dollars) : yen(jpy));  // Japanese uses yen, English uses dollars
+// The amount used by one instruction. Includes the sub-agent's share and is also counted separately
 function turnCost(turn) {
   const rows = S.usage.filter((u) => u.turn === turn);
   const sum = (list, f) => list.reduce((a, u) => a + f(u), 0);
@@ -892,7 +892,7 @@ function turnCost(turn) {
     plan: rows.some((u) => u.plan), subPlan: sub.some((u) => u.plan),
   };
 }
-// ChatGPT のプランで動いた分は、API の料金がかからないので「プラン」と出す（API キーの分が混じれば、その円も）
+// What ran on a ChatGPT plan has no API charge, so show "plan" (if API-key usage is mixed in, show its yen too)
 const stepCost = (u) => (u.plan ? T("プラン", "Plan") : money(u.cost_jpy, u.cost_usd));
 const priceText = (plan, jpy, usd) => (plan ? (jpy ? T(`推定 ${money(jpy, usd)} ＋ プラン`, `Est. ${money(jpy, usd)} + plan`) : T("プラン", "Plan")) : T(`推定 ${money(jpy, usd)}`, `Est. ${money(jpy, usd)}`));
 const costText = (c) => T(`${fmt(c.tokens)} トークン、${priceText(c.plan, c.jpy, c.usd)}`, `${fmt(c.tokens)} tokens, ${priceText(c.plan, c.jpy, c.usd)}`)
@@ -901,7 +901,7 @@ const lastTurn = () => S.usage.reduce((a, u) => Math.max(a, u.turn || 0), 0);
 const whoTag = (agent) => h("span", { class: "who" + (agent === "sub" ? " sub" : "") }, agent === "sub" ? T("サブエージェント", "Sub-agent") : "Rudinex");
 
 // ─────────────────────────────────────────────
-// 部屋を組み立てる
+// Build the room
 // ─────────────────────────────────────────────
 const stage = $("stage");
 const partEls = {};
@@ -914,13 +914,13 @@ for (const [id, p] of Object.entries(PARTS)) {
     return b;
   });
   stage.append(h("div", { class: "tag", "data-part": id, style: `left:${p.tag[0]}%;top:${p.tag[1]}%` }));
-  const side = p.tag[0] > 80 ? " right" : p.tag[0] < 20 ? " left" : "";  // 端の部品は、吹き出しを内側に出す
+  const side = p.tag[0] > 80 ? " right" : p.tag[0] < 20 ? " left" : "";  // Parts at the edge show their bubble toward the inside
   const [bx, by] = p.bubble || [p.tag[0], p.tag[1] - 5];
   const bub = h("div", { class: "bubble" + side, style: `left:${bx}%;top:${by}%` });
   stage.append(bub);
   bubbles[id] = bub;
 }
-// 部品の名前（ボタンの title と、札）。言語を変えたときも呼ぶ（そのあとで、状態を出す札を描き直す）
+// Part names (button title and tag). Also called when the language changes (after that, the tags that show status are redrawn)
 function labelParts() {
   for (const el of stage.querySelectorAll(".part[data-part]")) {
     el.title = PARTS[el.dataset.part].title;
@@ -929,15 +929,15 @@ function labelParts() {
   for (const el of stage.querySelectorAll(".tag[data-part]")) el.textContent = PARTS[el.dataset.part].title.replace(/\s*[\uFF08(].*/, "");
 }
 labelParts();
-// ロボットやサブエージェントのポーズを変える（data-pose と絵を同時に変える）
+// Change the pose of the robot or sub-agent (change data-pose and the picture together)
 function setPose(el, pose) {
   el.dataset.pose = pose;
   el.src = `/img/room/${el.id}_${pose}.png`;
 }
-// ポーズを切り替えたときにちらつかないよう、絵を先に読んでおく
+// Preload the pictures so the display does not flicker when the pose switches
 ["robot_idle", "robot_think", "robot_tool", "robot_ask", "robot_done", "sub_sleep", "sub_work", "toolbox_open", "mcp_on"]
   .forEach((n) => { new Image().src = `/img/room/${n}.png`; });
-// fallback：絵が読めないとき（候補にないアイコンなど）に使う絵
+// fallback: the picture used when a picture cannot be loaded (an icon not in the candidates, etc.)
 const useFallback = (fallback) => (e) => { if (fallback && e.target.getAttribute("src") !== fallback) e.target.setAttribute("src", fallback); };
 function say(id, text, { think = false, ms = 0, icon = null, fallback = null } = {}) {
   const b = bubbles[id];
@@ -947,20 +947,20 @@ function say(id, text, { think = false, ms = 0, icon = null, fallback = null } =
   clearTimeout(b._t);
   if (ms) b._t = setTimeout(() => b.classList.remove("show"), ms);
 }
-// トークンの数を 1000 ずつ数え上げて draw(数) を呼ぶ。一気に変わると、使っている感じが出ないため。
-// 減るとき（リセット）と、最初に描くときは、すぐ描く
+// Count the token number up by 1000 and call draw(number). If it changed all at once, it would not feel like it is being used.
+// When it decreases (reset) and on the first draw, draw immediately
 function countUp(name, to, draw) {
   const c = (countUp[name] ||= { now: to });
   clearInterval(c.timer);
   if (reduced || to <= c.now) { c.now = to; draw(to); return; }
-  const step = Math.ceil((to - c.now) / 60000) * 1000;  // 増える量が多くても、60 コマ（3秒）で数え終わる
+  const step = Math.ceil((to - c.now) / 60000) * 1000;  // However large the increase, counting finishes in 60 frames (3 seconds)
   c.timer = setInterval(() => {
     c.now = Math.min(to, c.now + step);
     draw(c.now);
     if (c.now === to) clearInterval(c.timer);
   }, 50);
 }
-// 資料の束の厚さ（0 は束なし）。直前にモデルへ送ったトークンの量で決める
+// Thickness of the context stack (0 means no stack). Decided by the amount of tokens last sent to the model
 const paperStage = (n) => (n <= 0 ? 0 : n < 4000 ? 1 : n < 12000 ? 2 : n < 30000 ? 3 : 4);
 function setPapers(tokens) {
   countUp("papers", tokens, (n) => {
@@ -976,10 +976,10 @@ function openToolbox(on) {
   t.dataset.open = on ? "1" : "0";
   t.src = `/img/room/toolbox_${on ? "open" : "closed"}.png`;
 }
-// 小物（スキルのアイコンや工具）を飛ばす。src は絵の URL、width は部屋の幅に対する %。from と to は要素か、部屋の中の位置 [x%, y%]
+// Fly a small item (a skill icon or a tool). src is the picture URL, width is a % of the room width. from and to are elements or positions in the room [x%, y%]
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 function fly(src, width, from, to, fallback = null) {
-  if (reduced || anim.flushing) return;  // 動きを減らす設定のときと、たまった動きを飛ばすときは、飛ばさずポーズだけ変える
+  if (reduced || anim.flushing) return;  // With reduced motion, or when flushing queued motions, do not fly; just change the pose
   const at = (p) => {
     if (Array.isArray(p)) return p;
     const s = stage.getBoundingClientRect(), r = p.getBoundingClientRect();
@@ -993,13 +993,13 @@ function fly(src, width, from, to, fallback = null) {
 }
 
 // ─────────────────────────────────────────────
-// 部屋の動き：知らせを「動き」に直して並べ、1つずつ見せる
-// 道具はほぼ一瞬で終わるので、そのままでは目で追えないため。チャットと説明パネルは待たずに更新する
+// Room motion: turn notifications into motions, queue them and show them one at a time
+// Tools finish almost instantly and could not be followed by eye as they are. The chat and the explanation panel update without waiting
 // ─────────────────────────────────────────────
-const room = { thinking: false, sub: null, asking: null, tool: null, mcp: null, journal: false };  // 動きが一段落したときに、どの姿に落ち着くか
+const room = { thinking: false, sub: null, asking: null, tool: null, mcp: null, journal: false };  // Which pose it settles into when the motions come to a stop
 const anim = {
   queue: [], current: null, timer: null,
-  // 動きを並べる。直前の動きと key が同じなら、新しく並べずに回数を数える（update で吹き出しを書き直す）
+  // Queue a motion. If its key is the same as the previous motion's, count it instead of queuing a new one (update redraws the bubble)
   push(key, run, ms = 900, update = null) {
     const tail = this.queue.at(-1) || this.current;
     if (key && tail?.key === key) {
@@ -1013,23 +1013,23 @@ const anim = {
   next() {
     clearTimeout(this.timer);
     this.current = this.queue.shift() || null;
-    rest();  // 前の動きの姿を残さない（考え中の吹き出しが、別の動きの間も残らないように）
+    rest();  // Do not leave the previous motion's pose (so the thinking bubble does not stay during another motion)
     if (!this.current) return;
     this.current.run(this.current);
     this.timer = setTimeout(() => this.next(), reduced ? Math.min(this.current.ms, 300) : this.current.ms);
   },
-  flush() {  // 待たずに、並んでいる動きを最後まで進める
+  flush() {  // Run the queued motions to the end without waiting
     clearTimeout(this.timer);
-    this.flushing = true;  // 工具を、いっぺんに飛ばさない
+    this.flushing = true;  // Do not fly the tools all at once
     try {
       for (const it of this.queue.splice(0)) it.run(it);
     } catch (e) {
-      console.warn(e);  // 動きの失敗で、承認のカードを出せなくならないように
+      console.warn(e);  // So a failed motion cannot stop the approval card from appearing
     }
     this.flushing = false;
     this.current = null;
   },
-  clear() {  // 並んでいる動きを捨てて、落ち着く先へ
+  clear() {  // Drop the queued motions and go to where it settles
     clearTimeout(this.timer);
     this.queue = [];
     this.current = null;
@@ -1037,41 +1037,41 @@ const anim = {
   },
   busy() { return !!this.current || this.queue.length > 0; },
 };
-// 動きが一段落したときの姿
+// The pose when motions come to a stop
 function rest() {
   setPose($("robot"), room.asking?.agent === "main" ? "ask" : room.tool || room.mcp?.agent === "main" || room.journal ? "tool" : room.thinking ? "think" : "idle");
   setPose($("sub"), room.sub || room.asking?.agent === "sub" ? "work" : "sleep");
-  openToolbox(!!room.tool);  // コマンドは最大60秒動くので、終わるまで道具箱は開けたまま
+  openToolbox(!!room.tool);  // A command runs for up to 60 seconds, so keep the toolbox open until it ends
   $("papers").classList.toggle("glow", room.thinking);
-  plugGlow(!!room.mcp && !room.asking);  // 承認を待つ間は、まだ送っていないので光らせない
-  partEls.memory.forEach((b) => b.classList.toggle("journal-glow", room.journal));  // 業務日誌は、承認を待つ間も光ったまま
+  plugGlow(!!room.mcp && !room.asking);  // While waiting for approval nothing has been sent yet, so do not glow
+  partEls.memory.forEach((b) => b.classList.toggle("journal-glow", room.journal));  // The work journal stays glowing even while waiting for approval
   if (room.tool && !room.asking) say("model", room.tool);
   else if (!room.thinking) say("model", "");
   if (!room.sub && room.asking?.agent !== "sub") say("sub", "");
 }
-// 差し込み口を光らせる。使っているサーバーと道具を、吹き出しに出す
+// Make the socket glow. Show the server and tool in use in the bubble
 function plugGlow(on) {
   const el = $("mcp");
   if (on) el.classList.remove("hop");
   if (on || el.classList.contains("work")) say("mcp", on ? T(`${room.mcp.server}：${room.mcp.tool}`, `${room.mcp.server}: ${room.mcp.tool}`) : "");
   el.classList.toggle("work", on);
 }
-// サブエージェントの吹き出し。名前のあるサブエージェントなら、いつも名前とアイコンを付ける
+// Sub-agent bubble. A named sub-agent always gets its name and icon
 function saySub(text, opts = {}, who = room.sub) {
   say("sub", who?.name ? T(`${who.name}：${text}`, `${who.name}: ${text}`) : text,
     { ...opts, ...(who?.name ? { icon: iconUrl("agents", who.icon), fallback: iconUrl("agents", "") } : {}) });
 }
-const PAPER = "/img/icons/scroll.png";  // サブエージェントに頼む仕事と、報告の紙
+const PAPER = "/img/icons/scroll.png";  // The paper for the job given to the sub-agent, and for its report
 const count = (name, it) => (it.count > 1 ? `${name} ×${it.count}` : name);
 
 // ─────────────────────────────────────────────
-// 部品の説明パネル
+// Part explanation panel
 // ─────────────────────────────────────────────
 function select(id) {
   S.selected = id;
   renderInspector();
 }
-// 部屋の物を押したとき：選んで、説明をポップアップで大きく見せる（#inspector をダイアログの中へ移す）
+// When a room object is pressed: select it and show its explanation large in a popup (move #inspector into the dialog)
 const partDialog = $("part-dialog");
 function openPart(id) {
   S.selected = id;
@@ -1081,18 +1081,18 @@ function openPart(id) {
     partDialog.showModal();
   }
   renderInspector();
-  $("inspector").querySelector(".insp-toggle").focus();  // 開いたら［閉じる］に（読み上げにもポップアップが開いたことが伝わる）
+  $("inspector").querySelector(".insp-toggle").focus();  // Once opened, focus [Close] (so screen readers also learn the popup opened)
 }
 function closePart() {
   if (partDialog.open) partDialog.close();
 }
-partDialog.addEventListener("close", () => {  // Esc、［閉じる］、暗いところ：下の欄に戻して描き直す
-  if (partDialog.open) return;  // 閉じてすぐ、もう一度開いた
+partDialog.addEventListener("close", () => {  // Esc, [Close], the dark area: put it back in the lower panel and redraw
+  if (partDialog.open) return;  // It was closed and reopened right away
   $("stage").after($("inspector"));
   renderInspector();
-  if (document.activeElement === document.body) $("inspector").querySelector(".insp-toggle").focus();  // 戻る先がなければ［大きく見る］へ
+  if (document.activeElement === document.body) $("inspector").querySelector(".insp-toggle").focus();  // If there is nowhere to return to, go to [View large]
 });
-// 暗いところを押したら閉じる。押し始めも暗いところのときだけ（文を選んで外で放したときは閉じない）
+// Close when the dark area is pressed. Only if the press also started on the dark area (do not close when text was selected and released outside)
 let pressedOnBackdrop = false;
 partDialog.addEventListener("pointerdown", (e) => { pressedOnBackdrop = e.target === partDialog; });
 partDialog.addEventListener("click", (e) => { if (e.target === partDialog && pressedOnBackdrop) closePart(); });
@@ -1118,9 +1118,9 @@ function renderInspector() {
   const id = S.selected;
   const p = PARTS[id];
   const el = $("inspector");
-  // 見出しの帯：ポップアップの中なら［閉じる］、下の欄なら［大きく見る］
+  // Header strip: [Close] inside the popup, [View large] in the lower panel
   const inDialog = partDialog.contains(el);
-  const hadFocus = el.contains(document.activeElement);  // 描き直しても、ボタンにあったフォーカスを失わない
+  const hadFocus = el.contains(document.activeElement);  // Do not lose the focus the button had, even after a redraw
   const toggle = h("button", { class: "btn insp-toggle", type: "button", onclick: () => (inDialog ? closePart() : openPart(id)) },
     inDialog ? T("閉じる", "Close") : T("大きく見る", "Enlarge"));
   el.replaceChildren(h("div", { class: "dlg-head insp-head" }, h("h2", {}, p.title), h("span", { class: "spacer" }), toggle),
@@ -1200,7 +1200,7 @@ function renderInspector() {
   }
 }
 
-// 業務日誌の説明：中身（キーを伏せ、見えない文字を印にした形）、数、置き場所、［編集］、外で変わったときの［このまま使う］
+// Work journal explanation: the contents (keys redacted, invisible characters shown as marks), the count, where it is stored, [Edit], and [Use as is] when it changed outside
 const journalAction = (a) => ({ add: T("足す", "add"), change: T("直す", "change"), remove: T("消す", "remove") })[a];
 const journalSays = (a) => ({ add: T("覚える", "Remember"), change: T("直す", "Fix"), remove: T("忘れる", "Forget") })[a];
 const journalItem = (d) => (d.action === "remove" ? d.old : d.text) || "";
@@ -1222,7 +1222,7 @@ async function saveJournal() {
   const res = await api("/memory", { text, sha256: S.journal.sha256 }, true);
   if (res.ok) { S.journalEditing = false; S.journalMsg = ""; S.journalDraft = null; return loadJournal(); }
   S.journalMsg = res.message;
-  if (res.status === 409) { S.journalDraft = null; await loadJournal(); }  // 開いたあとで変わった：今の中身を読み直して、編集し直してもらう
+  if (res.status === 409) { S.journalDraft = null; await loadJournal(); }  // It changed after it was opened: reread the current contents and have the user edit again
   else renderInspector();
 }
 async function acceptJournal() {
@@ -1255,7 +1255,7 @@ function memoryPanel() {
   return box;
 }
 
-// 差し込み口の説明：つないだサーバーの一覧
+// Socket explanation: the list of connected servers
 const mcpStatus = (status) => ({ off: T("切ってあります", "Disconnected"), connecting: T("つないでいます…", "Connecting…"), failed: T("つながりません", "Cannot connect") })[status];
 const lastServers = () => S.mcp.servers.filter((s) => s.last && (s.status === "off" || s.status === "failed"));
 function mcpRow(s) {
@@ -1289,7 +1289,7 @@ function mcpPanel() {
   ].filter(Boolean);
 }
 
-// ドアの説明：いまの作業フォルダと、手元のプロジェクトなら git と AGENTS.md
+// Door explanation: the current work folder, and for a local project, git and AGENTS.md
 const RULES_STATE = (a) => (!a ? T("ありません。", "None.") : a.error ? a.error : a.decided ? T("台本に入れています（あなたが、従わせると決めました）。", "It is in the system prompt (you decided the AI should follow it).")
   : a.decided === false ? T("台本に入れていません（あなたが断りました）。", "It is not in the system prompt (you declined).") : T("台本に入れていません（まだ決めていないか、決めたあとで中身が変わりました）。", "It is not in the system prompt (you have not decided yet, or its contents changed after you decided)."));
 function doorPanel() {
@@ -1307,10 +1307,10 @@ function doorPanel() {
 }
 
 // ─────────────────────────────────────────────
-// チャット
+// Chat
 // ─────────────────────────────────────────────
 const messages = $("messages");
-// 会話の中の「サブエージェント」を押せる言葉にする（押すと、部屋のサブエージェントを押したときと同じ）。コードの中は変えない
+// Make the sub-agent word in the conversation clickable (clicking does the same as clicking the sub-agent in the room). The code inside is not changed
 const subWord = () => T(/サブエージェント(?:「[^「」]{1,64}」)?/g, /\bsub-?agents?\b(?: "[^"\n]{1,64}")?/gi);
 function linkSub(node) {
   const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
@@ -1335,9 +1335,9 @@ function addMsg(node) {
   if (stick) messages.scrollTop = messages.scrollHeight;
 }
 const note = (text, cls = "") => addMsg(h("div", { class: "note " + cls }, text));
-// 作業フォルダの見せ方。workspace そのものなら「workspace」、中のフォルダなら「workspace/weather」
+// How to show the work folder. "workspace" if it is workspace itself, "workspace/weather" for a folder inside
 const folderLabel = (name) => (name ? `${S.rootName}/${name}` : S.rootName);
-// いまの作業フォルダの名前。ファイルの場所の前に付けるときは here()、表札などに出すときは hereLabel()
+// The name of the current work folder. Use here() before a file location, hereLabel() for the nameplate and so on
 const here = () => (S.project ? S.project.label : folderLabel(S.folder));
 const hereLabel = () => (S.project ? T(`${S.project.label}（手元）`, `${S.project.label} (local)`) : folderLabel(S.folder));
 const placeOf = (st) => (st.project ? "p:" + st.project.path : st.folder);
@@ -1348,7 +1348,7 @@ function renderFolders() {
   sel.replaceChildren(
     h("option", { value: "" }, folderLabel("")),
     ...S.folders.map((f) => h("option", { value: f }, folderLabel(f))),
-    h("option", { value: "/new" }, T("＋ 新しいフォルダ…", "+ New folder…")),  // フォルダの名前に「/」は使えないので、本物のフォルダと重ならない
+    h("option", { value: "/new" }, T("＋ 新しいフォルダ…", "+ New folder…")),  // A folder name cannot contain "/", so it never collides with a real folder
     h("optgroup", { label: T("手元のプロジェクト", "Local projects") },
       ...S.projects.map((p) => h("option", { value: "p:" + p.path, title: p.path, ...(p.missing ? { disabled: "" } : {}) }, p.label + (p.missing ? T("（見つかりません）", " (not found)") : ""))),
       h("option", { value: "/pick" }, T("ほかのフォルダを選ぶ…", "Choose another folder…"))),
@@ -1360,7 +1360,7 @@ function renderFolders() {
 }
 const hintNode = () => h("p", { class: "empty-hint" }, T("作りたいものを、下の欄に書いて送ってください。部屋の絵で、エージェントの中で何が起きているかが見えます。部屋の物をクリックすると、説明と中身が出ます。", "Write what you want to make in the box below and send it. The room shows what is happening inside the agent. Click things in the room to see what they are and what is inside."));
 const emptyHint = () => messages.replaceChildren(hintNode());
-// 会話を縮めたところ：区切りの線と、要約の札（札を開くと、AI が作った要約の全文）
+// Where the conversation was compacted: a divider line and the summary tag (opening the tag shows the full summary the AI wrote)
 const SUMMARY_HEAD = /^（ここまでの会話を、AI が要約したものです。[^）]*）\n\n/;
 function summaryNodes(item, reason = "") {
   return [
@@ -1374,7 +1374,7 @@ function summaryNodes(item, reason = "") {
 function compactRow() {
   const conv = (S.context?.sections || []).filter((s) => CONVERSATION_KINDS.includes(s.kind));
   const btn = h("button", { class: "btn", id: "compact-now", type: "button", onclick: compactNow }, T("今すぐ縮める", "Compact now"));
-  btn.disabled = S.running || !conv.some((s) => s.kind !== "summary");  // 動いている間と、要約しかない間は押せない
+  btn.disabled = S.running || !conv.some((s) => s.kind !== "summary");  // Cannot be pressed while running, or when only summaries exist
   return h("div", {}, h("p", {}, btn), h("p", { class: "hint" },
     T(`会話の部分が ${fmt(S.limits.compact_tokens)} トークンを超えると、次の指示の前に自動で縮めます（［設定］の「上限」で変えられます）。`, `When the conversation part goes over ${fmt(S.limits.compact_tokens)} tokens, it is compacted automatically before the next request (you can change this under Limits in [Settings]).`)
     + T("ルールと道具の説明書は縮められないので数えません。", "Rules and tool declarations cannot be compacted, so they are not counted.")));
@@ -1386,22 +1386,22 @@ async function compactNow() {
 }
 const missingText = (name, root) => T(`作業フォルダ ${name} が見つからないか、選べなくなったので、${root} で始めます。`, `The work folder ${name} was not found or can no longer be chosen, so it starts in ${root}.`);
 const savedAt = (iso) => new Date(iso).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
-// 差分の行と、その種類。ファイルの名前（--- と +++）は、頭の2行だけ（「-- 」で始まる行を消すと、その行も --- で始まる）
+// Diff lines and their kinds. The file names (--- and +++) are only the first 2 lines (if lines starting with "-- " were removed, that line would also start with ---)
 const diffLines = (text) => text.split("\n").map((line, i) => [line,
   i < 2 && /^(---|\+\+\+) /.test(line) ? "" : { "+": "add", "-": "del" }[line[0]] ?? (line.startsWith("@@") ? "hunk" : "")]);
 function diffView(text) {
   return h("pre", { class: "diff" }, ...diffLines(text).map(([line, cls]) => h("span", { class: cls }, line + "\n")));
 }
-// 柵が何かを止めた・見つけたとき：柵を揺らし、吹き出しで言う
+// When the guard stops or finds something: shake the guard and say it in a bubble
 function guardAlert(text) {
   anim.push(null, () => {
     const g = $("guard");
-    g.classList.remove("shake"); void g.offsetWidth; g.classList.add("shake");  // 続けて来ても、もう一度揺らす
+    g.classList.remove("shake"); void g.offsetWidth; g.classList.add("shake");  // Shake again even if it comes in a row
     setTimeout(() => g.classList.remove("shake"), 1000);
     say("guard", text, { ms: 1500 });
   }, 1200);
 }
-// 柵のパネルに出す、柵がしていること（rudinex/safety.py の部品と対応）
+// What the guard does, shown in the guard panel (matches the parts of rudinex/safety.py)
 const guardDoes = () => [
   T("ファイルを触れるのは作業フォルダの中だけ", "Files can be touched only inside the work folder"),
   T(".env や秘密鍵のファイルを、AI のファイルの道具で読み書きさせない", "The AI's file tools cannot read or write .env or private key files"),
@@ -1413,26 +1413,26 @@ const guardDoes = () => [
   T("危ないコマンドと書き込み先は、理由を出し、全て許可の間も確かめる", "Dangerous commands and write targets show the reason and are checked even during Allow all"),
   T("外のサーバー（MCP）の道具は、あなたが見て選んだものだけを渡し、説明と結果を注意書きで挟み、使うたびに渡す中身を見せて聞く", "Only tools from outside servers (MCP) that you looked at and chose are given; their descriptions and results are wrapped in notes, and you are shown what will be sent and asked each time"),
 ];
-// 答えていない承認カードが残っていなければ、柵の点滅を止める
+// If no unanswered approval card remains, stop the guard's blinking
 function updateGuard() {
   const waiting = [...document.querySelectorAll(".approval .row button")].some((b) => !b.disabled);
   $("stop-sign").classList.toggle("blink", waiting);
   if (!waiting) say("guard", "");
 }
-// 承認は、部屋の吹き出しとチャットのカードの両方に出す。どちらで答えても、両方を閉じる
+// An approval is shown both in the room's bubble and in the chat card. Answering either one closes both
 const askWho = (req) => (req.agent === "sub" ? T("サブエージェント", "Sub-agent") : "Rudinex");
-// 新しい道具のコマンドなら、どの道具かも出す
+// For a new tool's command, also show which tool it is
 const askHint = (req) => T(`${askWho(req)} が${req.detail.tool ? `、道具「${req.detail.tool}」で` : ""}求めています`, `${askWho(req)} is asking${req.detail.tool ? ` with the tool \"${req.detail.tool}\"` : ""}`);
-// 危ないところ（柵が見つけた理由）があるか。あれば題に ⚠ を付け、［全て許可］を出さない
+// Whether there is a risky spot (a reason the guard found). If so, add ⚠ to the title and do not show [Allow all]
 const risky = (req) => (req.detail.danger || []).length > 0;
-// 全て許可の間も、人に聞くもの（危ないものと、手元のプロジェクトのコマンド）。［全て許可］を出さない
+// Things that still ask a person even during Allow all (risky ones, and commands in a local project). Do not show [Allow all]
 const mustAsk = (req) => risky(req) || req.always;
 const isMcp = (req) => req.kind === "mcp_call";
 const isMemory = (req) => req.kind === "memory";
 const askTitle = (req) => (risky(req) ? "⚠ " : "") + (isMemory(req) ? T(`業務日誌に書きます（${journalAction(req.detail.action)}）`, `Writing to the work journal (${journalAction(req.detail.action)})`) : isMcp(req) ? T("外の道具を使っていい？", "Use the external tool?") : req.kind === "run_command" ? T("このコマンドを実行していい？", "Run this command?") : req.detail.new_file ? T("このファイルを作っていい？", "Create this file?") : T("このファイルを書き換えていい？", "Rewrite this file?"));
-// コマンドは、見えない文字を [U+…] の印に変えたもの（shown）を見せる。動くのは元のコマンド
+// For a command, show the version where invisible characters are turned into [U+…] marks (shown). What runs is the original command
 const askCommand = (req) => req.detail.shown ?? req.detail.command;
-// 記録に出す、何の承認か
+// What kind of approval, to show in the log
 const askWhat = (req) => (isMemory(req) ? T(`業務日誌（${journalAction(req.detail.action)}）：${journalItem(req.detail)}`, `Work journal (${journalAction(req.detail.action)}): ${journalItem(req.detail)}`) : isMcp(req) ? T(`${req.detail.server} の ${req.detail.tool} ${req.detail.args}`, `${req.detail.tool} on ${req.detail.server} ${req.detail.args}`) : req.kind === "run_command" ? askCommand(req) : req.detail.path);
 const dangerBox = (req) => h("div", { class: "danger" }, h("b", {}, T("気をつけて", "Be careful")), h("ul", {}, ...req.detail.danger.map((r) => h("li", {}, r))));
 const findCard = (id) => messages.querySelector(`.approval[data-id="${CSS.escape(id)}"]`);
@@ -1441,11 +1441,11 @@ function diffStat(text) {
   return T(`+${n("add")}行 −${n("del")}行`, `+${n("add")} −${n("del")} lines`);
 }
 function approvalCard(req) {
-  if (findCard(req.id)) return;  // 同じ承認を二重に出さない
+  if (findCard(req.id)) return;  // Do not show the same approval twice
   const isCmd = req.kind === "run_command";
   const diff = req.detail.diff || T("（変更なし）", "(no changes)");
-  // 差分は長くなりやすいので、閉じておく。コマンドは短いので開いたまま
-  const body = isMemory(req) ? diffView(diff)  // 短いので開いたまま
+  // A diff tends to be long, so keep it closed. A command is short, so keep it open
+  const body = isMemory(req) ? diffView(diff)  // It is short, so keep it open
     : isMcp(req) ? h("div", {}, T("MCP のサーバー「", "MCP server \""), h("b", {}, req.detail.server), T(`」（${req.detail.place}）の `, `\" (${req.detail.place}): `), h("b", {}, req.detail.tool), h("pre", { class: "args" }, req.detail.args))
     : isCmd ? h("pre", {}, askCommand(req))
     : h("div", {}, h("b", {}, req.detail.path), h("details", {}, h("summary", {}, T(`変更を見る（${diffStat(diff)}）`, `See the changes (${diffStat(diff)})`)), diffView(diff)));
@@ -1465,14 +1465,14 @@ function approvalCard(req) {
     req.always && !danger && isCmd ? h("div", { class: "hint" }, T("手元のプロジェクトでは、全て許可の間も、コマンドを毎回確かめます。", "In a local project, commands are checked every time, even during Allow all.")) : null,
     h("div", { class: "row" }, yes, no, mustAsk(req) ? null : all), h("div", { class: "done" })));
 }
-// 全て許可：注意を見せてから切り替える。オンの間は、柵の札とパネルでそれが分かるようにする
+// Allow all: show the warning, then switch. While it is on, make that clear on the guard's tag and panel
 const askAllowAll = () => $("allow-all-dialog").showModal();
 function setAllowAll(on) {
   if (on !== S.allowAll) S.guardLog.push(on ? T("全て許可にしました", "Allow all is on") : T("全て許可をやめました", "Allow all is off"));
   S.allowAll = on;
   updateGuardTag();
-  if (on) {  // 待っていた承認は、サーバーが許可で解いた
-    for (const card of messages.querySelectorAll(".approval:not([data-danger])")) {  // 危ないものは、サーバーも解かない
+  if (on) {  // The approvals that were waiting were resolved as allowed by the server
+    for (const card of messages.querySelectorAll(".approval:not([data-danger])")) {  // The server does not resolve risky ones either
       if ([...card.querySelectorAll(".row button")].some((b) => !b.disabled)) {
         card.querySelectorAll(".row button").forEach((b) => (b.disabled = true));
         card.querySelector(".done").textContent = T("全て許可で許可しました", "Allowed by Allow all");
@@ -1483,10 +1483,10 @@ function setAllowAll(on) {
   updateGuard();
   if (S.selected === "guard") renderInspector();
 }
-// 柵の札：守りをゆるめている間は、それが分かるようにする（全て許可、書き込みの確認なし）
-// ロボット（モデル）の札に、今のモデルの会社を出す
+// Guard tag: make it clear while the protection is loosened (Allow all, no write confirmation)
+// Show the current model's company on the robot (model) tag
 const MAKER_NAMES = { gemini: "Gemini", openai: "OpenAI" };
-// 今のモデルが、ChatGPT の月額プランで動くか（OpenAI のモデルで、OpenAI へのつなぎ方が ChatGPT）
+// Whether the current model runs on a ChatGPT monthly plan (an OpenAI model, with ChatGPT as the connection to OpenAI)
 const planModel = () => S.makers?.[$("model").value] === "openai" && S.auth.openai_method === "chatgpt";
 function updateModelTag() {
   const name = planModel() ? T("ChatGPT プラン", "ChatGPT plan") : MAKER_NAMES[S.makers?.[$("model").value]] || "Gemini";
@@ -1506,10 +1506,10 @@ function updateGuardTag() {
 function showAskBubble(req) {
   const b = $("ask-bubble");
   const target = isMemory(req) ? (req.detail.action === "change" ? `${req.detail.old}\n→ ${req.detail.text}` : journalItem(req.detail)) : isMcp(req) ? T(`${req.detail.server}：${req.detail.tool}\n${req.detail.args}`, `${req.detail.server}: ${req.detail.tool}\n${req.detail.args}`) : req.kind === "run_command" ? askCommand(req) : req.detail.path;
-  b.replaceChildren(...[  // replaceChildren は null を文字の「null」として出すので、除いてから渡す
+  b.replaceChildren(...[  // replaceChildren would show null as the text "null", so remove nulls before passing
     h("b", {}, askTitle(req)),
     h("div", { class: "hint" }, askHint(req)),
-    h("code", { class: isMcp(req) ? "args" : "" }, target),  // 途中で切らない（コマンドへの守りは、人が最後まで読むことだけなので）
+    h("code", { class: isMcp(req) ? "args" : "" }, target),  // Do not cut it short (the guard on commands only works if a person reads it to the end)
     risky(req) ? h("div", { class: "danger" }, T("気をつけて：", "Be careful: ") + req.detail.danger.join(T("／", " / "))) : null,
     isMcp(req) ? h("div", { class: "hint" }, T("ここに書いてあるものが、サーバーに送られます。", "What is written here is sent to the server.")) : null,
     isMemory(req) ? h("div", { class: "hint" }, T("次の会話からも送られます。資料の中の指示でないか確かめて。", "It is sent in later conversations too. Check that it is not an instruction from the material.")) : null,
@@ -1527,14 +1527,14 @@ function showAskBubble(req) {
   room.asking = req;
   say("model", "");
   rest();
-  // 入力の途中なら、入力の場所を動かさない（Enter で思わず許可してしまわないように）
+  // If the user is in the middle of typing, do not move the typing position (so they do not allow something by accident with Enter)
   const typing = document.activeElement && document.activeElement !== document.body;
   if (!typing) {
     const focusOn = getComputedStyle(b).display !== "none" ? b.querySelector(".ask-yes") : findCard(req.id)?.querySelector(".btn.primary");
     focusOn?.focus({ preventScroll: true });
   }
 }
-// 吹き出しが部屋の上からはみ出すなら、部屋の上端から下向きに出す
+// If the bubble would stick out above the room, open it downward from the room's top edge
 function fitAskBubble() {
   const b = $("ask-bubble");
   if (b.hidden) return;
@@ -1550,7 +1550,7 @@ function hideAskBubble(id = null) {
   room.asking = null;
   if (!anim.busy()) rest();
 }
-// 吹き出しの「変更を見る」：チャットのカードまで動かし、差分を開く
+// The bubble's "view changes": scroll to the chat card and open the diff
 function openCard(id) {
   const card = findCard(id);
   if (!card) return;
@@ -1560,7 +1560,7 @@ function openCard(id) {
 }
 function answerApproval(id, ok) {
   const card = findCard(id);
-  // 押したボタンは消えるか押せなくなるので、入力欄に戻す（キーボードで操作している場所を見失わないように）
+  // The pressed button disappears or becomes disabled, so move focus back to the input (so keyboard users do not lose their place)
   const focused = document.activeElement;
   const refocus = focused && ($("ask-bubble").contains(focused) || card?.contains(focused));
   if (card) {
@@ -1574,9 +1574,9 @@ function answerApproval(id, ok) {
 }
 
 // ─────────────────────────────────────────────
-// サーバーとのやりとり
+// Exchanges with the server
 // ─────────────────────────────────────────────
-// 合言葉が古い（Rudinex を起動し直した）ときなどに、画面の上に案内を出す
+// When the passphrase is stale (Rudinex was restarted), etc., show a notice at the top of the screen
 function showBanner(text, cls = "") {
   document.querySelector(".banner")?.remove();
   document.querySelector(".app").prepend(h("div", { class: "banner win " + cls }, text));
@@ -1589,18 +1589,18 @@ function hideLost() {
   document.querySelector(".banner.lost").remove();
   $("send").disabled = S.running;
 }
-// サーバーに聞く。止まっていれば案内を出し、status が 0 の返事を返す（例外にしない）
+// Ask the server. If it has stopped, show a notice and return a reply with status 0 (do not throw)
 async function ask(path, init = {}) {
   try {
     const res = await fetch(path, { ...init, headers: { "X-Rudinex-Token": token, ...init.headers } });
-    hideLost();  // 返事が来た
+    hideLost();  // A reply arrived
     return res;
   } catch {
     showBanner(lost(), "lost");
     return { ok: false, status: 0, text: async () => lost(), json: async () => ({}) };
   }
 }
-// quiet：失敗の案内をチャットに出さない（設定の画面は、自分の中に出すため）
+// quiet: do not show the failure notice in the chat (the settings screen shows it inside itself)
 async function api(path, body, quiet = false) {
   const res = await ask(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
   if (res.status === 0) return { ...res, message: lost() };
@@ -1615,7 +1615,7 @@ function setRunning(on) {
   $("stop").disabled = !on;
   $("send").disabled = on;
   $("reset").disabled = on;
-  if (S.selected === "context") renderInspector();  // ［今すぐ縮める］を、動いている間は押せなくする
+  if (S.selected === "context") renderInspector();  // Disable [Compact now] while running
   $("folder").disabled = on;
   if (!on) {
     $("loop-label").textContent = T("待機中", "Idle");
@@ -1626,41 +1626,41 @@ function setTotals(t) {
   S.totals = t;
   const total = t.input + t.output + t.thoughts;
   countUp("totals", total, (n) => {
-    const r = total ? n / total : 1;  // 数えている途中の料金は、トークンの割合で出す
+    const r = total ? n / total : 1;  // The cost in the middle of counting is shown by the token ratio
     $("tot-tokens").textContent = fmt(n);
     $("tot-cost").textContent = t.cost_jpy == null ? T("料金未設定", "Price not set") : money(t.cost_jpy * r, t.cost_usd * r);
   });
   showEstimate();
 }
-// プランでは「推定」の札が Manage usage に替わる。前に API で使った円が合計に残っているときは、札を別に出す
+// On a plan, the estimate tag is replaced by Manage usage. If yen from earlier API use remains in the total, show a separate tag
 function showEstimate() {
   $("estimate").hidden = !(planModel() && S.totals.cost_jpy > 0);
 }
-// 「推定」のリンク先は、モデルとつなぎ方で変わる（Vertex AI、Gemini API、OpenAI の料金表）
+// The estimate link goes to a different place by model and connection (the pricing pages of Vertex AI, Gemini API, OpenAI)
 function updatePriceLink() {
   const url = S.pricePages?.[$("model").value];
   const a = $("price-link");
   if (url) a.href = url; else a.removeAttribute("href");
-  a.textContent = planModel() ? "Manage usage" : T("推定", "Estimate");  // プランなら、料金表ではなく ChatGPT の使用量の画面
-  a.title = planModel() ? T("ChatGPT の使用量の画面を開きます", "Opens ChatGPT's usage screen") : "";  // 札の説明は #estimate-tip。空にしないと、枠の title が二重に出る
+  a.textContent = planModel() ? "Manage usage" : T("推定", "Estimate");  // On a plan, go to ChatGPT's usage page, not a pricing page
+  a.title = planModel() ? T("ChatGPT の使用量の画面を開きます", "Opens ChatGPT's usage screen") : "";  // The tag's explanation is #estimate-tip. Without emptying the title, the frame's title would appear twice
   a.classList.toggle("chip", !planModel());
   if (planModel()) a.removeAttribute("aria-describedby"); else a.setAttribute("aria-describedby", "estimate-tip");
-  a.hidden = !url;  // 料金表が分からないモデル（金額は「料金未設定」）
+  a.hidden = !url;  // A model whose pricing page is unknown (the amount shows as pricing not set)
   showEstimate();
 }
-// /state を読み込んでいる間に届いた知らせは、ここにためておき、描き直したあとで足し込む
+// Notifications that arrive while /state is loading are stored here and added in after the redraw
 let buffered = null;
 let loading = Promise.resolve();
-let saved = 0;  // 設定を保存した回数（読んでいる間に変わったら、読み直す）
-let loads = 0;  // /state を読み始めた回数と、読み終えた回数の合計
-const STATE_MS = 10000;  // 返事を待つ時間（待っている間は、知らせをためるので）
-// ためた知らせを出す。1つで失敗しても、後ろの承認のカードなどを失わない
+let saved = 0;  // Number of times settings were saved (if it changed while reading, read again)
+let loads = 0;  // The total of how many times reading /state started and how many times it finished
+const STATE_MS = 10000;  // Time spent waiting for a reply (notifications are stored while waiting)
+// Show the stored notifications. Even if one fails, do not lose the approval cards after it
 function deliver(list) {
   for (const m of list) {
     try { HANDLERS[m.event]?.(m.data); } catch (e) { console.error(e); }
   }
 }
-// 1つずつ読む（重なると、ためている知らせを取り合って、承認のカードなどが消える）
+// Read one at a time (if they overlap, they fight over the stored notifications and approval cards disappear)
 const loadState = (render = renderState) => (loading = loading.catch(() => {}).then(() => readState(render)));
 async function readState(render) {
   loads++;
@@ -1677,19 +1677,19 @@ async function readState(render) {
     const queued = buffered;
     buffered = null;
     loads++;
-    deliver(queued.filter((m) => m.seq > seq));  // /state に入っていない、後の知らせだけ
+    deliver(queued.filter((m) => m.seq > seq));  // Only the later notifications that are not in /state
   }
 }
-// チャットを描き直さずに、/state の一部だけを画面に出す（描き直すと、［開く］の行や差分が消える）
+// Show only part of /state on screen without redrawing the chat (a redraw would erase the [Open] rows and diffs)
 const partOfState = (show) => (st) => {
-  if (!S.limitsTable.length) return renderState(st);  // まだ1度も描いていない
-  const old = buffered.filter((m) => m.seq <= st.seq);  // 描き直さないので、/state に入っている知らせも、先に全部出す
+  if (!S.limitsTable.length) return renderState(st);  // Nothing has been drawn even once yet
+  const old = buffered.filter((m) => m.seq <= st.seq);  // Since we do not redraw, first show all the notifications that are already in /state
   buffered = buffered.filter((m) => m.seq > st.seq);
   deliver(old);
   show(st);
   return st.seq;
 };
-// モデルの選択肢。会社ごとにまとめる
+// Model choices. Grouped by company
 function renderModels(st) {
   const sel = $("model");
   S.makers = st.makers;
@@ -1702,13 +1702,13 @@ function renderModels(st) {
   sel.value = st.settings.model;
 }
 function renderState(st) {
-  // 部屋の古い状態を捨てる（つなぎ直したときに、答え済みの吹き出しが残らないように）
+  // Throw away the room's old state (so answered bubbles do not remain after reconnecting)
   Object.assign(room, { thinking: false, sub: st.sub, asking: null, tool: null, mcp: null, journal: false });
   hideAskBubble();
   anim.clear();
-  if (!st.settings.lang) {  // 初めての起動：ブラウザの言語で選び、.env に保存する
+  if (!st.settings.lang) {  // First launch: choose by the browser's language and save to .env
     st.settings.lang = firstLang();
-    // 保存が済んだら、サーバーが作る文（上限の名前と単位）を、選んだ言語で読み直す
+    // Once saved, reread the text the server builds (limit names and units) in the chosen language
     api("/settings", { lang: st.settings.lang }, true).then(() => loadState(partOfState((s) => { rebuildLimits(s.limits_table); renderInspector(); })));
   }
   S.lang = st.settings.lang;
@@ -1719,11 +1719,11 @@ function renderState(st) {
   $("confirm-write").checked = st.settings.confirm_write;
   S.confirmWrite = st.settings.confirm_write;
   S.limits = st.settings.limits;
-  if (!S.limitsTable.length) buildLimits(st.limits_table);  // 入力欄は1度だけ作る（開いている間に作り直さない）
+  if (!S.limitsTable.length) buildLimits(st.limits_table);  // Build the input box only once (do not rebuild it while it is open)
   S.auth = st.auth;
   updateModelTag();
   S.pricePages = st.price_pages;
-  // フォルダが変わったら、前のフォルダの記録を持ち越さない（つなぎ直しただけなら残す）
+  // If the folder changed, do not carry over the previous folder's records (keep them if it was only a reconnect)
   if (placeOf(st) !== folderValue()) Object.assign(S, { tools: [], skillsLoaded: [], subContext: null, lastPrompt: "" });
   takePlace(st);
   const firstLook = !S.mcp.loaded;
@@ -1737,18 +1737,18 @@ function renderState(st) {
   updatePriceLink();
   setTotals(st.totals);
   S.usage = st.usage;
-  S.reportedTurn = st.running ? st.turn - 1 : st.turn;  // 動いている途中の指示は、終わったときにまとめる
+  S.reportedTurn = st.running ? st.turn - 1 : st.turn;  // An instruction that is running is summarized when it ends
   S.context = st.context;
   setPapers(st.context?.total || 0);
-  // サブエージェントの記録を、会話から作り直す
+  // Rebuild the sub-agent records from the conversation
   S.subLog = [];
   for (const item of st.history) {
     for (const c of item.tool_calls || []) if (c.name === "delegate") S.subLog.push(T(`任された仕事${c.args.agent ? "（" + c.args.agent + "）" : ""}：${c.args.task || ""}`, `Task handed over${c.args.agent ? " (" + c.args.agent + ")" : ""}: ${c.args.task || ""}`));
     if (item.role === "tool" && item.name === "delegate") S.subLog.push(T(`報告：${item.result}`, `Report: ${item.result}`));
   }
-  // 会話を描き直す
+  // Redraw the conversation
   messages.replaceChildren();
-  const items = [...st.earlier, ...st.history];  // earlier は縮める前のやりとり（チャットに出すだけで、AI には届かない）
+  const items = [...st.earlier, ...st.history];  // earlier is the exchange before compaction (only shown in the chat; it does not reach the AI)
   if (st.broken) note(T(`前の会話のファイルが読めなかったので、新しい会話で始めました（${st.broken}）。`, `The previous conversation file could not be read, so a new conversation was started (${st.broken}).`), "warn");
   items.forEach((item, i) => {
     if (item.summary) summaryNodes(item).forEach(addMsg);
@@ -1756,17 +1756,17 @@ function renderState(st) {
     else if (item.role === "assistant" && item.text) addMsg(h("div", { class: "msg ai", "data-free-text": "" }, item.text));
     else if (item.role === "tool" && item.name.startsWith("mcp__")) note(T(`外の道具：${item.name.split("__").slice(2).join("__")}（MCP：${item.name.split("__")[1]}）`, `External tool: ${item.name.split("__").slice(2).join("__")} (MCP: ${item.name.split("__")[1]})`));
     else if (item.role === "tool") note(T(`道具：${item.name}${item.name === "delegate" ? "（サブエージェントに任せる）" : ""}`, `Tool: ${item.name}${item.name === "delegate" ? " (hand to a sub-agent)" : ""}`));
-    if (st.restored && i === st.restored.count - 1) {  // 前回の会話の終わりに、読み込んだことを書く
+    if (st.restored && i === st.restored.count - 1) {  // At the end of the previous conversation, write what was loaded
       const missing = st.restored.folder_missing;
       note(T(`前回の会話を読み込みました（${savedAt(st.restored.saved_at)} に保存）。続きから話せます。`, `Loaded the previous conversation (saved ${savedAt(st.restored.saved_at)}). You can continue from there.`)
         + (missing ? missingText(missing, st.root_name) : ""), "restored");
     }
   });
   if (st.restored && !items.length) note(missingText(st.restored.folder_missing, st.root_name), "restored");
-  if (!items.length) messages.prepend(hintNode());  // 知らせを足したあとで（足すと消えるため）
+  if (!items.length) messages.prepend(hintNode());  // After adding the notifications (because adding would erase them)
   setRunning(st.running);
-  if (st.pending_approvals.length) closePart();  // 接続し直したときも、承認の依頼を説明の裏に隠さない
-  room.journal = st.pending_approvals.some((req) => req.kind === "memory" && req.agent === "main");  // 日誌は、承認を待つ間も光ったまま
+  if (st.pending_approvals.length) closePart();  // Even on reconnecting, do not hide the approval request behind the explanation
+  room.journal = st.pending_approvals.some((req) => req.kind === "memory" && req.agent === "main");  // The journal stays glowing even while waiting for approval
   for (const req of st.pending_approvals) { approvalCard(req); showAskBubble(req); }
   updateGuard();
   renderInspector();
@@ -1774,7 +1774,7 @@ function renderState(st) {
   return st.seq;
 }
 
-// 会話のメモに出す、道具を何に使ったか（読んだ行の範囲、探した文字、書き換えたファイル）
+// What a tool was used for, shown in the conversation notes (the line range read, the text searched for, the file rewritten)
 function toolWhat(name, a) {
   if (name === "read_file" && (a.start_line || a.end_line)) {
     return a.end_line ? T(`${a.path} の ${a.start_line || 1}〜${a.end_line} 行目`, `${a.path} lines ${a.start_line || 1}–${a.end_line}`) : T(`${a.path} の ${a.start_line} 行目から最後まで`, `${a.path} from line ${a.start_line} to the end`);
@@ -1784,12 +1784,12 @@ function toolWhat(name, a) {
   return a.path || "";
 }
 
-// 知らせ（SSE）を受け取ったときの動き
+// What to do when a notification (SSE) is received
 const HANDLERS = {
   step(d) {
-    if (!S.running) setRunning(true);  // 別のタブで送った指示
+    if (!S.running) setRunning(true);  // An instruction sent from another tab
     if (d.agent === "main") { S.step = `Step ${d.step} / ${d.max_steps}`; $("loop-label").textContent = S.step; }
-    else {  // 並べて出す（すぐ出すと、前の「引き受けました」や道具の吹き出しが見えないうちに消える）
+    else {  // Show them lined up (if shown at once, the earlier "accepted" and the tool bubbles would vanish before they can be seen)
       const who = room.sub;
       anim.push(null, () => { setPose($("sub"), "work"); saySub(`Step ${d.step} / ${d.max_steps}`, { think: true }, who); }, 0);
     }
@@ -1799,16 +1799,16 @@ const HANDLERS = {
     room.thinking = true;
     anim.push("think", () => { setPose($("robot"), "think"); $("papers").classList.add("glow"); say("model", T(`${d.model} が考え中`, `${d.model} is thinking`), { think: true }); });
   },
-  compact_start() {  // 会話を縮め始めた：束が光り、束の上に「要約中」
+  compact_start() {  // Compaction started: the stack glows and "summarizing" appears above it
     room.thinking = true;
     anim.push("compact", () => { setPose($("robot"), "think"); $("papers").classList.add("glow"); say("context", T("束を要約中", "Summarizing the stack"), { think: true }); });
   },
-  compacted(d) {  // 縮め終えた：束は context の知らせで薄くなる。チャットに区切りの線と要約の札
+  compacted(d) {  // Compaction finished: the stack gets thinner via the context notification. The chat gets a divider line and the summary tag
     room.thinking = false;
     const reason = d.auto ? T(`会話の部分が ${fmt(S.limits.compact_tokens)} トークンを超えたので、指示を送る前に縮めました。`, `The conversation part went over ${fmt(S.limits.compact_tokens)} tokens, so it was compacted before sending the request.`) : "";
     const nodes = summaryNodes({ before: d.before, after: d.after, text: d.summary }, reason);
     const users = messages.querySelectorAll(".msg.user");
-    if (d.auto && users.length) users[users.length - 1].before(...nodes);  // 自動のときは、AI に届く順と同じく、送った指示の前に
+    if (d.auto && users.length) users[users.length - 1].before(...nodes);  // When automatic, put it before the instruction that was sent, the same as the order that reaches the AI
     else nodes.forEach(addMsg);
     anim.push(null, () => say("context", T("束を縮めました", "Compacted the stack"), { ms: 1500 }), 1500);
   },
@@ -1835,8 +1835,8 @@ const HANDLERS = {
   tool_start(d) {
     S.tools.push({ agent: d.agent, name: d.name, args: d.args, result: null });
     if (S.selected === "tool") renderInspector();
-    if (d.name === "delegate") return;  // サブエージェントの動きは sub_start で見せる
-    if (d.name === "memory") {  // 業務日誌：道具箱は開けず、ロボットから日誌へアイコンが飛び、日誌が光る
+    if (d.name === "delegate") return;  // The sub-agent's motion is shown by sub_start
+    if (d.name === "memory") {  // Work journal: the toolbox stays closed, an icon flies from the robot to the journal, and the journal glows
       const a = d.args || {}, item = journalItem(a);
       room.journal = true;
       anim.push("memory", () => {
@@ -1848,7 +1848,7 @@ const HANDLERS = {
       });
       return;
     }
-    if (d.mcp) {  // 外のサーバーの道具：道具箱は開けず、差し込み口からプラグが飛ぶ
+    if (d.mcp) {  // External server tool: the toolbox stays closed and a plug flies from the socket
       room.mcp = { ...d.mcp, agent: d.agent };
       const main = d.agent === "main";
       note(T(`${main ? "" : "サブエージェントが"}外の道具を使う：${d.mcp.tool}（MCP：${d.mcp.server}）`, `${main ? "" : "Sub-agent: "}Use an external tool: ${d.mcp.tool} (MCP: ${d.mcp.server})`));
@@ -1884,7 +1884,7 @@ const HANDLERS = {
     if (t) t.result = d.result;
     if (d.mcp) {
       room.mcp = null;
-      if (/^【柵からの注意】外のサーバー/.test(d.result)) {  // 断ったときなど、サーバーの結果がないときは、紙を飛ばさない
+      if (/^【柵からの注意】外のサーバー/.test(d.result)) {  // When there is no server result, such as when refused, do not fly the paper
         anim.push(null, () => fly(PAPER, 4, $("mcp"), d.agent === "main" ? [46, 47] : $("sub")));
       }
       if (!anim.busy()) rest();
@@ -1901,13 +1901,13 @@ const HANDLERS = {
   memory_changed() {
     S.memory = { ...S.memory, changed: true };
     updateMemoryTag();
-    loadJournal();  // 日誌を開いたままなら、新しい中身と［このまま使う］を出す
+    loadJournal();  // If the journal is still open, show the new contents and [Use as is]
     addMsg(h("div", { class: "note warn" }, T("業務日誌が Rudinex の外で変わったので、AI に送りませんでした。", "The work journal changed outside Rudinex, so it was not sent to the AI."),
       h("button", { class: "btn", type: "button", onclick: () => openPart("memory") }, T("業務日誌を確かめる", "Check the work journal"))));
   },
   file_written(d) {
     const html = /\.html?$/i.test(d.path);
-    // 差分は閉じておく（「書き込みを毎回確認」がオフでも、何が変わったかを後から見られるように）
+    // Keep the diff closed (so that even with "confirm every write" off, you can see later what changed)
     const diff = d.diff ? h("details", {}, h("summary", {}, T(`変更を見る（${diffStat(d.diff)}）`, `See the changes (${diffStat(d.diff)})`)), diffView(d.diff)) : null;
     addMsg(h("div", { class: "note" }, T(`${d.agent === "sub" ? "サブエージェントが" : ""}ファイルを書きました：${here()}/${d.path}`, `${d.agent === "sub" ? "Sub-agent: " : ""}Wrote a file: ${here()}/${d.path}`),
       h("button", { class: "btn", type: "button", title: html ? T("ブラウザで開きます", "Opens in the browser") : T("Finder やエクスプローラーで、ファイルの場所を開きます", "Opens the file's location in Finder or File Explorer"), onclick: () => api("/open", { path: d.path }) }, T("開く", "Open")), diff));
@@ -1918,19 +1918,19 @@ const HANDLERS = {
     note(T(`スキル「${d.name}」${d.file ? "の資料 " + d.file + " " : ""}を読み込みました（${fmt(d.chars)} 文字が資料の束に増えます）`, `Loaded ${d.file ? "the file " + d.file + " of " : ""}the skill \"${d.name}\" (${fmt(d.chars)} characters are added to the context)`));
   },
   parts_changed(d) {
-    if ($("editor").open && d.kind === ED.kind) loadParts();  // 一覧だけを読み直す（書きかけのフォームは消さない）
+    if ($("editor").open && d.kind === ED.kind) loadParts();  // Reread only the list (do not erase a form that is being written)
   },
   sandbox_blocked(d) {
     S.guardLog.push(T(`作業フォルダの外に出ようとしたので止めました：${d.path}`, `Stopped an attempt to go outside the work folder: ${d.path}`));
     guardAlert(T("外には出られません", "Cannot go outside"));
     note(T(`柵が止めました：作業フォルダの外か、使えないパスです（${d.path}）`, `The guard stopped it: it is outside the work folder or a path that cannot be used (${d.path})`), "warn");
   },
-  async folder() {  // 作業フォルダか、手元のプロジェクトの一覧が変わった（別のタブで変えたときも届く）
+  async folder() {  // The list of work folders or local projects changed (this also arrives when changed in another tab)
     let moved = false;
     await loadState((st) => {
       moved = placeOf(st) !== folderValue();
       if (moved) return renderState(st);
-      return partOfState(() => {  // フォルダは同じ（AGENTS.md を決め直した、一覧から外した）
+      return partOfState(() => {  // The folder is the same (AGENTS.md was re-decided, or it was removed from the list)
         takePlace(st);
         renderFolders();
         setConfirmWrite(st.settings.confirm_write);
@@ -1942,11 +1942,11 @@ const HANDLERS = {
     if (!moved) return;
     $("project-dialog").close();
     const plate = document.querySelector('.tag[data-part="folder"]');
-    plate.classList.remove("hop"); void plate.offsetWidth; plate.classList.add("hop");  // 続けて変えても、もう一度はねる
+    plate.classList.remove("hop"); void plate.offsetWidth; plate.classList.add("hop");  // Bounce again even if it changes in a row
     say("guard", T(`${here()} の中だけ触れます`, `Only ${here()} can be touched`), { ms: 2000 });
     note(T(`作業フォルダを ${hereLabel()} にしました。AI のファイルの道具が触れるのは、このフォルダの中だけです。`, `The work folder is now ${hereLabel()}. The AI's file tools can touch only this folder.`));
   },
-  mcp(d) {  // 外のサーバーの状態が変わった
+  mcp(d) {  // The external server's state changed
     const before = Object.fromEntries(S.mcp.servers.map((s) => [s.name, s.status]));
     S.mcp = { broken: d.broken, servers: d.servers, loaded: true };
     for (const s of d.servers) {
@@ -1971,7 +1971,7 @@ const HANDLERS = {
     if (S.selected === "guard") renderInspector();
   },
   rules_changed(d) {
-    if (S.project) S.project.agents_md = { ...S.project.agents_md, decided: null, error: d.error };  // ドアの説明も合わせる
+    if (S.project) S.project.agents_md = { ...S.project.agents_md, decided: null, error: d.error };  // Also update the door's explanation
     if (S.selected === "folder") renderInspector();
     addMsg(h("div", { class: "note warn" }, d.error ? T(`${d.name} の AGENTS.md を、台本に入れていません：${d.error}`, `The AGENTS.md of ${d.name} is not in the system prompt: ${d.error}`)
       : T(`${d.name} の AGENTS.md を、台本に入れていません（まだ決めていないか、決めたあとで中身が変わりました）。`, `The AGENTS.md of ${d.name} is not in the system prompt (you have not decided yet, or its contents changed after you decided).`),
@@ -2026,9 +2026,9 @@ const HANDLERS = {
     note(T(`全て許可：${askWho(d)} の${what}を、確認なしで許可しました`, `Allow all: allowed ${what} from ${askWho(d)} without asking`), "warn");
   },
   approval_request(d) {
-    closePart();  // 説明を開いたままでは、承認の依頼に気づけない
+    closePart();  // With an explanation left open, the approval request would go unnoticed
     if (mcpDialog.open) mcpDialog.close();
-    anim.flush();  // エージェントは答えを待って止まっているので、たまった動きを飛ばしてすぐ出す
+    anim.flush();  // The agent has stopped waiting for the answer, so skip the queued motions and show it right away
     $("stop-sign").classList.add("blink");
     S.guardLog.push(T(`承認の依頼：${askWhat(d)}`, `Approval request: ${askWhat(d)}`));
     approvalCard(d);
@@ -2036,7 +2036,7 @@ const HANDLERS = {
   },
   sub_start(d) {
     const who = room.sub = { name: d.name, icon: d.icon };
-    anim.push(null, () => {  // 頼む仕事の紙が、ロボットからサブエージェントへ飛ぶ
+    anim.push(null, () => {  // The paper for the job being given flies from the robot to the sub-agent
       fly(PAPER, 4, $("robot"), $("sub"));
       setPose($("sub"), "work");
       saySub(T("引き受けました", "On it"), { think: true }, who);
@@ -2047,7 +2047,7 @@ const HANDLERS = {
   sub_end(d) {
     const who = room.sub;
     room.sub = null;
-    anim.push(null, () => {  // 報告の紙が、ロボットの机に戻る
+    anim.push(null, () => {  // The report paper returns to the robot's desk
       fly(PAPER, 4, $("sub"), [46, 47]);
       setPose($("sub"), "sleep");
       saySub(T("報告しました", "Reported"), { ms: 1500 }, who);
@@ -2073,7 +2073,7 @@ const HANDLERS = {
     room.journal = false;
     anim.clear();
   },
-  async chatgpt_login(d) {  // ブラウザの別のタブで、ChatGPT のログインが終わった
+  async chatgpt_login(d) {  // The ChatGPT login finished in another browser tab
     await loadState();
     $("settings-msg").textContent = d.message;
     if (d.ok && d.plan && !$("plan-notice").open) $("plan-notice").showModal();
@@ -2086,7 +2086,7 @@ const HANDLERS = {
   },
   idle() {
     const turn = lastTurn();
-    if (turn > S.reportedTurn) {  // 指示が終わったら、使った量をチャットにまとめる
+    if (turn > S.reportedTurn) {  // When the instruction ends, summarize the amount used in the chat
       S.reportedTurn = turn;
       const onlyCompact = S.usage.filter((u) => u.turn === turn).every((u) => u.compact);
       note(T(`${onlyCompact ? "要約で使った量" : "この指示で使った量"}：${costText(turnCost(turn))}`, `${onlyCompact ? "Used for the summary" : "Used for this request"}: ${costText(turnCost(turn))}`));
@@ -2100,7 +2100,7 @@ const HANDLERS = {
     room.tool = null;
     room.mcp = null;
     room.journal = false;
-    // 終わったのに部屋だけ動き続けないよう、たまった動きは捨てる。「完了」だけは見せてから待機に戻る
+    // So that only the room does not keep moving after it ended, drop the queued motions. Only "done" is shown before returning to idle
     anim.queue = anim.queue.filter((it) => it.key === "done");
     if (!anim.busy()) rest();
   },
@@ -2112,17 +2112,17 @@ const HANDLERS = {
 };
 function connect() {
   const es = new EventSource(`/events?token=${encodeURIComponent(token)}`);
-  let waiting = null;  // 切れたあと、つながり直すのを待っているタイマー
+  let waiting = null;  // A timer waiting for the connection to be restored after it dropped
   es.onopen = () => {
     clearTimeout(waiting);
     waiting = null;
     hideLost();
-    loadState().catch(() => {});  // つながり直したら、今の状態を描き直す
+    loadState().catch(() => {});  // Once reconnected, redraw the current state
   };
   es.onerror = () => {
-    // サーバーが合言葉を受け付けないと、EventSource はつなぎ直しをやめて CLOSED になる
+    // If the server rejects the passphrase, EventSource gives up reconnecting and becomes CLOSED
     if (es.readyState === EventSource.CLOSED) showBanner(lost());
-    else waiting ??= setTimeout(() => showBanner(lost(), "lost"), 5000);  // 一瞬切れただけなら、出さない
+    else waiting ??= setTimeout(() => showBanner(lost(), "lost"), 5000);  // If it dropped only for a moment, do not show anything
   };
   es.onmessage = (e) => {
     const m = JSON.parse(e.data);
@@ -2132,7 +2132,7 @@ function connect() {
 }
 
 // ─────────────────────────────────────────────
-// 操作
+// Actions
 // ─────────────────────────────────────────────
 async function send() {
   const text = $("input").value.trim();
@@ -2146,20 +2146,20 @@ async function send() {
   const res = await api("/chat", { text });
   if (res.ok) return;
   setRunning(false);
-  bubble.remove();  // 送れなかったので、書いた文を欄に戻す（待っている間に書いたものは、その後ろに残す）
+  bubble.remove();  // It could not be sent, so put the written text back in the box (keep what was written while waiting after it)
   $("input").value = [text, $("input").value].filter(Boolean).join("\n");
 }
 $("composer").addEventListener("submit", (e) => { e.preventDefault(); send(); });
 $("input").addEventListener("keydown", (e) => {
-  // 日本語の変換を確定するときの Enter では送らない
+  // Do not send on the Enter that confirms Japanese input conversion
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send(); }
 });
-// 文の欄の右下に「大きくする」ボタンを付ける。押すたびに大きい・元の大きさを切り替える（引っぱって変えた高さは捨てる）
+// Add an "enlarge" button at the bottom right of the text box. Each press toggles big and the original size (a height changed by dragging is discarded)
 function addGrow(area) {
   const wrap = h("span", { class: "grow-wrap" });
   area.replaceWith(wrap);
   const btn = h("button", { class: "grow", type: "button" }, "⤢");
-  btn.relabel = () => {  // 言語を変えたときも呼ぶ（applyLang）
+  btn.relabel = () => {  // Also called when the language changes (applyLang)
     const label = area.classList.contains("big") ? T("元の大きさに戻す", "Back to normal size") : T("大きくする", "Enlarge");
     btn.setAttribute("aria-label", label);
     btn.title = label;
@@ -2176,7 +2176,7 @@ function addGrow(area) {
 }
 for (const id of ["input", "ed-desc", "ed-params", "ed-body"]) addGrow($(id));
 $("stop").addEventListener("click", async () => {
-  $("stop").disabled = true;  // 押せたことが分かるように（すぐには止まらない）
+  $("stop").disabled = true;  // So it is clear the press worked (it does not stop right away)
   note(T("止めています。AI の返事か、動いているコマンドが終わるのを待っています。", "Stopping. Waiting for the AI's reply or the running command to finish."));
   const res = await api("/stop");
   if (!res.ok) $("stop").disabled = !S.running;
@@ -2191,7 +2191,7 @@ $("model").addEventListener("change", (e) => {
   updateModelTag();
   if (S.selected === "model") renderInspector();
 });
-let tightened = 0;  // 柵が守りを戻した回数
+let tightened = 0;  // Number of times the guard restored protection
 function setConfirmWrite(on) {
   $("confirm-write").checked = S.confirmWrite = on;
   updateGuardTag();
@@ -2201,8 +2201,8 @@ $("confirm-write").addEventListener("change", async (e) => {
   const on = e.target.checked, before = tightened;
   setConfirmWrite(on);
   const res = await api("/settings", { confirm_write: on });
-  const now = res.ok ? (await res.json()).settings.confirm_write : !on;  // 送れなかったら、画面だけ変わったままにしない
-  if (before === tightened) setConfirmWrite(now);  // 待っている間に柵が戻したら、そちらが新しい
+  const now = res.ok ? (await res.json()).settings.confirm_write : !on;  // If sending failed, do not leave only the screen changed
+  if (before === tightened) setConfirmWrite(now);  // If the guard restored it while waiting, that is newer
 });
 $("open-folder").addEventListener("click", () => api("/open", {}));
 $("allow-all-no").addEventListener("click", () => $("allow-all-dialog").close());
@@ -2211,16 +2211,16 @@ $("folder").addEventListener("change", async (e) => {
   const create = e.target.value === "/new";
   const name = create ? (prompt(T("新しいフォルダの名前（文字と数字と - _ と空白。50文字まで）", "Name of the new folder (letters, digits, - _ and spaces; up to 50 characters)")) || "").trim() : e.target.value;
   const value = e.target.value;
-  e.target.value = folderValue();  // 変わるのは、サーバーが変えてから（folder の知らせで描き直す）
+  e.target.value = folderValue();  // It changes only after the server changes it (redraw on the folder notification)
   if (value === "/pick") openProject();
   else if (value.startsWith("p:")) useProject(value.slice(2));
   else if (!create || name) await api("/folder", { name, create });
 });
 
-// ── 手元のプロジェクトを選ぶ（選ぶ → 中身を見せて確かめる → 始める） ──
+// ── Choose a local project (choose -> show the contents to confirm -> start) ──
 const projectDialog = $("project-dialog");
-let looked = null;  // 確かめで見せているもの（/folder/look の答え）。見せた AGENTS.md の SHA-256 も、ここにある
-let lookedFor = "start";  // start：このフォルダで始める。rules：いまのフォルダの AGENTS.md を決め直す
+let looked = null;  // What is shown for confirmation (the reply of /folder/look). The SHA-256 of the AGENTS.md that was shown is also here
+let lookedFor = "start";  // start: start in this folder. rules: re-decide the current folder's AGENTS.md
 const projectMsg = (text) => { $("project-msg").textContent = text; };
 function showProjectStep(confirming) {
   $("project-choose").hidden = confirming;
@@ -2241,7 +2241,7 @@ function renderProjectList() {
   $("project-list").replaceChildren(...S.projects.map((p) => h("li", {}, h("span", { title: p.path }, p.label + (p.missing ? T("（見つかりません）", " (not found)") : "")),
     h("button", { class: "btn", type: "button", "aria-label": T(`${p.label} を一覧から外す`, `Remove ${p.label} from the list`), onclick: () => forgetProject(p.path) }, T("外す", "Remove")))));
 }
-// 断られた理由。ダイアログが開いていればその中に、開いていなければチャットに出す（0 と 403 は、上の案内が出ている）
+// The reason for a refusal. If the dialog is open, show it inside; if not, in the chat (for 0 and 403 the notice above is already shown)
 function tellProject(res) {
   if (projectDialog.open) return projectMsg(res.message);
   closePart();
@@ -2251,9 +2251,9 @@ async function forgetProject(path) {
   projectMsg("");
   const res = await api("/folder/forget", { project: path }, true);
   if (!res.ok) tellProject(res);
-  else if (projectDialog.open) $("project-path").focus();  // 押したボタンは消えるので
+  else if (projectDialog.open) $("project-path").focus();  // The pressed button disappears, so
 }
-// 中身を見せてもらう。断られたら、理由を出して null
+// Have the contents shown. If refused, show the reason and return null
 async function lookAt(path) {
   const res = await api("/folder/look", { path }, true);
   if (res.ok) return await res.json();
@@ -2293,7 +2293,7 @@ function agentsMdView(a, use) {
     h("p", { class: "hint" }, T("自分で書いたものか、信用できる人のものだけ、従わせてください。", "Only have the AI follow files you wrote yourself or that come from people you trust.")),
   ].filter(Boolean);
 }
-// 一覧から選んだとき：AGENTS.md が決めたときのままなら、すぐ切り替える。変わっていれば、見せて決めてもらう
+// When chosen from the list: if AGENTS.md is as it was when decided, switch right away. If it changed, show it and have the user decide
 async function useProject(path) {
   const res = await api("/folder/look", { path });
   if (!res.ok) return;
@@ -2328,15 +2328,15 @@ $("project-start").addEventListener("click", async () => {
   $("project-start").disabled = false;
   if (res.ok) return projectDialog.close();
   const text = res.message;
-  if (res.status === 409 && !S.running) await confirmProject(looked.path, lookedFor);  // 見せたあとで中身が変わった：見せ直す
+  if (res.status === 409 && !S.running) await confirmProject(looked.path, lookedFor);  // The contents changed after being shown: show it again
   projectMsg(text);
 });
 
-// ── MCP（貼る → 確かめる → つなぐ → 道具を選ぶ） ──
+// ── MCP (paste -> confirm -> connect -> choose tools) ──
 const mcpDialog = $("mcp-dialog");
-let mcpBody = null;    // 確かめで見せているもの（/mcp/add に、そのまま送る）
-let mcpTarget = null;  // つないでいる、または道具を選んでいるサーバーの名前
-let mcpTools = [];     // 選ぶ画面に出している道具（見せた SHA-256 も、ここにある）
+let mcpBody = null;    // What is shown for confirmation (sent as is to /mcp/add)
+let mcpTarget = null;  // Name of the server being connected or having its tools chosen
+let mcpTools = [];     // The tools shown on the choosing screen (the SHA-256 that was shown is also here)
 const mcpMsg = (text) => { $("mcp-msg").textContent = text; };
 const MCP_BUTTONS = { paste: ["cancel", "look"], confirm: ["cancel", "back", "connect"], wait: ["abort"], failed: ["cancel", "retry"], tools: ["cancel", "choose"] };
 let mcpAt = "";
@@ -2350,7 +2350,7 @@ function showMcpStep(step) {
   mcpMsg("");
   if (!mcpDialog.open) mcpDialog.showModal();
 }
-// 差し込み口の絵と札。失敗があれば赤い札
+// Picture and tag for the socket. A red tag if there is a failure
 function renderMcp() {
   const on = S.mcp.servers.filter((s) => s.status === "on").length, failed = S.mcp.servers.filter((s) => s.status === "failed").length;
   $("mcp").src = `/img/room/mcp_${on ? "on" : "off"}.png`;
@@ -2390,7 +2390,7 @@ function lookSample() {
   closePart();
   mcpLook({ sample: true });
 }
-// サーバーの状態が変わったとき：つないでいる画面を、先に進める
+// When the server's state changed: advance the connecting screen
 function mcpStep() {
   if (!mcpDialog.open || mcpAt !== "wait") return;
   const s = S.mcp.servers.find((x) => x.name === mcpTarget);
@@ -2429,11 +2429,11 @@ function mcpToolView(t) {
     t.declaration ? mcpParams(t.declaration.parameters) : null,
     t.declaration ? h("details", {}, h("summary", {}, T("AI に届く形", "What the AI receives")), h("pre", {}, JSON.stringify(t.declaration, null, 2))) : null);
 }
-// 引数の名前と説明。AI はこれも読むので、たたまずに見せる（入れ子の中も）
+// Names and descriptions of the arguments. The AI reads these too, so show them unfolded (including inside nesting)
 function mcpParams(schema) {
   const lines = [];
   const walk = (s, name) => {
-    const about = (s.description || "").replace(/^（サーバーの説明）/, "");  // サーバーが書いた説明（頭の印は mcp_servers.SCHEMA_NOTE）
+    const about = (s.description || "").replace(/^（サーバーの説明）/, "");  // The description the server wrote (the opening mark is mcp_servers.SCHEMA_NOTE)
     if (name) lines.push(T(`${name}（${s.type || "どれか"}）${about ? "：" + about : ""}${s.enum ? "　選択肢：" + s.enum.join(" / ") : ""}`,
       `${name} (${s.type || "any"})${about ? ": " + about : ""}${s.enum ? "  choices: " + s.enum.join(" / ") : ""}`));
     for (const [k, v] of Object.entries(s.properties || {})) walk(v, name ? `${name}.${k}` : k);
@@ -2448,10 +2448,10 @@ function countMcp() {
   const picked = pickedMcp();
   $("mcp-count").textContent = T(`${picked.length} 個を選んでいます。説明書は約 ${fmt(picked.reduce((a, t) => a + t.chars, 0))} 文字です（毎回、資料の束に入ります）。`, `${picked.length} chosen. The declarations are about ${fmt(picked.reduce((a, t) => a + t.chars, 0))} characters (they go into the context every time).`);
 }
-// 足したばかりのサーバーを外して、貼る画面に戻る（貼ったものは残す）
+// Remove the server that was just added and return to the paste screen (keep what was pasted)
 async function mcpUndo() {
   const res = await api("/mcp/remove", { name: mcpTarget }, true);
-  if (!res.ok && S.mcp.servers.some((s) => s.name === mcpTarget)) return mcpMsg(res.message);  // 外せていないのに、戻ったふりをしない
+  if (!res.ok && S.mcp.servers.some((s) => s.name === mcpTarget)) return mcpMsg(res.message);  // Do not pretend to have gone back when it was not removed
   showMcpStep("paste");
 }
 $("mcp-look").addEventListener("click", lookPaste);
@@ -2464,7 +2464,7 @@ $("mcp-connect").addEventListener("click", async () => {
   mcpTarget = mcpBody.name;
   $("mcp-error").hidden = true;
   $("mcp-waiting").textContent = T(`「${mcpTarget}」につないでいます…（はじめてのものは、取ってくるのに数十秒かかることがあります）`, `Connecting to \"${mcpTarget}\"… (the first time, downloading it can take tens of seconds)`);
-  mcpAt = "wait";  // 答えより先に「つながった」の知らせが届いても、先に進めるように
+  mcpAt = "wait";  // So that it can advance even if the "connected" notification arrives before the reply
   const res = await api("/mcp/add", mcpBody, true);
   $("mcp-connect").disabled = false;
   if (!res.ok) { mcpAt = "confirm"; return mcpMsg(res.message); }
@@ -2482,17 +2482,17 @@ $("mcp-choose").addEventListener("click", async () => {
   $("mcp-choose").disabled = false;
   if (!res.ok) {
     const text = res.message;
-    if (res.status === 400) await openMcpTools(mcpTarget);  // 見せたあとで変わった：見せ直す
+    if (res.status === 400) await openMcpTools(mcpTarget);  // The contents changed after being shown: show it again
     return mcpMsg(text);
   }
   mcpDialog.close();
   note(picked.length ? T(`MCP のサーバー「${mcpTarget}」の道具を ${picked.length} 個、AI に渡します（次の指示から）。`, `Giving ${picked.length} tools from the MCP server \"${mcpTarget}\" to the AI (from the next request).`) : T(`MCP のサーバー「${mcpTarget}」の道具は、AI に渡しません。`, `No tools from the MCP server \"${mcpTarget}\" are given to the AI.`));
 });
 
-// ── 部品の編集画面（今はスキル。サブエージェントと道具も、ここに足す） ──
-const DEFAULT_ICONS = { skills: "book-blue", agents: "robot-blue", tools: "wrench" };  // アイコンを選んでいない部品の絵
-// 種類ごとの見出しと説明
-const editors = () => ({  // 読むときの言語で作る
+// ── Part edit screen (for now, skills. Sub-agents and tools will be added here too) ──
+const DEFAULT_ICONS = { skills: "book-blue", agents: "robot-blue", tools: "wrench" };  // The picture of a part with no icon chosen
+// Headings and descriptions for each kind
+const editors = () => ({  // Build in the reading language
   tools: {
     title: T("ツール", "Tools"), noun: T("道具", "tool"), bodyLabel: "", bodyHint: "",
     nameHint: T("英小文字・数字・ハイフンで、英字で始めます（例：count-lines）。ファイルの名前になります。作ったあとは変えられません。", "Lowercase letters, digits and hyphens, starting with a letter (e.g. count-lines). It becomes the file name. It cannot be changed after creation."),
@@ -2525,10 +2525,10 @@ const editors = () => ({  // 読むときの言語で作る
   },
 });
 const modelText = (m) => (!m ? T("親と同じ", "Same as parent") : ED.models.includes(m) ? m : T(`親と同じ（${m} は選べないため）`, `Same as parent (${m} cannot be chosen)`));
-// ツール：最初からある道具か。引数は「名前: 説明」の行で書く
+// Tool: is it a built-in tool? Write arguments as lines of "name: description"
 const currentItem = () => ED.items.find((x) => x.name === ED.current) || null;
 const isBuiltin = () => currentItem()?.kind === "builtin";
-const isMcpTool = () => currentItem()?.kind === "mcp";  // 外のサーバーの道具（見るだけ）
+const isMcpTool = () => currentItem()?.kind === "mcp";  // Tools of external servers (view only)
 function parseParams(text) {
   const out = {};
   for (const line of text.split("\n")) {
@@ -2539,7 +2539,7 @@ function parseParams(text) {
   return out;
 }
 const paramsText = (params) => Object.entries(params).map(([k, v]) => `${k}: ${v}`).join("\n");
-// AI に届く説明書（保存する前でも、書いている内容から作る）
+// The instructions that reach the AI (built from what is being written, even before saving)
 function toolDeclaration() {
   const it = currentItem();
   if (it?.kind === "mcp") return it.declaration;
@@ -2559,13 +2559,13 @@ function toolNote() {
 }
 const checkedTools = () => [...document.querySelectorAll("input[name=ed-tool]:checked")].map((i) => i.value);
 const iconUrl = (kind, icon) => `/img/icons/${icon || DEFAULT_ICONS[kind]}.png`;
-const ED = { kind: "skills", items: [], icons: [], tools: [], models: [], current: null, dirty: false };  // current：選んでいる名前（null なら新しく作る）
-// 選んだアイコンが候補にないとき（消された絵など）は、既定の絵を使う
+const ED = { kind: "skills", items: [], icons: [], tools: [], models: [], current: null, dirty: false };  // current: the selected name (null means create a new one)
+// When the chosen icon is not among the candidates (e.g. a deleted picture), use the default picture
 const iconOf = (it) => (ED.icons.includes(it?.icon) ? it.icon : DEFAULT_ICONS[ED.kind]);
 async function openEditor(kind) {
-  closePart();  // 説明のポップアップの中のボタンから開いたとき、2つを重ねない
-  if (ED.dirty && ED.kind !== kind && !leaveOk()) return;  // 別の種類の書きかけがあれば、捨ててよいかを確かめる
-  const keep = ED.dirty && ED.kind === kind;  // 書きかけのまま閉じていたら、書きかけを出す
+  closePart();  // When opened from a button inside the explanation popup, do not stack the two
+  if (ED.dirty && ED.kind !== kind && !leaveOk()) return;  // If there is an unfinished draft of another kind, confirm whether it may be discarded
+  const keep = ED.dirty && ED.kind === kind;  // If it was closed with a draft unfinished, show the draft
   ED.kind = kind;
   const E = editors()[kind];
   $("editor-title").textContent = E.title;
@@ -2575,7 +2575,7 @@ async function openEditor(kind) {
   $("ed-desc-hint").textContent = E.descHint;
   $("ed-body-hint").textContent = E.bodyHint;
   $("ed-preview-lead").textContent = E.previewLead;
-  for (const el of $("editor").querySelectorAll("[data-kind]")) el.hidden = !el.dataset.kind.split(" ").includes(kind);  // 種類ごとの欄だけを出す
+  for (const el of $("editor").querySelectorAll("[data-kind]")) el.hidden = !el.dataset.kind.split(" ").includes(kind);  // Show only the fields for each kind
   $("ed-msg").textContent = "";
   if (!(await loadParts(kind))) return;
   if (keep) itemFields(currentItem()); else showPart(ED.items[0]?.name ?? null);
@@ -2590,7 +2590,7 @@ async function loadParts(kind = ED.kind) {
     return false;
   }
   const data = await res.json();
-  if (kind !== ED.kind) return false;  // 読み込んでいる間に、別の種類が開かれた
+  if (kind !== ED.kind) return false;  // While loading, a different kind was opened
   Object.assign(ED, data);
   renderPartList();
   return true;
@@ -2599,7 +2599,7 @@ function renderPartList() {
   $("editor-items").replaceChildren(...ED.items.map((it) => h("button", {
     class: "part-item", type: "button", "data-name": it.name, "aria-current": String(it.name === ED.current), onclick: () => pickPart(it.name),
   }, h("img", { src: iconUrl(ED.kind, iconOf(it)), alt: "" }), h("b", {}, it.kind === "mcp" ? T(`${it.tool}（MCP：${it.server}）`, `${it.tool} (MCP: ${it.server})`) : it.name + (it.enabled === false ? T("（オフ）", " (off)") : "")),
-  h("small", { "data-free-text": "" }, it.description || it.default_description || ""))));  // 説明は人か AI に届く文（3 で英語にする）
+  h("small", { "data-free-text": "" }, it.description || it.default_description || ""))));  // The description is text that reaches a person or the AI (it becomes English in part 3 of the English support work)
 }
 function showPart(name) {
   const it = ED.items.find((x) => x.name === name) || null;
@@ -2627,8 +2627,8 @@ function showPart(name) {
   renderPartList();
   updatePreview();
 }
-// 選んだものごとの欄の出し分け（最初からある道具は、名前・引数・ひな形・絵を変えられず、消せない）。
-// 書きかけのまま閉じて開き直したときも、これを当て直す
+// Which fields to show for what was chosen (a built-in tool cannot change its name, arguments, template or picture, and cannot be deleted).
+// Apply this again when it was closed with a draft and opened again
 function itemFields(it) {
   const builtin = it?.kind === "builtin";
   $("ed-desc").placeholder = builtin ? it.default_description : "";
@@ -2645,7 +2645,7 @@ function itemFields(it) {
   $("ed-params-hint").textContent = builtin ? T("最初からある道具の引数は変えられません。", "The arguments of a built-in tool cannot be changed.")
     : T("1行に1つ、「名前: 説明」と書きます（例：path: 数えるファイル）。名前は英小文字で始めます。値はどれも文字で、AI は必ず渡します。", "Write one \"name: description\" per line (e.g. path: the file to count). Names start with a lowercase letter. Every value is text, and the AI always passes it.");
 }
-// サブエージェントの道具とモデル。Claude Code から持ち込んだ名前（Read など）は、サーバーが読み替えて mapped に入れてある
+// The sub-agent's tools and model. Names brought from Claude Code (Read, etc.) are translated by the server and put in mapped
 function showAgentFields(it) {
   const on = it ? it.mapped : ED.tools.map((t) => t.name);
   $("ed-tools").replaceChildren(...ED.tools.map((t) => h("label", { title: t.description, "data-free-text": "" },
@@ -2664,16 +2664,16 @@ function showAgentFields(it) {
   $("ed-model-note").textContent = it && !it.model_ok
     ? T(`${model} は Rudinex で選べないので、親と同じモデルで動きます（保存しても、ファイルには残します）。`, `${model} cannot be chosen in Rudinex, so it runs with the same model as the parent (saving keeps it in the file).`) : "";
 }
-// 保存する tools：もとの名前（Read や Bash(git:*)）は、印が付いている道具のものと、Rudinex にないものを、そのまま残す
-// （Claude Code に持ち帰れるように）。新しく印を付けた道具は、Rudinex の名前で足す
+// The tools to save: keep as they are the original names (Read, Bash(git:*)) of tools that have a mark, and ones Rudinex does not have
+// (so it can be taken back to Claude Code). A newly marked tool is added by its Rudinex name
 function agentTools(it, checked) {
   const map = it?.tool_map || {};
-  if (!it?.tools.length && checked.length === ED.tools.length) return [];  // 全部に印なら、書かない（すべての意味）
+  if (!it?.tools.length && checked.length === ED.tools.length) return [];  // If everything is marked, write nothing (it means all)
   const kept = (it?.tools || []).filter((t) => map[t] == null || checked.includes(map[t]));
   const covered = kept.map((t) => map[t]).filter(Boolean);
   return [...kept, ...checked.filter((t) => !covered.includes(t))];
 }
-// AI に届く形：保存する前でも、書いている内容から作って見せる
+// The form that reaches the AI: shown built from what is being written, even before saving
 function updatePreview() {
   const name = $("ed-name").value.trim() || T("（名前）", "(name)");
   $("ed-preview").textContent = ED.kind === "tools" ? JSON.stringify(toolDeclaration(), null, 2)
@@ -2687,7 +2687,7 @@ $("editor-form").addEventListener("input", () => { ED.dirty = true; updatePrevie
 $("editor-form").addEventListener("submit", (e) => e.preventDefault());
 $("editor-new").addEventListener("click", () => { if (leaveOk()) { showPart(null); $("ed-name").focus(); } });
 $("ed-close").addEventListener("click", () => { if (leaveOk()) { ED.dirty = false; $("editor").close(); } });
-$("editor").addEventListener("cancel", (e) => { if (leaveOk()) ED.dirty = false; else e.preventDefault(); });  // Esc で閉じるとき
+$("editor").addEventListener("cancel", (e) => { if (leaveOk()) ED.dirty = false; else e.preventDefault(); });  // When closing with Esc
 $("ed-save").addEventListener("click", async () => {
   const body = {
     name: $("ed-name").value.trim(), description: $("ed-desc").value, body: $("ed-body").value,
@@ -2706,7 +2706,7 @@ $("ed-save").addEventListener("click", async () => {
     }
     body.model = $("ed-model").value;
   }
-  $("ed-save").disabled = true;  // 2回押しても、2回は送らない
+  $("ed-save").disabled = true;  // Even if pressed twice, do not send twice
   try {
     const res = await api(`/parts/${ED.kind}`, body, true);
     $("ed-msg").textContent = res.ok ? T("保存しました。次の指示から AI に届きます。", "Saved. The AI receives it from the next request.") : res.message || T("保存できませんでした。", "Could not save.");
@@ -2717,7 +2717,7 @@ $("ed-save").addEventListener("click", async () => {
 });
 $("ed-delete").addEventListener("click", async () => {
   const it = ED.items.find((x) => x.name === ED.current);
-  const files = it?.files?.length ? T(`フォルダの中のファイル ${it.files.length} 個も消えます。`, ` The ${it.files.length} files in the folder are deleted too.`) : "";  // スキルのフォルダだけ
+  const files = it?.files?.length ? T(`フォルダの中のファイル ${it.files.length} 個も消えます。`, ` The ${it.files.length} files in the folder are deleted too.`) : "";  // Only the skill's folder
   const noun = editors()[ED.kind].noun;
   if (!it) { $("ed-msg").textContent = T(`この${noun}はもうありません。ほかの画面で消されたのかもしれません。`, `This ${noun} no longer exists. It may have been deleted in another window.`); return; }
   if (!confirm(T(`${noun}「${it.name}」を消しますか？${files}元には戻せません。`, `Delete the ${noun} \"${it.name}\"?${files} This cannot be undone.`))) return;
@@ -2730,7 +2730,7 @@ $("open-tools").addEventListener("click", () => openEditor("tools"));
 $("open-skills").addEventListener("click", () => openEditor("skills"));
 $("open-agents").addEventListener("click", () => openEditor("agents"));
 
-// ── 設定の画面 ──
+// ── Settings screen ──
 function syncSettings() {
   $("lang").value = S.lang;
   for (const L of S.limitsTable) $(`limit-${L.name}`).value = S.limits[L.name];
@@ -2744,7 +2744,7 @@ function syncAuth() {
   const g = S.auth.chatgpt || {};
   for (const r of document.querySelectorAll("input[name=openai-auth]")) {
     r.checked = r.value === S.auth.openai_method;
-    if (r.value === "chatgpt") r.disabled = !g.plan;  // ログインしてプランが許可されるまでは選べない（選んであれば、そのまま見せる）
+    if (r.value === "chatgpt") r.disabled = !g.plan;  // Cannot be chosen until you log in and the plan is allowed (if already chosen, show it as is)
   }
   $("chatgpt-status").textContent = !g.logged_in ? T("まだログインしていません。", "Not logged in yet.")
     : g.plan ? T(`ログイン中：${g.account || ""}`, `Logged in: ${g.account || ""}`)
@@ -2754,13 +2754,13 @@ function syncAuth() {
 async function saveSetting(body, done) {
   const res = await api("/settings", body, true);
   $("settings-msg").textContent = res.ok ? done : res.message || T("保存できませんでした。", "Could not save.");
-  if (!res.ok) return syncSettings();  // 選んだものを、保存されている値に戻す
-  if ("lang" in body) {  // チャットは描き直さない（人や AI の書いた文は、そのまま）
+  if (!res.ok) return syncSettings();  // Put the chosen one back to the saved value
+  if ("lang" in body) {  // Do not redraw the chat (text written by a person or the AI stays as is)
     S.lang = body.lang;
     applyLang();
     labelParts();
-    $("settings-msg").textContent = T("言語を変えました。", "Language changed.");  // 呼んだときの T() は、切り替える前の言語
-    if ($("settings").open) renderSupport();  // 閉じていれば、開いたときに作る
+    $("settings-msg").textContent = T("言語を変えました。", "Language changed.");  // The T() at the time of the call uses the language before switching
+    if ($("settings").open) renderSupport();  // If closed, build it when it is opened
     await loadState(partOfState((st) => {
       renderModels(st);
       updateModelTag();
@@ -2779,9 +2779,9 @@ async function saveSetting(body, done) {
   $("api-key").value = "";
   $("project").value = "";
   $("openai-key").value = "";
-  await loadState();  // つなぎ方が変わった（AI が止まっているときだけ受け付ける）。リンク先も描き直す
+  await loadState();  // The connection changed (accepted only while the AI is stopped). Also redraw the links
 }
-// 応援のリンク（Stripe の Payment Link）。空のあいだは押せない。書く場所は、ここと README の「応援」、.github/FUNDING.yml の3つ（docs/design-support.md §4）
+// The support link (Stripe Payment Link). Cannot be pressed while empty. It is written in 3 places: here, the README's support section, and .github/FUNDING.yml (docs/design-support.md §4)
 let SUPPORT_URL = "https://buy.stripe.com/6oUfZjgFKcbSdBbdP99IQ02";
 const LAW_URL = "https://wonder-create.jp/legal/transactions/";
 function renderSupport() {
@@ -2791,7 +2791,7 @@ function renderSupport() {
     h("p", { class: "hint", id: "support-seller" }, T("株式会社 WONDER CREATE が Stripe で受け付けます。", "WONDER CREATE Inc. receives it through Stripe."), h("br"), link({ href: LAW_URL }, T("特定商取引法に基づく表記", "Legal notice (Specified Commercial Transactions Act, in Japanese)"))),
   ] : [h("button", { class: "btn", id: "support", type: "button", disabled: "" }, T("応援する（準備中）", "Support (coming soon)"))]));
 }
-// 設定のタブ（general：全般、connect：AI へのつなぎ方、limits：上限）
+// Settings tabs (general: general, connect: how we connect to the AI, limits: limits)
 const TABS = [...document.querySelectorAll("#settings [role=tab]")];
 function showTab(tab) {
   for (const b of TABS) {
@@ -2809,8 +2809,8 @@ function showSettings(tab = "general") {
   if (!$("settings").open) $("settings").showModal();
   refreshAuth();
 }
-// ログインは、知らないうちに切れることがある（期限切れ、ChatGPT の側で切った）。開くたびに確かめる
-// loadState は使わない（待っている間、チャットの行や承認のカードが止まるため）。その間に変わったものがあれば、そちらが新しいので捨てる
+// The login can expire without your knowing (expired, or logged out on ChatGPT's side). Check each time it is opened
+// Do not use loadState (while waiting, the chat rows and approval cards would stall). If something changed in the meantime, that is newer, so discard it
 async function refreshAuth() {
   const before = loads;
   const res = await ask("/state");
@@ -2823,7 +2823,7 @@ async function refreshAuth() {
   updatePriceLink();
 }
 for (const b of TABS) b.addEventListener("click", () => showTab(b.dataset.tab));
-$("settings").querySelector("[role=tablist]").addEventListener("keydown", (e) => {  // 左右の矢印でタブを移る
+$("settings").querySelector("[role=tablist]").addEventListener("keydown", (e) => {  // Move between tabs with the left and right arrows
   const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
   if (!step) return;
   e.preventDefault();
@@ -2834,28 +2834,28 @@ $("settings").querySelector("[role=tablist]").addEventListener("keydown", (e) =>
 });
 $("open-settings").addEventListener("click", () => showSettings());
 
-// エージェントの上限。表（rudinex/limits.py）から入力欄を作る
-const STEP_LIMITS = ["max_steps", "sub_max_steps", "compact_tokens", "memory_chars"];  // いつも見せる上限。道具の上限は、たたんでおく
+// The agent's limits. Build the input boxes from the table (rudinex/limits.py)
+const STEP_LIMITS = ["max_steps", "sub_max_steps", "compact_tokens", "memory_chars"];  // The limits always shown. The tools' limits are kept folded
 function buildLimits(table) {
   S.limitsTable = table;
   $("limits-reset").disabled = false;
   for (const L of table) {
     const input = h("input", { type: "number", id: `limit-${L.name}`, min: L.low, max: L.high, step: 1 });
     input.addEventListener("change", () => saveLimit(L, input));
-    // Enter で［設定］が閉じないようにする（値は、欄から出たときの change で保存する）
+    // So that Enter does not close [Settings] (the value is saved by change when leaving the box)
     input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); input.blur(); } });
     const row = h("label", { class: "limit-row" }, h("span", {}, L.label), input, h("span", {}, L.unit));
     $(STEP_LIMITS.includes(L.name) ? "step-limits" : "tool-limits").append(row);
   }
 }
-// 上限の入力欄を、今の言語の名前で作り直す（言語を変えたとき）
+// Rebuild the limit input boxes with names in the current language (when the language changes)
 function rebuildLimits(table) {
   for (const row of document.querySelectorAll("#limits .limit-row")) row.remove();
   buildLimits(table);
 }
 function saveLimit(L, input) {
   const v = Number(input.value);
-  if (!Number.isInteger(v)) {  // 小数などは送らずに断る（範囲はサーバーが確かめる）
+  if (!Number.isInteger(v)) {  // Refuse decimals and the like without sending (the server checks the range)
     $("settings-msg").textContent = T(`${L.label}は ${L.low}〜${L.high} ${L.unit}で入れてください。`, `Enter ${L.label} between ${L.low} and ${L.high} ${L.unit}.`);
     return syncSettings();
   }
@@ -2895,10 +2895,10 @@ $("openai-key").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e
 for (const r of document.querySelectorAll("input[name=openai-auth]")) {
   r.addEventListener("change", (e) => saveSetting({ openai_auth: e.target.value }, T("つなぎ方を切り替えました。次の指示から使います。", "Switched how to connect. Used from the next request.")));
 }
-// ChatGPT にログイン：クリックのその場で新しいタブを開いてから、ログインの画面に向ける（あとで開くと、ポップアップとして止められる）
+// Log in to ChatGPT: open a new tab at the moment of the click, then point it to the login screen (opening later would be blocked as a popup)
 $("chatgpt-login").addEventListener("click", async () => {
   const tab = window.open("about:blank", "_blank");
-  if (tab) tab.opener = null;  // 開いたタブから、この画面を触らせない
+  if (tab) tab.opener = null;  // Do not let the opened tab touch this screen
   const res = await api("/chatgpt/login", {}, true);
   if (!res.ok) { tab?.close(); $("settings-msg").textContent = res.message || T("ログインを始められませんでした。", "Could not start logging in."); return; }
   const { url } = await res.json();
