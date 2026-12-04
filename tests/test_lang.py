@@ -1,41 +1,44 @@
-"""言語の切り替え（t）と、日本語の文が t() の外に残っていないかを調べるテスト。"""
+"""Tests for language switching (t) and for Japanese text left outside t()."""
 
 import ast
+import io
+import re
+import tokenize
 from pathlib import Path
 
 from rudinex import lang
 
 SRC = Path(lang.__file__).parent
 
-# 日本語のままでよい文（モジュールの直下の名前ごと）。理由は「3」（本物の AI で測り直す）か「4」（ファイルの中身として扱う）
+# Text that may stay Japanese, by top-level name. The reason starts with "3" (to be re-measured with a real AI in part 3) or "4" (file contents, part 4)
 ALLOWED: dict[tuple[str, str], str] = {
-    **{("brain.py", n): "3: 台本（本物の AI で測った文）" for n in (
+    **{("brain.py", n): "3: system prompt (measured with a real AI)" for n in (
         "BASE_RULES", "EDIT_RULE", "SEARCH_RULE", "MCP_RULE", "FOLDER_RULE", "PROJECT_RULE",
         "PROJECT_AGENTS_MD", "MEMORY_RULE", "MEMORY_HEAD", "OS_NAMES", "SKILLS_HEAD", "AGENTS_HEAD", "ANSWER_LINE")},
-    ("agent.py", "COMPACT_RULES"): "3: 会話を縮める指示（言語の1行は t() で入れる）",
-    ("agent.py", "SUMMARY_HEAD"): "3: 要約の頭（画面の正規表現も照らしている）",
-    ("agent.py", "LENGTH_LINE"): "3: 縮める指示の言語の1行（English でも日本語の指示の中の1行）",
-    ("agent.py", "transcript"): "3: 要約に送る記録の見出しの形（【】の置き換えは仕込み対策）",
-    ("tools.py", "RULES_HEAD"): "3: スキルの手順書を囲む柵の文（測った）",
-    ("tools.py", "RULES_TAIL"): "3: スキルの手順書を囲む柵の文（測った）",
-    ("tools.py", "DECLARATIONS"): "3: 道具の説明書",
-    ("brain_openai.py", "NAMESPACE_DESCRIPTION"): "3: 道具の説明書（ChatGPT に渡す道具のまとまりの説明）",
-    **{("mcp_servers.py", n): "3: MCP の結果と説明を囲む柵の文（測った）" for n in (
+    ("agent.py", "COMPACT_RULES"): "3: instructions for compacting the conversation (the language line comes in via t())",
+    ("agent.py", "SUMMARY_HEAD"): "3: summary heading (the screen's regex matches it too)",
+    ("agent.py", "LENGTH_LINE"): "3: the language line of the compacting instructions (even in English it is one line inside Japanese instructions)",
+    ("agent.py", "transcript"): "3: headings of the transcript sent for summarizing (replacing the brackets is a prompt-injection defense)",
+    ("tools.py", "RULES_HEAD"): "3: guard text around a skill's instructions (measured)",
+    ("tools.py", "RULES_TAIL"): "3: guard text around a skill's instructions (measured)",
+    ("tools.py", "DECLARATIONS"): "3: tool declarations",
+    ("brain_openai.py", "NAMESPACE_DESCRIPTION"): "3: tool declarations (description of the tool namespace given to ChatGPT)",
+    **{("mcp_servers.py", n): "3: guard text around MCP results and descriptions (measured)" for n in (
         "TOOL_HEAD", "TOOL_TAIL", "RESULT_HEAD", "RESULT_TAIL")},
-    ("memory.py", "HEADER"): "4: 業務日誌のファイルの見出し（ファイルの中身）",
-    ("memory.py", "SENTENCE_ENDS"): "重なりを比べるときに除く句読点（文ではない）",
-    ("safety.py", "INJECTION_PATTERNS"): "照らす相手が日本語の正規表現（仕込みの言い回し）",
-    **{("safety.py", n): "3: 道具の結果に柵が足す注意書き（測った）" for n in ("GUARD_HEAD", "GUARD_QUOTE", "GUARD_INJECTION", "GUARD_INVISIBLE")},
-    ("safety.py", "REDACTED"): "柵の印。言語を変えても同じ印でないと、AI が送り返した印を見落とす",
-    ("safety.py", "INVISIBLE"): "見えない文字の正規表現（文ではない）",
-    ("safety.py", "_outside_place"): "照らす相手の文字（全角のコロン）の正規表現",
-    ("folders.py", "BIG_FOLDERS"): "照らす相手（日本語の OS のフォルダの名前）",
-    ("mcp_servers.py", "GUARD_MARK"): "照らす相手（柵の注意書きの頭）",
-    ("mcp_servers.py", "GUARD_MARK_SAFE"): "柵の注意書きのふりを崩す印",
-    ("mcp_servers.py", "SCHEMA_NOTE"): "3: 道具の説明書（サーバーが書いた引数の説明の頭）",
-    ("mcp_sample.py", "*"): "4: サンプルのサーバー",
-    ("lang.py", "JAPANESE"): "日本語の文字を見つける正規表現",
-    ("limits.py", "LIMITS"): "英語は同じ行の label_en と unit_en（test_limits の test_table_follows_lang が見る）",
+    ("memory.py", "HEADER"): "4: heading of the work journal file (file contents)",
+    ("memory.py", "SENTENCE_ENDS"): "punctuation dropped when comparing overlap (not text)",
+    ("safety.py", "INJECTION_PATTERNS"): "regexes that match Japanese (prompt-injection phrasings)",
+    **{("safety.py", n): "3: notes the guard adds to tool results (measured)" for n in ("GUARD_HEAD", "GUARD_QUOTE", "GUARD_INJECTION", "GUARD_INVISIBLE")},
+    ("safety.py", "REDACTED"): "the guard's mark; it must stay the same across languages, or a mark the AI sends back would be missed",
+    ("safety.py", "INVISIBLE"): "regex for invisible characters (not text)",
+    ("safety.py", "_outside_place"): "regex for the character it matches (full-width colon)",
+    ("folders.py", "BIG_FOLDERS"): "what it matches (folder names on a Japanese OS)",
+    ("mcp_servers.py", "GUARD_MARK"): "what it matches (the opening of the guard note)",
+    ("mcp_servers.py", "GUARD_MARK_SAFE"): "mark that breaks text pretending to be a guard note",
+    ("mcp_servers.py", "SCHEMA_NOTE"): "3: tool declarations (prefix for argument descriptions written by a server)",
+    ("mcp_sample.py", "*"): "4: sample server",
+    ("lang.py", "JAPANESE"): "regex that finds Japanese characters",
+    ("limits.py", "LIMITS"): "English is label_en and unit_en on the same row (checked by test_limits.test_table_follows_lang)",
 }
 
 
@@ -57,7 +60,7 @@ def _name_of_call(call: ast.Call) -> str:
 
 
 def leaks(source: str) -> list[tuple[int, str]]:
-    """日本語を含む文字列のうち、t()/both() の1つ目の引数でも、(日本語, English) の組の1つ目でも、docstring でもないもの。"""
+    """Strings with Japanese that are not the first argument of t()/both(), not the first of a (Japanese, English) pair, and not a docstring."""
     tree = ast.parse(source)
     ok: set[int] = set()
     found: list[tuple[int, str]] = []
@@ -66,12 +69,12 @@ def leaks(source: str) -> list[tuple[int, str]]:
                 and isinstance(n.body[0], ast.Expr) and _is_text(n.body[0].value):
             ok.update(id(x) for x in ast.walk(n.body[0].value))
         elif isinstance(n, ast.Call) and _name_of_call(n) in ("t", "both") and len(n.args) == 2:
-            ok.update(id(x) for a in n.args for x in ast.walk(a))  # 式の中の文（f"{x or '不明'}" など）も含む
+            ok.update(id(x) for a in n.args for x in ast.walk(a))  # includes text inside expressions (like a default inside an f-string)
             if any(_jp(x) for x in ast.walk(n.args[1])):
                 found.append((n.lineno, "英語の側に日本語: " + ast.unparse(n.args[1])[:40]))
         elif isinstance(n, ast.Tuple) and len(n.elts) == 2 and all(_is_text(e) for e in n.elts) and not _jp(n.elts[1]):
             ok.update(id(x) for e in n.elts for x in ast.walk(e))
-    inner = {id(v) for n in ast.walk(tree) if isinstance(n, ast.JoinedStr) for v in n.values}  # f-string は全体で見る
+    inner = {id(v) for n in ast.walk(tree) if isinstance(n, ast.JoinedStr) for v in n.values}  # an f-string is judged as a whole
     for n in ast.walk(tree):
         if _is_text(n) and id(n) not in inner and id(n) not in ok and _jp(n):
             found.append((n.lineno, ast.unparse(n)[:40]))
@@ -79,7 +82,7 @@ def leaks(source: str) -> list[tuple[int, str]]:
 
 
 def _top_names(tree: ast.Module) -> dict[int, str]:
-    """行 → その行を含む、モジュールの直下の名前。"""
+    """Line -> the top-level name that contains that line."""
     names = {}
     for top in tree.body:
         if isinstance(top, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -118,9 +121,9 @@ def test_rule_itself():
     good = '"""説明"""\nx = t("あ", "a")\ny = ("い", "i")\nz = both(f"{n} う", f"{n} u")\ndef f():\n    """関数の説明"""\n'
     assert leaks(good) == []
     assert [line for line, _ in leaks('x = "あ"\ny = f"{n} い"\nz = t("う", "う")\n')] == [1, 2, 3]
-    assert leaks('x = ("あ", "い")\n') != []  # 2つとも日本語の組は、英語の組ではない
+    assert leaks('x = ("あ", "い")\n') != []  # a pair where both are Japanese is not an English pair
     assert leaks('x = t(f"{n or \'不明\'} あ", f"{n or \'unknown\'} a")\n') == []
-    assert [line for line, _ in leaks('x = t("あ", f"{n or \'不明\'}")\n')] == [1]  # 英語の側の式に日本語
+    assert [line for line, _ in leaks('x = t("あ", f"{n or \'不明\'}")\n')] == [1]  # Japanese inside an expression on the English side
 
 
 def test_no_japanese_outside_t():
@@ -141,8 +144,8 @@ LANG_ATTRS = ("title", "placeholder", "aria-label", "label", "alt")
 
 
 def html_leaks(html: str) -> list[str]:
-    """<script> より前の、英語のない日本語。本文は、自分か祖先に data-en か data-en-html があること。
-    属性は、同じ要素に data-en-<属性> があること。<style> は、コメントを除いて日本語がないこと。"""
+    """Japanese without English before <script>. Text needs data-en or data-en-html on itself or an ancestor.
+    An attribute needs data-en-<attribute> on the same element. <style> must have no Japanese outside comments."""
     import re
     from html.parser import HTMLParser
 
@@ -152,7 +155,7 @@ def html_leaks(html: str) -> list[str]:
     class Parser(HTMLParser):
         def __init__(self):
             super().__init__(convert_charrefs=True)
-            self.stack: list[tuple[str, bool]] = []  # (タグ, 英語があるか)
+            self.stack: list[tuple[str, bool]] = []  # (tag, has English)
             self.done = False
 
         def handle_starttag(self, tag, attrs):
@@ -198,7 +201,7 @@ def test_html_static_text_has_english():
     assert html_leaks(INDEX.read_text(encoding="utf-8")) == []
 
 
-# 画面の JS で、T() の外に置いてよい日本語の文字列（その行の中身の一部）。サーバーの文と照らすもの
+# Japanese strings allowed outside T() in the screen's JS (a part of that line). They match text the server writes
 JS_ALLOWED: dict[str, str] = {
     "/^# 業務日誌（Rudinex の Memory）\\s*/": "Matches the journal heading the server writes (memory.py); not shown to the person.",
     "/^（ここまでの会話を、AI が要約したものです。[^）]*）\\n\\n/": "Matches the summary marker the server writes (conversation.py); not shown.",
@@ -207,12 +210,13 @@ JS_ALLOWED: dict[str, str] = {
 }
 
 
-def js_tokens(src: str) -> list[tuple[str, str, int]]:
-    """JS を (種類, 中身, 行) に分ける。種類は str（文字列とテンプレート文字列の文の部分）、re、id、punct。コメントは捨てる。
-    テンプレート文字列の ${…} は、中の字句を同じ並びに出す（{ と } の punct で囲む）。"""
+def js_tokens(src: str, comments: list[tuple[str, int]] | None = None) -> list[tuple[str, str, int]]:
+    """Split JS into (kind, value, line). Kinds: str (strings and the text parts of template literals), re, id, punct.
+    Comments are dropped (or collected into `comments` when given).
+    For ${...} in a template literal, the tokens inside go into the same list (wrapped in { and } punct)."""
     out: list[tuple[str, str, int]] = []
     i, n, line = 0, len(src), 1
-    braces: list[str] = []  # 開いている { の種類（"{" か、テンプレートの "${"）
+    braces: list[str] = []  # kind of each open brace ("{", or "${" of a template)
 
     def last():
         return out[-1] if out else ("punct", ";", 0)
@@ -247,9 +251,14 @@ def js_tokens(src: str) -> list[tuple[str, str, int]]:
         elif c.isspace():
             i += 1
         elif src.startswith("//", i):
-            i = src.find("\n", i) if "\n" in src[i:] else n
+            end = src.find("\n", i) if "\n" in src[i:] else n
+            if comments is not None:
+                comments.append((src[i:end], line))
+            i = end
         elif src.startswith("/*", i):
             end = src.index("*/", i) + 2
+            if comments is not None:
+                comments.append((src[i:end], line))
             line += src.count("\n", i, end)
             i = end
         elif c in "\"'":
@@ -295,10 +304,10 @@ def js_tokens(src: str) -> list[tuple[str, str, int]]:
 
 
 def js_leaks(src: str) -> list[str]:
-    """日本語の文字列のうち、T() の1つ目の引数の中でないもの。T() の2つ目の引数（英語）の中の日本語も。"""
+    """Japanese strings not inside the first argument of T(), plus Japanese inside T()'s second (English) argument."""
     tokens = js_tokens(src)
     lines = src.split("\n")
-    role = [""] * len(tokens)  # "ja"：T() の1つ目、"en"：2つ目
+    role = [""] * len(tokens)  # "ja": first argument of T(), "en": second
     for k, (kind, value, _) in enumerate(tokens):
         if kind == "id" and value == "T" and k + 1 < len(tokens) and tokens[k + 1][1] == "(" \
                 and not (k and tokens[k - 1][1] in (".", "function")):
@@ -340,3 +349,42 @@ def test_js_strings_use_T():
     script = html[html.index("<script>") + len("<script>"):html.rindex("</script>")]
     offset = html[:html.index("<script>")].count("\n")
     assert [f"index.html:{int(x.split(':')[0]) + offset}:{x.split(':', 1)[1]}" for x in js_leaks(script)] == []
+
+
+ROOT = SRC.parent
+
+
+def comment_leaks(source: str) -> list[int]:
+    """Lines of Python comments and docstrings that contain Japanese."""
+    found = [tok.start[0] for tok in tokenize.generate_tokens(io.StringIO(source).readline)
+             if tok.type == tokenize.COMMENT and lang.JAPANESE.search(tok.string)]
+    for n in ast.walk(ast.parse(source)):
+        if isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and n.body \
+                and isinstance(n.body[0], ast.Expr) and _is_text(n.body[0].value) and _jp(n.body[0].value):
+            found.append(n.body[0].lineno)
+    return sorted(found)
+
+
+def test_comment_rule_itself():
+    src = '"""モジュール"""\nx = t("あ", "a")  # い\n# fine\ndef f():\n    """Doc."""\n    return "う"\nclass C:\n    """え"""\n'
+    assert comment_leaks(src) == [1, 2, 8]
+    found: list[tuple[str, int]] = []
+    js_tokens('const a = "あ"; // い\n/* う */ const b = 1;\n', found)
+    assert found == [("// い", 1), ("/* う */", 2)]
+
+
+def test_comments_in_english():
+    problems = []
+    for path in sorted([*SRC.glob("*.py"), *(ROOT / "tests").glob("*.py"), *(ROOT / "dev").glob("*.py")]):
+        problems += [f"{path.relative_to(ROOT)}:{line}" for line in comment_leaks(path.read_text(encoding="utf-8"))]
+    html = INDEX.read_text(encoding="utf-8")
+    offset = html[:html.index("<script>")].count("\n")
+    found: list[tuple[str, int]] = []
+    js_tokens(html[html.index("<script>") + len("<script>"):html.rindex("</script>")], found)
+    problems += [f"index.html:{line + offset}" for text, line in found if lang.JAPANESE.search(text)]
+    for m in re.finditer(r"/\*.*?\*/|<!--.*?-->", html[:html.index("<script>")], re.S):
+        if lang.JAPANESE.search(m.group()):
+            problems.append(f"index.html:{html.count(chr(10), 0, m.start()) + 1}")
+    gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    problems += [f".gitignore:{k}" for k, text in enumerate(gitignore, 1) if text.startswith("#") and lang.JAPANESE.search(text)]
+    assert problems == []
