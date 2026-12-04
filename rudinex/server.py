@@ -1,19 +1,19 @@
-"""窓口：ブラウザの画面と、エージェントをつなぐ小さな Web サーバー。
+"""The entry point: a small web server that connects the browser screen to the agent.
 
-Python に最初から入っている http.server だけで作っています。
-  ・画面（web/index.html）を配る
-  ・エージェントの様子を、Server-Sent Events（SSE）で画面に流し続ける
-  ・画面からの指示、承認、停止を受け取る
+Built with only http.server, which comes with Python.
+  - Serves the screen (web/index.html)
+  - Keeps streaming the agent's activity to the screen with Server-Sent Events (SSE)
+  - Receives instructions, approvals, and stops from the screen
 
-【安全のための決まり】
-  ・待ち受けるのは 127.0.0.1（このPC）だけ。ほかのPCからはつながらない
-  ・起動のたびに合言葉（トークン）を作り、それを知らない相手の操作は受け付けない
-    （ブラウザで開いている別の Web ページが、勝手に「許可」を押せないように）
-  ・Host ヘッダーも確かめる（DNS リバインディングという攻撃への対策）
-  ・workspace の中のファイルは配らない（AI が書いた JS がこの画面と同じ扱いで動かないように）
-    作ったものは、［開く］で OS に開かせる（HTML はブラウザで、ほかは Finder などで場所だけを見せる）
-  ・ChatGPT のログインの戻り（/auth/callback）だけは合言葉なしで受ける（auth.openai.com から戻るブラウザは合言葉を持たない）。
-    代わりに、ログインを始めたときの乱数（state）が合うかを chatgpt.py が確かめる
+[Rules for safety]
+  - It listens on 127.0.0.1 (this PC) only. It cannot be reached from other PCs
+  - A secret word (token) is made at every startup, and operations from anyone who does not know it are not accepted
+    (so that another web page open in the browser cannot press "Allow" on its own)
+  - The Host header is also checked (a defense against an attack called DNS rebinding)
+  - Files inside the workspace are not served (so that JS the AI wrote does not run with the same standing as this screen)
+    What was made is opened by the OS with [Open] (HTML in the browser; for others, only the location is shown in Finder and so on)
+  - Only the ChatGPT login's return (/auth/callback) is accepted without the secret word (the browser coming back from auth.openai.com has no secret word).
+    Instead, chatgpt.py checks that the random number (state) from when the login was started matches
 """
 
 import argparse
@@ -57,18 +57,18 @@ def forbidden_text() -> bytes:
              "ターミナルに出た新しい URL（?token= で終わるもの）から開き直してください。",
              "Wrong token. If you restarted Rudinex, open it again from the new URL shown in the terminal "
              "(the one ending in ?token=).").encode()
-PROJECT_FORM = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]")  # Google Cloud のプロジェクト ID の決まり（6〜30 文字）
-PLACEHOLDER_PROJECT = "your-project-id"  # .env.example の見本の値
-API_KEY_FORM = re.compile(r"[A-Za-z0-9._-]{10,300}")  # 改行や記号を入れさせない（.env に別の行を書き込ませないため）
-FOLDER_NAME = re.compile(r"[\w\- ]{1,50}")  # 作業フォルダの名前。「.」や「/」を入れさせない（外に出ない、.app を開かない）
-HOME = Path(__file__).resolve().parent.parent  # rudinex フォルダ（pyproject.toml があるところ）
-PART_FOLDERS = ("skills", "agents", "tools")  # 部品の置き場所（workspace の直下）。作業フォルダには選ばせない
-# サブエージェントの tools: の1つと model:。改行（や改行として読まれる文字）とカンマは断る。ほかの記号は引用符で囲んで書く
+PROJECT_FORM = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]")  # the rules for a Google Cloud project ID (6 to 30 characters)
+PLACEHOLDER_PROJECT = "your-project-id"  # the sample value in .env.example
+API_KEY_FORM = re.compile(r"[A-Za-z0-9._-]{10,300}")  # do not let newlines or symbols in (so another line cannot be written into .env)
+FOLDER_NAME = re.compile(r"[\w\- ]{1,50}")  # the work folder's name. Do not let "." or "/" in (so it cannot go outside, and does not open a .app)
+HOME = Path(__file__).resolve().parent.parent  # the rudinex folder (where pyproject.toml is)
+PART_FOLDERS = ("skills", "agents", "tools")  # where the parts live (directly under the workspace). Not allowed as a work folder
+# one item of a sub-agent's tools: and its model:. Newlines (and characters read as newlines) and commas are refused. Other symbols are written inside quotes
 TOOL_NAME = re.compile(r"[^\x00-\x1f\x7f\x85\u2028\u2029,]{1,100}")
 MODEL_NAME = re.compile(r"[^\x00-\x1f\x7f\x85\u2028\u2029]{1,100}")
-ICONS = WEB / "img" / "icons"  # 部品のアイコンの候補（選んでいない部品の絵は、画面が決める）
-OPENAI_AUTHS = ("api_key", "chatgpt")  # OpenAI へのつなぎ方
-# ChatGPT のログインから戻ってきたタブに出す、小さなページ（Rudinex の画面とは別。トークンは入れない）
+ICONS = WEB / "img" / "icons"  # candidates for part icons (the picture for a part that is not chosen is decided by the screen)
+OPENAI_AUTHS = ("api_key", "chatgpt")  # how to connect to OpenAI
+# a small page shown in the tab that comes back from the ChatGPT login (separate from Rudinex's screen. No token goes in)
 CALLBACK_PAGE = """<!doctype html>
 <html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rudinex</title><link rel="icon" href="/img/logo.png">
@@ -78,37 +78,37 @@ CALLBACK_PAGE = """<!doctype html>
 CONTENT_TYPES = {".png": "image/png", ".gif": "image/gif", ".svg": "image/svg+xml", ".webp": "image/webp"}
 
 
-_saving = threading.Lock()  # .env は「読んで、書き換えて、書く」。重なると、先に書いた行（API キーなど）が消える
+_saving = threading.Lock()  # .env is "read, change, write". If these overlap, the lines written first (the API key and so on) vanish
 
 
 def save_env(path: Path | None, **values: str) -> None:
-    """設定を、いまの起動に効かせ、.env にも書いて次の起動に残す（path が None なら書かない）。"""
+    """Make the settings take effect for the current run, and also write them to .env to keep them for the next startup (if path is None, do not write)."""
     with _saving:
         if path is not None and path.exists():
-            path.chmod(0o600)  # API キーが入るので、書く前に自分だけが読めるようにしておく（新しく作るときは最初から 600）
+            path.chmod(0o600)  # an API key goes in, so before writing, make it readable by the owner only (when newly created, it is 600 from the start)
         for key, value in values.items():
             os.environ[key] = value
             if path is not None:
                 set_key(path, key, value, quote_mode="never")
 
 
-# ［設定］が .env に書くキーとつなぎ方。シェルの環境変数より .env を優先する（起動し直すたびに、別のキーに戻らないように）
+# the keys and the connection that [Settings] writes to .env. .env takes priority over shell environment variables (so it does not go back to another key every time it is restarted)
 ENV_FIRST = ("GEMINI_API_KEY", "OPENAI_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_CLOUD_PROJECT", "RUDINEX_OPENAI_AUTH")
 
 
 def shown_project() -> str | None:
-    """画面に出すプロジェクト ID（秘密ではないので、全部を出す）。見本の値は、入れていないのと同じに扱う。"""
+    """The project ID shown on screen (not a secret, so all of it is shown). A sample value is treated the same as not entered."""
     project = os.getenv("GOOGLE_CLOUD_PROJECT")
     return project if project and project != PLACEHOLDER_PROJECT else None
 
 
 def load_env(path: Path) -> None:
-    """rudinex フォルダの .env を読む（画面の［設定］も、ここに書き込む）。"""
+    """Read the .env in the rudinex folder (the screen's [Settings] also write here)."""
     try:
         for name, value in dotenv_values(path).items():
             if value is not None and (name not in os.environ or (name in ENV_FIRST and value)):
                 os.environ[name] = value
-    except ValueError:  # UTF-8 でない、NUL がある（UTF-16 で保存した）
+    except ValueError:  # not UTF-8, or has a NUL (saved as UTF-16)
         raise SystemExit(both(f"{path} を読めません。文字コードを UTF-8 にして、保存し直してください。",
                               f"Cannot read {path}. Save it again with the UTF-8 encoding."))
 
@@ -118,15 +118,15 @@ def icon_names() -> list[str]:
 
 
 def home_dir() -> Path:
-    """.env と workspace を置くフォルダ。どこで起動しても rudinex フォルダを使う（見つからなければ、起動したフォルダ）。"""
+    """The folder where .env and the workspace are kept. The rudinex folder is used wherever it is started (if it cannot be found, the folder it was started in)."""
     return HOME if (HOME / "pyproject.toml").is_file() else Path.cwd()
 
 
 def open_in_os(path: Path, reveal: bool = False) -> None:
-    """作ったものを OS で開く。フォルダは Finder などで、HTML はブラウザで開く。
+    """Open what was made with the OS. A folder in Finder and so on, HTML in the browser.
 
-    reveal なら、開かずに Finder などで場所だけを見せる。
-    .command や .bat のようなファイルは、開くとそのまま実行されてしまうため。
+    With reveal, do not open it; only show where it is in Finder and so on.
+    Because a file like .command or .bat would be run as is when opened.
     """
     if not reveal and path.is_file():
         webbrowser.open(path.as_uri())
@@ -141,81 +141,81 @@ def open_in_os(path: Path, reveal: bool = False) -> None:
 
 
 class BusyError(Exception):
-    """AI が動いているので、いまはできない。"""
+    """The AI is running, so it cannot be done now."""
 
 
 class Session:
-    """1台のPCで1人が使う前提の、ただ1つの会話。指示が終わるたびにファイルに残し、起動したときに戻す（conversation.py）。"""
+    """The one and only conversation, assuming one person on one PC. It is saved to a file each time an instruction finishes, and restored at startup (conversation.py)."""
 
     def __init__(self, workspace: Path):
-        self.root = workspace  # workspace フォルダ。AGENTS.md と skills/ はいつもここから読む
-        self.workspace = workspace  # AI がファイルを触れるフォルダ（root か、その中のフォルダか、手元のプロジェクト）
+        self.root = workspace  # the workspace folder. AGENTS.md and skills/ are always read from here
+        self.workspace = workspace  # the folder the AI can touch files in (the root, a folder inside it, or a local project)
         self.history: list[dict] = []
-        self.earlier: list[dict] = []  # 縮める前のやりとり。チャットに出すためだけのもので、AI には送らない
+        self.earlier: list[dict] = []  # the exchange from before it was shortened. Only for showing in the chat; it is not sent to the AI
         self.totals = {"input": 0, "cached": 0, "output": 0, "thoughts": 0, "cost_usd": 0.0, "cost_known": True}
         self.settings = {
-            "confirm_write": True, "model": model_name(), "lang": current(),  # None：まだ選ばれていない（画面がブラウザの言語で選ぶ）
-            "limits": limits.from_env(),  # エージェントの上限（.env にあれば、その値）
+            "confirm_write": True, "model": model_name(), "lang": current(),  # None: not chosen yet (the screen chooses by the browser's language)
+            "limits": limits.from_env(),  # the agent's limits (the values in .env, if any)
         }
         self.stop = threading.Event()
         self.running = False
         self.last_context: dict | None = None
-        self.usage_log: list[dict] = []  # ステップごとのトークンと料金（画面を再読み込みしても表を描き直せるように）
-        self.turn = 0  # 何番目の指示か（指示ごとの料金の合計を出すため）
-        self.seq = 0  # 知らせの通し番号（再読み込みのとき、/state より前の知らせを見分けるため）
+        self.usage_log: list[dict] = []  # tokens and cost per step (so the table can be redrawn even after the screen is reloaded)
+        self.turn = 0  # which instruction this is (to total the cost per instruction)
+        self.seq = 0  # serial number of notices (on reload, to tell notices from before /state)
         self.subscribers: list[queue.Queue] = []
         self._lock = threading.Lock()
         self.approvals = Approvals(self.emit, self.stop)
-        self.restored: dict | None = None  # 前回の会話を読み込んだときの {saved_at, count, folder_missing}
-        self.broken: str | None = None  # 読めなかった会話のファイル（名前を変えて残したもの）
-        self.port: int | None = None  # 画面のポート（外のサーバーの道具に、Rudinex 自身を触らせないため）
-        self.seen = Seen()  # AI がこの会話で読んだもの（外のサーバーに渡す引数を見張る）
-        self.mcp = mcp_servers.Servers(self.emit, writable=self.writable, port=lambda: self.port)  # 作るだけでは、どのサーバーも動かない
-        self.sub: dict | None = None  # いま動いているサブエージェントの {name, icon}（再読み込みしても、部屋で寝た姿に戻らないように）
-        memory.start()  # 起動したときの業務日誌は信じる。このあと外で変わったら、人が確かめるまで台本に入れない
+        self.restored: dict | None = None  # {saved_at, count, folder_missing} for when the previous conversation was loaded
+        self.broken: str | None = None  # the conversation file that could not be read (the one that was renamed and kept)
+        self.port: int | None = None  # the screen's port (so that external server tools cannot be used to touch Rudinex itself)
+        self.seen = Seen()  # what the AI has read in this conversation (to watch the arguments passed to external servers)
+        self.mcp = mcp_servers.Servers(self.emit, writable=self.writable, port=lambda: self.port)  # just creating it does not start any server
+        self.sub: dict | None = None  # {name, icon} of the sub-agent running now (so that after a reload it does not go back to looking asleep in its room)
+        memory.start()  # trust the work journal as it was at startup. If it changes outside after this, it is not put in the system prompt until a person confirms it
         self._restore()
 
     def _restore(self) -> None:
-        """前回の作業フォルダと、そのフォルダの会話、最後に送った中身の内訳を戻す。"""
+        """Restore the last work folder, that folder's conversation, and the breakdown of what was last sent."""
         try:
             moved = conversation.migrate(self.root, self.folders())
             if moved:
                 folders.set_last(self.root, moved.resolve())
-        except OSError:  # 移せなくても、起動は止めない
+        except OSError:  # startup is not stopped even if it cannot be moved
             pass
         self.workspace, missing = self._last_folder()
         self._enter(conversation.load(self.root, self.workspace), missing)
 
     def _last_folder(self) -> tuple[Path, str]:
-        """最後に使った作業フォルダと、戻れなかったときのその名前（消された、選べなくなった、一覧から外した）。"""
+        """The last work folder used, and its name if we could not go back to it (deleted, no longer choosable, removed from the list)."""
         saved = folders.last(self.root)
         last = Path(saved)
         if not saved or last == self.root.resolve():
             return self.root, ""
         if last.parent == self.root.resolve() and last.name in self.folders():
             return self.root / last.name, ""
-        if any(p["path"] == saved for p in folders.projects()):  # 人が確かめたものだけ
+        if any(p["path"] == saved for p in folders.projects()):  # only ones a person has confirmed
             try:
-                if folders.still(last, root=self.root):  # 選んだあとでリンクに変わっていたら、戻さない
+                if folders.still(last, root=self.root):  # if it has turned into a link since it was chosen, do not restore it
                     return last, ""
             except OSError:
                 pass
         return self.root, last.name
 
     def _enter(self, data: dict, missing: str = "") -> None:
-        """読み込んだ会話を、いまの会話にする。手元のプロジェクトなら、守りを強くする。"""
+        """Make the loaded conversation the current conversation. For a local project, strengthen the guards."""
         self.broken = data["broken"]
         self.history, self.earlier, self.last_context = data["history"], data["earlier"], data["context"]
-        missing = missing or (data["folder"] if self.workspace == self.root else "")  # 前の形で、そのフォルダがもうない
+        missing = missing or (data["folder"] if self.workspace == self.root else "")  # in the old form, that folder no longer exists
         count = len(self.earlier) + len(self.history)
         self.restored = {"saved_at": data["saved_at"], "count": count, "folder_missing": missing} if count or missing else None
         self.approvals.ask_commands = self.outside
         self._remember()
-        if self.outside:  # workspace でゆるめた守りを、手元のプロジェクトに持ち込まない
+        if self.outside:  # do not carry guards relaxed in the workspace over to a local project
             self.settings["confirm_write"] = True
 
     def _remember(self) -> None:
-        """読んだものの記録を、残っている会話から作り直す。"""
+        """Rebuild the record of what was read from the remaining conversation."""
         self.seen.clear()
         for h in self.earlier + self.history:
             if h["role"] == "user" and not h.get("summary"):
@@ -227,32 +227,32 @@ class Session:
                               h["result"], server)
 
     def writable(self) -> list[Path]:
-        """AI が書き換えられる場所（workspace と、手元のプロジェクト）。ここのプログラムをつなぐときは、人に知らせる。"""
+        """The places the AI can rewrite (the workspace and local projects). When programs here are connected, the person is told."""
         return [folders.real(self.root), *(Path(p["path"]) for p in folders.projects())]
 
     def _write(self) -> None:
         conversation.save(self.root, folder=self.workspace, earlier=self.earlier, history=self.history, context=self.last_context)
 
     def save(self) -> None:
-        """会話をファイルに残す。書けなくても AI は止めず、画面に知らせる。"""
+        """Save the conversation to a file. Even if it cannot be written, the AI is not stopped, and the screen is told."""
         try:
             self._write()
-        except (OSError, ValueError) as e:  # ValueError：UTF-8 で書けない文字がある（ここで落ちると「実行中」のまま戻らない）
+        except (OSError, ValueError) as e:  # ValueError: there is a character that cannot be written in UTF-8 (if we crash here, it stays "running" and never returns)
             why = getattr(e, "strerror", None) or type(e).__name__
             self.emit("error", {"agent": "main", "message": t(f"会話を保存できませんでした（{why}）。起動し直すと、この会話は戻りません。",
                                                               f"Could not save the conversation ({why}). If you restart, this conversation will not come back.")})
 
     @property
     def outside(self) -> bool:
-        """手元のプロジェクト（workspace の外のフォルダ）を触っているか。"""
-        return self.workspace != self.root and self.root not in self.workspace.parents  # リンクをたどらない（選んだときのまま）
+        """Whether it is touching a local project (a folder outside the workspace)."""
+        return self.workspace != self.root and self.root not in self.workspace.parents  # do not follow links (as it was when chosen)
 
     def folder_name(self) -> str:
-        """workspace の中で選んだフォルダの名前。workspace そのものと、手元のプロジェクトのときは空。"""
+        """The name of the folder chosen inside the workspace. Empty for the workspace itself and for a local project."""
         return "" if self.workspace == self.root or self.outside else self.workspace.name
 
     def begin(self) -> bool:
-        """「実行中」を確保する（別のタブの指示と重ならないように）。もう実行中なら False。"""
+        """Claim "running" (so it does not overlap with an instruction from another tab). False if it is already running."""
         with self._lock:
             if self.running:
                 return False
@@ -260,9 +260,9 @@ class Session:
             return True
 
     def switch(self, target: Path) -> None:
-        """作業フォルダを変える。いまの会話を保存し、変えた先の会話に切り替える。
+        """Change the work folder. Save the current conversation and switch to the conversation at the new folder.
 
-        先に保存と読み込みを済ませ、全部できたら変える（保存に失敗したら、変えずに OSError。会話が消えないように）。
+        Finish saving and loading first, and change only when everything is done (if saving fails, raise OSError without changing, so the conversation is not lost).
         """
         if not self.begin():
             raise BusyError
@@ -282,7 +282,7 @@ class Session:
         self.emit("folder", {"agent": "main"})
 
     def emit(self, event: str, data: dict) -> None:
-        """知らせを、つながっている画面すべてに配る。"""
+        """Deliver the notice to every connected screen."""
         if event == "usage":
             data = {**data, "turn": self.turn}
             self.usage_log.append(data)
@@ -303,7 +303,7 @@ class Session:
             self._broadcast("totals", self.totals_view())
 
     def _broadcast(self, event: str, data: dict) -> None:
-        with self._lock:  # 番号を振る順と、画面に届く順をそろえる
+        with self._lock:  # so that the order of numbering and the order of arrival at the screen match
             self.seq += 1
             message = json.dumps({"event": event, "data": data, "seq": self.seq}, ensure_ascii=False, default=str)
             for q in self.subscribers:
@@ -325,7 +325,7 @@ class Session:
         return {**self.totals, "cost_jpy": self.totals["cost_usd"] * USD_TO_JPY if known else None}
 
     def start(self, text: str) -> bool:
-        """エージェントを別スレッドで動かす。すでに動いていれば False。"""
+        """Run the agent in a separate thread. False if it is already running."""
         with self._lock:
             if self.running:
                 return False
@@ -340,7 +340,7 @@ class Session:
                 settings=self.settings, auto=auto)
 
     def start_compact(self) -> HTTPStatus:
-        """［今すぐ縮める］：会話を要約1つに縮める。指示1つとして数える（指示ごとの料金のまとめがずれないように）。"""
+        """[Shorten now]: shorten the conversation into one summary. Counted as one instruction (so the cost totals per instruction do not drift)."""
         with self._lock:
             if self.running:
                 return HTTPStatus.CONFLICT
@@ -355,7 +355,7 @@ class Session:
     def _run_compact(self) -> None:
         try:
             self._compact(auto=False)
-        except Exception as e:  # 想定外のエラーでも、画面が固まらないようにする
+        except Exception as e:  # even for an unexpected error, do not let the screen freeze
             self.emit("error", {"agent": "main", "message": t(f"想定外のエラー: {type(e).__name__}: {e}",
                                                               f"Unexpected error: {type(e).__name__}: {e}")})
         finally:
@@ -364,52 +364,52 @@ class Session:
             self.emit("idle", {"agent": "main"})
 
     def _project(self) -> dict | None:
-        """手元のプロジェクトのとき、台本に入れるもの。AGENTS.md は、人が従わせると決めた中身のままのときだけ入れる。"""
+        """For a local project, what goes into the system prompt. AGENTS.md goes in only while it is still the content a person decided to make it follow."""
         if not self.outside:
             return None
         rules = folders.rules(self.workspace)
-        if rules and rules["decided"] is None:  # まだ決めていないか、決めたあとで変わった
+        if rules and rules["decided"] is None:  # not decided yet, or it changed after it was decided
             self.emit("rules_changed", {"agent": "main", "name": self.workspace.name, "error": rules["error"]})
         return {"name": self.workspace.name, "agents_md": rules["text"] if rules and rules["decided"] else ""}
 
     def _run(self, text: str) -> None:
         try:
-            # 会話の部分がしきいを超えていたら、指示を送る前に縮める（失敗しても、指示はそのまま動かす）
+            # if the conversation part is over the threshold, shorten it before sending the instruction (even if that fails, run the instruction as is)
             if can_compact(self.history) and conversation_tokens(self.last_context) >= limits.get(self.settings, "compact_tokens"):
                 self._compact(auto=True)
-                self.save()  # 要約を払ったので、指示の途中で止められても残るように、ここで書く（会話は要約1つで、組は崩れていない）
-            self.mcp.refresh(self.stop)  # 説明文が変わった道具を、渡さないように
+                self.save()  # the summary has been paid for, so write it here so it stays even if the instruction is stopped midway (the conversation is one summary, and the pairs are not broken)
+            self.mcp.refresh(self.stop)  # so that tools whose descriptions changed are not handed over
             run_agent(
                 text, self.history, emit=self.emit, approvals=self.approvals,
                 settings=self.settings, stop=self.stop, workspace=self.workspace, rules=self.root, project=self._project(),
                 mcp=self.mcp, seen=self.seen,
             )
-        except Exception as e:  # 想定外のエラーでも、画面が固まらないようにする
+        except Exception as e:  # even for an unexpected error, do not let the screen freeze
             self.emit("error", {"agent": "main", "message": t(f"想定外のエラー: {type(e).__name__}: {e}",
                                                               f"Unexpected error: {type(e).__name__}: {e}")})
         finally:
-            self.save()  # 「実行中」を外す前に書く（外したあとだと、リセットと重なるため）
+            self.save()  # write before clearing "running" (if after, it would overlap with a reset)
             self.running = False
             self.emit("idle", {"agent": "main"})
 
     def reset(self) -> None:
-        """会話を消して、資料の束を空にする。全て許可も元に戻す。"""
+        """Clear the conversation and empty the context. Also put [Allow all] back."""
         self.approvals.allow_all(False)
         self.history.clear()
         self.earlier.clear()
         self.last_context = None
         self.restored = self.broken = None
         self.seen.clear()
-        self.save()  # 保存した会話も空にする
+        self.save()  # also empty the saved conversation
         self.emit("reset", {"agent": "main"})
 
     def fit_model(self) -> None:
-        """つなぎ方を変えたあと、選んでいたモデルが選べなくなっていたら、既定のモデルに戻す。"""
+        """After the connection is changed, if the chosen model can no longer be chosen, go back to the default model."""
         if self.settings["model"] not in available_models():
             self.settings["model"] = model_name()
 
     def folders(self) -> list[str]:
-        """作業フォルダに選べる、workspace の中のフォルダ（skills/ と、外を指すリンクは除く）。"""
+        """Folders inside the workspace that can be chosen as the work folder (excluding skills/ and links that point outside)."""
         return sorted(
             p.name for p in self.root.iterdir()
             if p.is_dir() and not p.is_symlink() and FOLDER_NAME.fullmatch(p.name) and p.name.casefold() not in PART_FOLDERS
@@ -421,7 +421,7 @@ class Session:
         return [{"path": p, "label": names[p], "missing": not os.path.isdir(p)} for p in paths]
 
     def project_view(self) -> dict | None:
-        """いまの手元のプロジェクト（workspace のときは None）。AGENTS.md の中身は入れない。"""
+        """The current local project (None for the workspace). The content of AGENTS.md is not included."""
         if not self.outside:
             return None
         path = str(self.workspace)
@@ -430,14 +430,14 @@ class Session:
                 "git": folders.has_git(self.workspace), "agents_md": {k: v for k, v in rules.items() if k != "text"} if rules else None}
 
     def memory_view(self) -> dict:
-        """部屋の札に出す、業務日誌の項目の数と、Rudinex の外で変わったか。"""
+        """The number of work journal entries shown on the room's sign, and whether it changed outside Rudinex."""
         view = memory.view(limits.get(self.settings, "memory_chars"))
         return {"entries": view["entries"], "changed": view["changed"]}
 
     def state(self) -> dict:
-        """画面を描き直すための、今の状態のすべて。"""
+        """Everything about the current state, for redrawing the screen."""
         with self._lock:
-            seq = self.seq  # 最初に読む。これより後の番号の知らせは、画面がこのあと足し込む
+            seq = self.seq  # read first. The screen adds notices numbered after this later
         history = [{k: v for k, v in h.items() if k != "raw"} for h in self.history]
         return {
             "history": history,
@@ -446,7 +446,7 @@ class Session:
             "broken": self.broken,
             "totals": self.totals_view(),
             "settings": self.settings,
-            "limits_table": limits.table(),  # 上限の入力欄を作るための、名前・単位・範囲
+            "limits_table": limits.table(),  # the names, units, and ranges for building the limits input fields
             "running": self.running,
             "sub": self.sub,
             "pending_approvals": self.approvals.pending(),
@@ -455,9 +455,9 @@ class Session:
             "turn": self.turn,
             "seq": seq,
             "models": available_models(),
-            "makers": {m: maker(m) for m in available_models()},  # モデルの会社（画面でまとめて並べるため）
-            "auth": {"method": auth_method(), "key_hint": key_hint(), "project": shown_project(), "openai_key_hint": openai_key_hint(),  # キーそのものは返さない
-                     "openai_method": openai_auth(), "chatgpt": chatgpt.status()},  # ChatGPT はログインの有無と隠したメールだけ
+            "makers": {m: maker(m) for m in available_models()},  # the model vendors (so the screen can group them)
+            "auth": {"method": auth_method(), "key_hint": key_hint(), "project": shown_project(), "openai_key_hint": openai_key_hint(),  # do not return the key itself
+                     "openai_method": openai_auth(), "chatgpt": chatgpt.status()},  # for ChatGPT, only whether logged in and the masked email
             "price_pages": {m: price_page(m) for m in available_models()},
             "allow_all": self.approvals.all_allowed,
             "root_name": self.root.name,
@@ -474,24 +474,24 @@ class Session:
 class Handler(BaseHTTPRequestHandler):
     server: "RudinexServer"
 
-    def log_message(self, format, *args):  # アクセスのたびにログを出さない
+    def log_message(self, format, *args):  # do not log on every access
         pass
 
-    # ── 共通の確認 ──
+    # ── Shared checks ──
 
-    answered = False  # 返事を送り始めたか
+    answered = False  # whether the reply has started to be sent
 
     def send_response(self, *args) -> None:
         self.answered = True
         super().send_response(*args)
 
     def _answer(self, handle) -> None:
-        """要求を処理する。想定外のエラーでも、返事はする（返事をせずに切ると、画面は「つながらない」と取り違える）。"""
+        """Handle the request. Even for an unexpected error, a reply is sent (if the connection were cut without a reply, the screen would mistake it for "cannot connect")."""
         self.answered = False
         try:
             handle()
         except ConnectionError:
-            pass  # 画面が閉じられた
+            pass  # the screen was closed
         except Exception as e:
             if self.answered:
                 raise
@@ -509,7 +509,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.headers.get("Host", "") in self.server.allowed_hosts
 
     def _token_ok(self, token: str | None) -> bool:
-        # バイト列で比べる（文字列のままだと、英数字以外が来たときに compare_digest がエラーになる）
+        # compare as bytes (as strings, compare_digest raises an error when non-alphanumeric characters come)
         return token is not None and hmac.compare_digest(token.encode(), self.server.token.encode())
 
     def _send(self, status: int, body: bytes = b"", content_type: str = "text/plain; charset=utf-8") -> None:
@@ -545,7 +545,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/auth/callback":
             return self._callback(url.query)
         if url.path == "/events":
-            # EventSource は独自ヘッダーを付けられないので、SSE だけはトークンをクエリで受け取る
+            # EventSource cannot add custom headers, so only for SSE the token is received in the query
             if not self._token_ok(parse_qs(url.query).get("token", [None])[0]):
                 return self._send(HTTPStatus.FORBIDDEN, forbidden_text())
             return self._events()
@@ -568,7 +568,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(HTTPStatus.NOT_FOUND)
 
     def _memory(self, path: str, body: dict) -> None:
-        """人が業務日誌を保存する（/memory）か、Rudinex の外で変わった中身を確かめて使う（/memory/accept）。"""
+        """A person saves the work journal (/memory), or confirms and uses content that changed outside Rudinex (/memory/accept)."""
         text, sha = body.get("text"), body.get("sha256")
         if not isinstance(sha, str) or (path == "/memory" and not isinstance(text, str)):
             return self._send(HTTPStatus.BAD_REQUEST, t("text と sha256 は文字で送ってください", "Send text and sha256 as strings").encode())
@@ -581,7 +581,7 @@ class Handler(BaseHTTPRequestHandler):
         return self._json({"ok": True})
 
     def _parts_list(self, kind: str) -> None:
-        """部品の一覧と中身。workspace の直下から読む（作業フォルダを変えても同じものを使う）。"""
+        """The list of parts and their content. Read from directly under the workspace (the same ones are used even if the work folder changes)."""
         root, outside = self.server.session.root, self.server.session.mcp
         if kind == "skills":
             skills = load_skills(root).values()
@@ -590,19 +590,19 @@ class Handler(BaseHTTPRequestHandler):
         if kind == "agents":
             subs = sub_tools(root) + outside.declarations()
             known, models = [d["name"] for d in subs], available_models()
-            every = [d["name"] for d in DECLARATIONS if d["name"] not in PARENT_ONLY] + list(custom_tools(root)) + outside.names()  # オフのものも含む
+            every = [d["name"] for d in DECLARATIONS if d["name"] not in PARENT_ONLY] + list(custom_tools(root)) + outside.names()  # including the ones that are off
             items = []
             for name, a in load_agents(root).items():
                 mapped, unknown = map_tools(a["tools"], known)
-                off = [t for t in unknown if map_tools([t], every)[0]]  # 道具はあるが、オフになっている
+                off = [t for t in unknown if map_tools([t], every)[0]]  # the tool exists, but it is off
                 items.append({
                     "name": name, **{k: a[k] for k in ("description", "body", "icon", "tools", "model")},
-                    "mapped": mapped if a["tools"] else known,  # 実際に渡す道具（tools: がなければ、すべて）
-                    "unknown_tools": [t for t in unknown if t not in off],  # Rudinex にない道具（使わない）
-                    "off_tools": off,  # ［ツール］でオフにした道具（使わない）
-                    # 名前ごとの読み替え（Read → read_file、Grep → None）。画面が、もとの名前のまま保存できるように
+                    "mapped": mapped if a["tools"] else known,  # the tools actually handed over (all of them, if there is no tools:)
+                    "unknown_tools": [t for t in unknown if t not in off],  # tools Rudinex does not have (not used)
+                    "off_tools": off,  # tools turned off in [Tools] (not used)
+                    # the reading per name (Read -> read_file, Grep -> None). So the screen can save with the original name as is
                     "tool_map": {t: (map_tools([t], known)[0] or [None])[0] for t in a["tools"]},
-                    "model_ok": not a["model"] or a["model"] in models,  # 選べないモデルなら、親と同じモデルで動く
+                    "model_ok": not a["model"] or a["model"] in models,  # if it is a model that cannot be chosen, it runs with the same model as the parent
                 })
             tools = [{"name": d["name"], "description": d["description"]} for d in subs]
             return self._json({"items": items, "icons": icon_names(), "tools": tools, "models": models})
@@ -612,13 +612,13 @@ class Handler(BaseHTTPRequestHandler):
 
     @staticmethod
     def _tool_items(root: Path) -> list[dict]:
-        """最初からある道具（変えた説明とオン・オフ）と、新しい道具。declaration は AI に届く説明書。"""
+        """The built-in tools (with changed descriptions and on/off) and new tools. declaration is the manual that reaches the AI."""
         overrides, items = load_builtin(root), []
         for d in DECLARATIONS:
             change = overrides.get(d["name"], {})
             items.append({
                 "name": d["name"], "kind": "builtin",
-                "description": change.get("description", ""), "default_description": d["description"],  # 空なら元の説明
+                "description": change.get("description", ""), "default_description": d["description"],  # if empty, the original description
                 "enabled": change.get("enabled", True),
                 "parameters": {k: v["description"] for k, v in d["parameters"]["properties"].items()},
                 "command": "", "icon": BUILTIN_ICONS.get(d["name"], DEFAULT_TOOL_ICON),
@@ -633,13 +633,13 @@ class Handler(BaseHTTPRequestHandler):
 
     @staticmethod
     def _mcp_items(servers: mcp_servers.Servers) -> list[dict]:
-        """いま AI に渡している、外のサーバー（MCP）の道具。見るだけで、変えるのは部屋の MCP から。"""
+        """The tools of external servers (MCP) now handed to the AI. View only; changes are made from the MCP in the room."""
         return [{"name": d["name"], "kind": "mcp", "description": "", "default_description": "", "enabled": True, "parameters": {}, "command": "",
                  "icon": MCP_ICON, "declaration": d, **(servers.owner(d["name"]) or {})} for d in servers.declarations()]
 
     def _image(self, name: str) -> None:
         try:
-            path = resolve_in_workspace(WEB / "img", name)  # 作業場の外に出さない仕組みを、画像フォルダにも使う
+            path = resolve_in_workspace(WEB / "img", name)  # use the mechanism that keeps things from going outside the work area for the image folder too
         except SandboxError:
             return self._send(HTTPStatus.NOT_FOUND)
         if not path.is_file():
@@ -647,7 +647,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, path.read_bytes(), CONTENT_TYPES.get(path.suffix, "application/octet-stream"))
 
     def _events(self) -> None:
-        """SSE：つながっている間、知らせを「data: …」の行で流し続ける。"""
+        """SSE: while connected, keep streaming notices as "data: ..." lines."""
         q: queue.Queue = queue.Queue()
         session = self.server.session
         session.subscribe(q)
@@ -661,10 +661,10 @@ class Handler(BaseHTTPRequestHandler):
                     message = q.get(timeout=15)
                     self.wfile.write(f"data: {message}\n\n".encode())
                 except queue.Empty:
-                    self.wfile.write(b": ping\n\n")  # つながっているかの確認
+                    self.wfile.write(b": ping\n\n")  # a check that the connection is alive
                 self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError, OSError):
-            pass  # 画面が閉じられた
+            pass  # the screen was closed
         finally:
             session.unsubscribe(q)
 
@@ -688,7 +688,7 @@ class Handler(BaseHTTPRequestHandler):
             if session.outside and not folders.still(session.workspace, root=session.root) and os.path.isdir(session.workspace):
                 return self._send(HTTPStatus.CONFLICT, t("作業フォルダが、選んだときと変わりました（リンクに変わったなど）。作業フォルダを選び直してください",
                                                          "The work folder has changed since you chose it (for example, it became a link). Choose the work folder again").encode())
-            if not os.path.isdir(session.workspace):  # 消された、外付けのディスクが外れた（書き込みで、空のフォルダを作り直さないように）
+            if not os.path.isdir(session.workspace):  # deleted, or the external disk was removed (so a write does not recreate an empty folder)
                 return self._send(HTTPStatus.CONFLICT, t("作業フォルダが見つかりません。消されたか、ディスクが外れているかもしれません。作業フォルダを選び直してください",
                                                          "The work folder was not found. It may have been deleted, or its disk may be disconnected. Choose the work folder again").encode())
             if not session.start(text):
@@ -699,7 +699,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True})
         if path == "/stop":
             session.stop.set()
-            session.approvals.cancel_all()  # 承認待ちは「拒否」で解く
+            session.approvals.cancel_all()  # approvals still waiting are resolved by "deny"
             return self._json({"ok": True})
         if path == "/reset":
             if not session.begin():
@@ -716,7 +716,7 @@ class Handler(BaseHTTPRequestHandler):
             if status == HTTPStatus.BAD_REQUEST:
                 return self._send(status, t("縮める会話がありません", "There is no conversation to compact").encode())
             return self._json({"ok": True})
-        if path in ("/memory", "/memory/accept"):  # AI が動いている間も受け付ける（効くのは次の指示から）
+        if path in ("/memory", "/memory/accept"):  # also accepted while the AI is running (it takes effect from the next instruction)
             return self._memory(path, body)
         if path == "/settings":
             return self._settings(body)
@@ -752,7 +752,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._mcp(path[len("/mcp/"):], body)
         self._send(HTTPStatus.NOT_FOUND)
 
-    # ── 外のサーバー（MCP） ──
+    # ── External servers (MCP) ──
 
     def _mcp_config(self, body: dict) -> dict:
         if body.get("sample") is True:
@@ -763,14 +763,14 @@ class Handler(BaseHTTPRequestHandler):
         return mcp_servers.parse(*fields)
 
     def _mcp(self, action: str, body: dict) -> None:
-        """外のサーバーを確かめる・足す・つなぐ・切る・外す、渡す道具を選ぶ。変えるものは、AI が動いている間は断る。"""
+        """Check, add, connect, disconnect, and remove external servers, and choose the tools to hand over. Changes are refused while the AI is running."""
         session = self.server.session
         actions = {"look": None, "add": self._mcp_add, "on": self._mcp_on, "last": lambda s, b: s.connect_last(),
                    "remove": lambda s, b: s.remove(str(b.get("name", ""))), "tools": self._mcp_tools}
         if action not in actions:
             return self._send(HTTPStatus.NOT_FOUND)
         try:
-            if action == "look":  # 見るだけ。何も変えない
+            if action == "look":  # look only. Change nothing
                 return self._json(mcp_servers.look(self._mcp_config(body), writable=session.writable(), port=session.port))
             if not session.begin():
                 return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、MCP のサーバーと道具を変えられません",
@@ -803,9 +803,9 @@ class Handler(BaseHTTPRequestHandler):
         servers.choose(str(body.get("name", "")), tools)
 
     def _parts_save(self, path: str, body: dict) -> None:
-        """部品を作る・書き換える（skills、agents）、消す（skills/delete、agents/delete）。
+        """Create or rewrite parts (skills, agents), and delete them (skills/delete, agents/delete).
 
-        AI が動いている間も受け付ける。効くのは次の指示から（システムプロンプトは指示ごとに組み立て直すため）。
+        Accepted even while the AI is running. It takes effect from the next instruction (because the system prompt is rebuilt for each instruction).
         """
         session = self.server.session
         bad = lambda text: self._send(HTTPStatus.BAD_REQUEST, text.encode())  # noqa: E731
@@ -854,7 +854,7 @@ class Handler(BaseHTTPRequestHandler):
         return self._json({"ok": True})
 
     def _folder(self, body: dict) -> None:
-        """作業フォルダを変える。name が空なら workspace そのもの。create なら新しく作る。"""
+        """Change the work folder. If name is empty, the workspace itself. With create, make it new."""
         session = self.server.session
         bad = lambda text: self._send(HTTPStatus.BAD_REQUEST, text.encode())  # noqa: E731
         if session.running:
@@ -863,11 +863,11 @@ class Handler(BaseHTTPRequestHandler):
         name = str(body.get("name") or "").strip()
         target = session.root
         if name:
-            if not FOLDER_NAME.fullmatch(name) or name.casefold() in PART_FOLDERS:  # casefold：toolſ も tools とみなす
+            if not FOLDER_NAME.fullmatch(name) or name.casefold() in PART_FOLDERS:  # casefold: toolſ is also treated as tools
                 return bad(t("フォルダの名前に使えるのは、文字と数字と「-」「_」と空白です（50文字まで）",
                              "A folder name may use letters, digits, \"-\", \"_\" and spaces (up to 50 characters)"))
             try:
-                target = resolve_in_workspace(session.root, name)  # リンクで外を指していたら、ここで弾く
+                target = resolve_in_workspace(session.root, name)  # if it points outside through a link, reject it here
             except SandboxError:
                 return bad(t("そのフォルダは選べません", "That folder cannot be chosen"))
             if target.parent != session.root.resolve():
@@ -880,11 +880,11 @@ class Handler(BaseHTTPRequestHandler):
                                  "Could not create that folder (a file with the same name may exist)"))
             elif not target.is_dir():
                 return bad(t("そのフォルダはありません", "That folder does not exist"))
-            target = session.root / folders.real(target).name  # ディスク上の表記にそろえる（Weather と打っても、weather の会話に）
+            target = session.root / folders.real(target).name  # match the spelling on disk (even if Weather is typed, it goes to the weather conversation)
         return self._switch(target)
 
     def _switch(self, target: Path) -> None:
-        """作業フォルダを変えて、答えを返す。前のフォルダのファイルはもう触れないので、会話もそのフォルダのものに切り替わる。"""
+        """Change the work folder and return the answer. Files of the previous folder can no longer be touched, so the conversation also switches to that folder's."""
         session = self.server.session
         if target != session.workspace:
             try:
@@ -898,10 +898,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(HTTPStatus.INTERNAL_SERVER_ERROR, text.encode())
         return self._json({"ok": True, "folder": session.folder_name()})
 
-    # ── 手元のプロジェクト（workspace の外のフォルダ） ──
+    # ── Local projects (folders outside the workspace) ──
 
     def _checked(self, path) -> Path | None:
-        """選んでよいフォルダなら、その場所。だめなら、理由を返して None。"""
+        """If it is a folder that may be chosen, its location. If not, return the reason and None."""
         try:
             return folders.check(path if isinstance(path, str) else "", root=self.server.session.root)
         except folders.FolderError as e:
@@ -909,7 +909,7 @@ class Handler(BaseHTTPRequestHandler):
             return None
 
     def _look(self, body: dict) -> None:
-        """選ぶ前に、中身を見せる（何も変えない）。"""
+        """Show the content before choosing (changes nothing)."""
         path = self._checked(body.get("path"))
         if path is None:
             return None
@@ -917,7 +917,7 @@ class Handler(BaseHTTPRequestHandler):
         return self._json({"path": str(path), "name": path.name, "git": folders.has_git(path), "known": known, "agents_md": folders.rules(path)})
 
     def _project_folder(self, body: dict) -> None:
-        """手元のプロジェクトを作業フォルダにする。初めてなら、人が確かめた印（confirm）と、AGENTS.md に従わせるかが要る。"""
+        """Make a local project the work folder. The first time, it needs the mark that a person confirmed (confirm) and whether to make it follow AGENTS.md."""
         session = self.server.session
         if session.running:
             return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、作業フォルダを変えられません",
@@ -931,12 +931,12 @@ class Handler(BaseHTTPRequestHandler):
         if rules and not rules["error"] and (rules["decided"] is None or "agents_md" in body):
             if not self._decide(path, rules, body.get("agents_md")):
                 return None
-            if path == session.workspace:  # フォルダは変わらないので、決めたことだけを画面に知らせる
+            if path == session.workspace:  # the folder does not change, so only tell the screen what was decided
                 session.emit("folder", {"agent": "main"})
         return self._switch(path)
 
     def _decide(self, path: Path, rules: dict | None, decision) -> bool:
-        """AGENTS.md に従わせるかを覚える。人が見た中身（SHA-256）と、いまの中身がちがえば断る。"""
+        """Remember whether to make it follow AGENTS.md. Refuse if the content a person saw (SHA-256) differs from the current content."""
         decision = decision if isinstance(decision, dict) else {}
         if not rules or not rules["sha256"] or decision.get("sha256") != rules["sha256"]:
             self._send(HTTPStatus.CONFLICT, t("AGENTS.md が変わったか、まだ決めていません。中身を見て、決めてください",
@@ -955,7 +955,7 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def _rules(self, body: dict) -> None:
-        """いまの手元のプロジェクトの AGENTS.md に、従わせるかを決め直す。"""
+        """Decide again whether to make the current local project's AGENTS.md followed."""
         session = self.server.session
         if not session.outside:
             return self._send(HTTPStatus.BAD_REQUEST, t("手元のプロジェクトを選んでいるときだけ、決められます",
@@ -965,11 +965,11 @@ class Handler(BaseHTTPRequestHandler):
                                                      "The work folder is missing or has changed since you chose it. Choose it again").encode())
         if not self._decide(session.workspace, folders.rules(session.workspace), body):
             return None
-        session.emit("folder", {"agent": "main"})  # ほかのタブのドアの説明も、描き直す
+        session.emit("folder", {"agent": "main"})  # redraw the door descriptions in other tabs too
         return self._json({"ok": True})
 
     def _forget(self, body: dict) -> None:
-        """一覧から外す。いまのフォルダなら workspace に戻る。会話のファイルは残す（もう一度選べば、続きから話せる）。"""
+        """Remove it from the list. If it is the current folder, go back to the workspace. The conversation file is kept (if chosen again, you can continue where you left off)."""
         session, path = self.server.session, body.get("project")
         if not isinstance(path, str):
             return self._send(HTTPStatus.BAD_REQUEST, t("どのフォルダかが分かりません", "Unknown folder").encode())
@@ -987,7 +987,7 @@ class Handler(BaseHTTPRequestHandler):
         return self._json({"ok": True})
 
     def _pick(self, body: dict) -> None:
-        """OS の、フォルダを選ぶ窓を開き、選ぶまで待つ。窓は1つだけ。"""
+        """Open the OS's folder-choosing window and wait until a folder is chosen. Only one window at a time."""
         if not self.server.pick_lock.acquire(blocking=False):
             return self._send(HTTPStatus.CONFLICT, t("フォルダを選ぶ窓が、もう開いています（ほかの窓の後ろかもしれません）",
                                                      "The folder picker is already open (it may be behind another window)").encode())
@@ -1001,12 +1001,12 @@ class Handler(BaseHTTPRequestHandler):
         return self._json({"path": str(path)} if path else {"cancelled": True})
 
     def _open(self, body: dict) -> None:
-        """作業フォルダか、その中のファイルを OS で開く。"""
+        """Open the work folder, or a file inside it, with the OS."""
         session = self.server.session
         path = body.get("path")
         try:
             if not path:
-                target, reveal = session.workspace, session.outside  # 手元のプロジェクトは、開かずに場所だけを見せる
+                target, reveal = session.workspace, session.outside  # for a local project, do not open it; only show where it is
             else:
                 target = resolve_in_workspace(session.workspace, str(path))
                 if not target.exists():
@@ -1021,20 +1021,20 @@ class Handler(BaseHTTPRequestHandler):
         return self._json({"ok": True})
 
     def _callback(self, query: str) -> None:
-        """ChatGPT のログインから、ブラウザが戻ってきたところ。結果を小さなページで見せ、Rudinex の画面にも知らせる。"""
+        """Where the browser comes back to from the ChatGPT login. Show the result on a small page, and tell Rudinex's screen too."""
         result = chatgpt.finish_login({k: v[0] for k, v in parse_qs(query).items()})
-        if result["ok"] and result["plan"]:  # ログインしたら、そのまま ChatGPT のプランで動かす（API キーを保存したときと同じ）
+        if result["ok"] and result["plan"]:  # once logged in, run on the ChatGPT plan as is (same as when an API key is saved)
             save_env(self.server.env_path, RUDINEX_OPENAI_AUTH="chatgpt")
             self.server.session.fit_model()
-        if result["message"] != chatgpt.NOT_OURS:  # 合わない戻り（タブの読み込み直しなど）で、画面の知らせを上書きしない
+        if result["message"] != chatgpt.NOT_OURS:  # a return that does not match (such as a tab reload) must not overwrite the screen's notice
             self.server.session.emit("chatgpt_login", {"agent": "main", **result})
         self._send(200, CALLBACK_PAGE.format(lang=t("ja", "en"), message=html.escape(result["message"])).encode(), "text/html; charset=utf-8")
 
     def _settings(self, body: dict) -> None:
-        """設定を変える。先に全部を確かめてから変える（途中まで変わった状態を残さない）。"""
+        """Change the settings. Check everything first, then change (do not leave a half-changed state)."""
         session, env_path = self.server.session, self.server.env_path
         bad = lambda text: self._send(HTTPStatus.BAD_REQUEST, text.encode())  # noqa: E731
-        if "model" in body and body["model"] not in available_models():  # 決めたモデル以外は受け付けない
+        if "model" in body and body["model"] not in available_models():  # accept nothing but the models that were decided
             return bad(t("そのモデルは選べません", "That model is not available"))
         lang, key, auth, openai_key = body.get("lang"), body.get("api_key"), body.get("auth"), body.get("openai_key")
         openai_method = body.get("openai_auth")
@@ -1043,7 +1043,7 @@ class Handler(BaseHTTPRequestHandler):
             return bad(t("その言語は選べません", "That language is not available"))
         new_limits = None
         if "limits" in body:
-            if session.running:  # 動いている途中で変わると、どこから効いたのかが分からなくなる
+            if session.running:  # if it changes while running, you cannot tell from where it took effect
                 return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、上限を変えられません",
                                                          "You cannot change the limits while the AI is running").encode())
             try:
@@ -1098,7 +1098,7 @@ class Handler(BaseHTTPRequestHandler):
         if lang is not None:
             session.settings["lang"] = lang
             save_env(env_path, RUDINEX_LANG=lang)
-        if openai_key is not None:  # キーを入れたら、そのキーで動かす（Gemini のキーと同じ）
+        if openai_key is not None:  # once a key is entered, run with that key (same as the Gemini key)
             save_env(env_path, OPENAI_API_KEY=openai_key, RUDINEX_OPENAI_AUTH=openai_method or "api_key")
             session.fit_model()
         if openai_method is not None:
@@ -1107,10 +1107,10 @@ class Handler(BaseHTTPRequestHandler):
         if new_limits:
             session.settings["limits"] = {**session.settings["limits"], **new_limits}
             save_env(env_path, **{limits.LIMITS[name].env: str(value) for name, value in new_limits.items()})
-        if key is not None:  # キーを入れたら、そのキーで動かす
+        if key is not None:  # once a key is entered, run with that key
             save_env(env_path, GEMINI_API_KEY=key, GOOGLE_GENAI_USE_VERTEXAI="false")
             reset_client()
-        elif project is not None:  # プロジェクト ID を入れたら、方式A で動かす
+        elif project is not None:  # once a project ID is entered, run with method A
             save_env(env_path, GOOGLE_CLOUD_PROJECT=project, GOOGLE_GENAI_USE_VERTEXAI="true")
             reset_client()
         elif auth is not None:
@@ -1124,16 +1124,16 @@ WINDOWS = os.name == "nt"
 
 
 class RudinexServer(ThreadingHTTPServer):
-    request_queue_size = 128  # つながるのを待つ列の長さ。既定の 5 だと、画面が絵をまとめて読むときにあふれて、絵が欠ける
-    daemon_threads = True  # 終了するときに、SSE のスレッドを待たない
+    request_queue_size = 128  # length of the queue waiting to connect. With the default of 5, it overflows when the screen loads many pictures at once, and pictures go missing
+    daemon_threads = True  # do not wait for SSE threads when shutting down
 
     def __init__(self, port: int, workspace: Path, token: str, env_path: Path | None = None):
-        # 起動し直したとき、すぐに同じポートを使うための設定。Windows では、動いている Rudinex と同じポートにも重ねて入れてしまうので、使わない
+        # a setting to reuse the same port right after a restart. On Windows it would also stack onto the same port as a running Rudinex, so it is not used
         self.allow_reuse_address = not WINDOWS
         super().__init__(("127.0.0.1", port), Handler)
         self.token = token
-        self.pick_lock = threading.Lock()  # フォルダを選ぶ窓を、2つ開かない
-        self.env_path = env_path  # 設定を書き込む .env（None なら、起動している間だけ変える）
+        self.pick_lock = threading.Lock()  # so two folder-choosing windows are not opened
+        self.env_path = env_path  # the .env that settings are written to (if None, change only while running)
         self.session = Session(workspace)
         real_port = self.server_address[1]
         self.session.port = real_port
@@ -1141,9 +1141,9 @@ class RudinexServer(ThreadingHTTPServer):
 
 
     def server_close(self) -> None:
-        """終わるとき。動いているコマンドと、外のサーバーのプログラムも止める（ポートが使えなかったときは、まだ session がない）。"""
+        """At shutdown. Also stop running commands and the programs of external servers (if the port could not be used, there is no session yet)."""
         if session := getattr(self, "session", None):
-            session.stop.set()  # 次のコマンドを始めないように、先に合図する
+            session.stop.set()  # signal first, so the next command is not started
             stop_commands()
             session.mcp.close()
         super().server_close()
@@ -1188,15 +1188,15 @@ def main(argv: list[str] | None = None) -> None:
     print(both("終了するには Ctrl+C を押してください。", "Press Ctrl+C to stop."))
     if not args.no_browser:
         webbrowser.open(url)
-    for name in ("SIGTERM", "SIGHUP"):  # 止められたとき、ターミナルが閉じられたときも、下の finally を通す
-        if hasattr(signal, name) and signal.getsignal(getattr(signal, name)) != signal.SIG_IGN:  # nohup で無視しているものは、そのまま
+    for name in ("SIGTERM", "SIGHUP"):  # so that the finally below is also passed through when stopped, or when the terminal is closed
+        if hasattr(signal, name) and signal.getsignal(getattr(signal, name)) != signal.SIG_IGN:  # ones ignored by nohup are left as is
             signal.signal(getattr(signal, name), lambda *_: sys.exit(0))
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print("\n" + both("終了します。", "Stopping."))
     finally:
-        for name in ("SIGINT", "SIGTERM", "SIGHUP"):  # 待ちきれずにもう一度押されても、外のサーバーのプログラムを止め終える
+        for name in ("SIGINT", "SIGTERM", "SIGHUP"):  # even if pressed again because we could not wait, finish stopping the external servers' programs
             if hasattr(signal, name):
                 signal.signal(getattr(signal, name), signal.SIG_IGN)
         server.server_close()

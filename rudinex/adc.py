@@ -1,12 +1,12 @@
-"""方式A（Google Cloud にログイン）のログイン情報（ADC）を、cryptography を使わずに読む。
+"""Read the login info (ADC) for method A (log in to Google Cloud) without using cryptography.
 
-Windows のスマート アプリ コントロールや、会社や学校の PC の管理者の設定が、cryptography の部品（_cffi_backend の DLL）を
-止めることがある。google-auth は、ログインの部品を読むときに cryptography も読むので、止められると方式A が使えない。
-そのときだけ、「gcloud auth application-default login」が残したファイルを自分で読み、
-標準の urllib でアクセストークンをもらう。扱うのは、人がログインした形（authorized_user）だけ。
-サービスアカウントの鍵は、署名に cryptography が要るので扱えない。
+Windows Smart App Control, or an administrator's settings on a work or school PC, can block the cryptography
+parts (the _cffi_backend DLL). google-auth also loads cryptography when it loads its login parts, so when it is blocked,
+method A cannot be used. Only in that case, we read the file left by "gcloud auth application-default login" ourselves
+and get an access token with the standard urllib. Only the form where a person logged in (authorized_user) is handled.
+A service account key needs cryptography to sign, so it is not handled.
 
-更新用のトークン（refresh_token）は秘密なので、覚えておかず、画面にもログにも出さない。使うたびにファイルから読む。
+The refresh token (refresh_token) is a secret, so we do not keep it in memory, and never show it on screen or in logs. We read it from the file each time we use it.
 """
 
 import json
@@ -21,17 +21,17 @@ from rudinex.chatgpt import _post_form
 from rudinex.lang import t
 
 TOKEN_URL = "https://oauth2.googleapis.com/token"
-EARLY = 300  # 切れる5分前に新しくする（送っている途中で切れないように）
+EARLY = 300  # renew 5 minutes before it expires (so it does not expire in the middle of a request)
 LOGIN = ("ターミナルで「gcloud auth application-default login」を実行してログインするか、画面の右上の［設定］で API キー方式に切り替えてください。",
          "Log in by running \"gcloud auth application-default login\" in the terminal, or switch to the API key connection in [Settings] at the top right.")
 
 
 class AdcError(Exception):
-    """この形のログイン情報は使えない。メッセージは画面にそのまま出せる日本語の案内。"""
+    """This form of login info cannot be used. The message is guidance that can be shown on screen as is."""
 
 
 def blocked() -> bool:
-    """cryptography が読めないか（読めないと、google-auth のログインの部品が使えない）。"""
+    """Whether cryptography cannot be loaded (if it cannot, google-auth's login parts cannot be used)."""
     try:
         import google.auth.crypt  # noqa: F401
     except ImportError:
@@ -60,10 +60,10 @@ def _load() -> dict:
 
 
 class Credentials(credentials.Credentials):
-    """token を読まれたときに、期限が近ければ自分で新しくする。
+    """When token is read, renew it ourselves if it is close to expiring.
 
-    SDK は期限が切れると google.auth.transport.requests で新しくしようとするが、それも cryptography を読むので止められる。
-    そのため expired は使わず（expiry を持たない）、token の読み出しで新しくする。
+    When the token expires, the SDK tries to renew it through google.auth.transport.requests, but that also loads cryptography, so it can be blocked.
+    So we do not use expired (we have no expiry), and renew when token is read.
     """
 
     def __init__(self):
@@ -97,6 +97,6 @@ class Credentials(credentials.Credentials):
             raise exceptions.TransportError(t("Google のログインのサーバーにつながりません", "Cannot reach the Google login server"))
         token, seconds = body.get("access_token"), body.get("expires_in", 3600)
         if status != 200 or not isinstance(token, str) or not token:
-            raise exceptions.RefreshError(t(f"アクセストークンをもらえませんでした（{status}）", f"Could not get an access token ({status})"))  # 返事の本文は出さない
+            raise exceptions.RefreshError(t(f"アクセストークンをもらえませんでした（{status}）", f"Could not get an access token ({status})"))  # do not show the body of the reply
         self._token = token
         self._until = time.time() + (seconds if type(seconds) is int and seconds > 0 else 3600)

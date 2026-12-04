@@ -1,14 +1,14 @@
-"""会話を残す：1つの指示が終わるたびに会話をファイルに書き、起動したときに読み込む。
+"""Keep the conversation: after each instruction finishes, write the conversation to a file, and load it at startup.
 
-置き場所は ~/.config/rudinex/conversations/（ChatGPT のログインと同じ、AI の道具の手が届かないところ）。
-workspace の中に置くと、AI が会話を書き換えて、次の起動で「人の指示」を足せてしまうため。
-作業フォルダごとに1つのファイル（<フォルダの名前>-<場所から作った12文字>.json）。フォルダを変えると、そのフォルダの会話に切り替わる。
+It lives in ~/.config/rudinex/conversations/ (like the ChatGPT login, out of reach of the AI's tools).
+If it were inside the workspace, the AI could rewrite the conversation and add "human instructions" at the next startup.
+One file per work folder (<folder name>-<12 characters made from the location>.json). When you change folders, it switches to that folder's conversation.
 
-ファイルの中身（開けば読める JSON）：
-  history  AI に送る会話。その会社の返事そのもの（raw）は入れない
-           （起動し直したあとは、文章と道具の呼び出しから作り直して送る。モデルを途中で替えたときと同じ）
-  earlier  縮める前のやりとり。チャットに出すためだけのもので、AI には送らない
-  context  最後に AI に送った中身の内訳（起動し直したときに、資料の束の厚さを戻すため）
+What is in the file (JSON you can read by opening it):
+  history  The conversation sent to the AI. The vendor's reply itself (raw) is not stored
+           (after a restart, it is rebuilt from the text and the tool calls and sent. Same as when the model is changed midway)
+  earlier  The exchange from before it was shortened. Only for showing in the chat; it is not sent to the AI
+  context  The breakdown of what was last sent to the AI (to restore the thickness of the context after a restart)
 """
 
 import hashlib
@@ -25,23 +25,23 @@ VERSION = 1
 
 
 def path_for(root: Path, folder: Path | None = None) -> Path:
-    """その作業フォルダの会話のファイル。名前が同じでも、場所が違えば別のファイル。
+    """The conversation file for that work folder. Even with the same name, a different location gives a different file.
 
-    手元のプロジェクト（workspace の外）は、workspace の場所も混ぜる
-    （別の場所の Rudinex で同じプロジェクトを開いても、同じファイルを上書きし合わないように）。
+    For a local project (outside the workspace), the workspace's location is mixed in too
+    (so that Rudinex in another place opening the same project does not overwrite the same file).
     """
     folder, base = folder or root, root.resolve()
     if folder == root or root in folder.parents:
         key = str(base / folder.relative_to(root))
-    else:  # 手元のプロジェクト。resolve() しない（選んだあとでリンクに変わっても、ほかのフォルダの会話を指さないように）
+    else:  # a local project. Do not resolve() (so that even if it turns into a link after it was chosen, it does not point at another folder's conversation)
         key = f"{base}\0{folder}"
     digest = hashlib.sha256(key.encode()).hexdigest()[:12]
-    name = re.sub(r"[^\w\- ]", "_", folder.name)[:50]  # 名前は、人が見て分かるようにするためだけ
+    name = re.sub(r"[^\w\- ]", "_", folder.name)[:50]  # the name is only so a person can tell them apart
     return DIR / f"{name}-{digest}.json"
 
 
 def trim(item: dict) -> dict:
-    """チャットに出すだけの形にする（道具の結果の中身や、返事そのものは落とす）。"""
+    """Reduce it to a form only for showing in the chat (drop the contents of tool results and the reply itself)."""
     if item["role"] == "user":
         return {k: v for k, v in item.items() if k in ("role", "text", "summary", "before", "after")}
     if item["role"] == "assistant":
@@ -50,7 +50,7 @@ def trim(item: dict) -> dict:
 
 
 def save(root: Path, *, folder: Path, earlier: list[dict], history: list[dict], context: dict | None) -> None:
-    """本人だけが読める形で書く（store.py）。"""
+    """Write it in a form only the user can read (store.py)."""
     path = path_for(root, folder)
     data = {
         "version": VERSION,
@@ -78,7 +78,7 @@ def _valid_item(h) -> bool:
 
 
 def _valid_shown(h) -> bool:
-    """チャットに出すだけの項目（earlier）。画面が描けない形を入れない。"""
+    """An item only for showing in the chat (earlier). Do not let in a form the screen cannot draw."""
     if not isinstance(h, dict):
         return False
     if h.get("role") in ("user", "assistant"):
@@ -87,7 +87,7 @@ def _valid_shown(h) -> bool:
 
 
 def _valid_context(c) -> bool:
-    """最後に送った中身の内訳。数え方（しきい、推定）が読む形か。"""
+    """The breakdown of what was last sent. Whether it is in the form the counting (threshold, estimate) reads."""
     def rows(key, value_key, value_type):
         return isinstance(c.get(key), list) and all(
             isinstance(r, dict) and isinstance(r.get("kind"), str) and isinstance(r.get("label"), str)
@@ -97,7 +97,7 @@ def _valid_context(c) -> bool:
 
 
 def _valid(data) -> bool:
-    """人が手で書き換えて形が崩れていないか。崩れた会話を AI に送らないため。"""
+    """Whether a person editing by hand has broken the form. So that a broken conversation is not sent to the AI."""
     return (
         isinstance(data, dict)
         and data.get("version") == VERSION
@@ -108,14 +108,14 @@ def _valid(data) -> bool:
 
 
 def migrate(root: Path, folders: list[str]) -> Path | None:
-    """前の形（workspace に1つのファイルで、folder に作業フォルダの名前）を、そのフォルダのファイルに移す。移したら、そのフォルダ。
+    """Move the old form (one file in the workspace, with the work folder's name in folder) to that folder's file. If moved, return that folder.
 
-    移り先にもう会話があれば、古いほうを <名前>.old.json に変えて残す。そのフォルダがもうなければ、移さない。
+    If a conversation already exists at the destination, rename the old one to <name>.old.json and keep it. If that folder no longer exists, do not move it.
     """
     path = path_for(root)
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, RecursionError):  # ない、壊れている（壊れたものは、load が知らせる）
+    except (OSError, ValueError, RecursionError):  # missing, or broken (load reports broken ones)
         return None
     name = data.get("folder") if _valid(data) else ""
     if not name or name not in folders:
@@ -129,9 +129,9 @@ def migrate(root: Path, folders: list[str]) -> Path | None:
 
 
 def load(root: Path, folder: Path | None = None) -> dict:
-    """その作業フォルダの、保存した会話。ない、壊れているときは空。folder は、前の形のファイルにある作業フォルダの名前。
+    """The saved conversation for that work folder. Empty if missing or broken. folder is the work folder's name found in an old-form file.
 
-    壊れたファイルは <名前>.broken.json に名前を変えて残し（次の保存で上書きしないため）、broken にそのパスを入れる。
+    A broken file is renamed to <name>.broken.json and kept (so the next save does not overwrite it), and its path is put in broken.
     """
     empty = {"folder": "", "earlier": [], "history": [], "context": None, "saved_at": None, "broken": None}
     path = path_for(root, folder)
@@ -139,7 +139,7 @@ def load(root: Path, folder: Path | None = None) -> dict:
         data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return empty
-    except (OSError, ValueError, RecursionError):  # 読めない、JSON でない、UTF-8 でない、入れ子が深すぎる
+    except (OSError, ValueError, RecursionError):  # unreadable, not JSON, not UTF-8, or nested too deep
         data = None
     if not _valid(data):
         return {**empty, "broken": str(store.set_aside(path))}
@@ -147,7 +147,7 @@ def load(root: Path, folder: Path | None = None) -> dict:
         "folder": data.get("folder", ""),
         "earlier": data.get("earlier", []),
         "history": data["history"],
-        # 内訳の形が違うときは、内訳だけ捨てる（会話は残す。束の厚さは次の指示で戻る）
+        # if the breakdown has the wrong form, drop only the breakdown (keep the conversation; the context's thickness comes back at the next instruction)
         "context": data.get("context") if _valid_context(data.get("context")) else None,
         "saved_at": data.get("saved_at"),
         "broken": None,
