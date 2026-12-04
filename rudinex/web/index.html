@@ -1361,7 +1361,7 @@ function renderFolders() {
 const hintNode = () => h("p", { class: "empty-hint" }, T("作りたいものを、下の欄に書いて送ってください。部屋の絵で、エージェントの中で何が起きているかが見えます。部屋の物をクリックすると、説明と中身が出ます。", "Write what you want to make in the box below and send it. The room shows what is happening inside the agent. Click things in the room to see what they are and what is inside."));
 const emptyHint = () => messages.replaceChildren(hintNode());
 // Where the conversation was compacted: a divider line and the summary tag (opening the tag shows the full summary the AI wrote)
-const SUMMARY_HEAD = /^（ここまでの会話を、AI が要約したものです。[^）]*）\n\n/;
+const SUMMARY_HEAD = /^(（ここまでの会話を、AI が要約したものです。[^）]*）|\(This is the AI's summary of the conversation so far\.[^)]*\))\n\n/;  // agent.SUMMARY_HEAD and SUMMARY_HEAD_EN
 function summaryNodes(item, reason = "") {
   return [
     h("div", { class: "compact-line" }, T("ここから上は、AI には要約だけが届いています", "Above this line, the AI receives only the summary")),
@@ -1884,7 +1884,7 @@ const HANDLERS = {
     if (t) t.result = d.result;
     if (d.mcp) {
       room.mcp = null;
-      if (/^【柵からの注意】外のサーバー/.test(d.result)) {  // When there is no server result, such as when refused, do not fly the paper
+      if (/^(【柵からの注意】外のサーバー|\[Guard note\] This is material returned by the external server)/.test(d.result)) {  // When there is no server result, such as when refused, do not fly the paper
         anim.push(null, () => fly(PAPER, 4, $("mcp"), d.agent === "main" ? [46, 47] : $("sub")));
       }
       if (!anim.busy()) rest();
@@ -2433,7 +2433,7 @@ function mcpToolView(t) {
 function mcpParams(schema) {
   const lines = [];
   const walk = (s, name) => {
-    const about = (s.description || "").replace(/^（サーバーの説明）/, "");  // The description the server wrote (the opening mark is mcp_servers.SCHEMA_NOTE)
+    const about = (s.description || "").replace(/^(（サーバーの説明）|\(Server's description\) )/, "");  // The description the server wrote (the opening mark is mcp_servers.SCHEMA_NOTE)
     if (name) lines.push(T(`${name}（${s.type || "どれか"}）${about ? "：" + about : ""}${s.enum ? "　選択肢：" + s.enum.join(" / ") : ""}`,
       `${name} (${s.type || "any"})${about ? ": " + about : ""}${s.enum ? "  choices: " + s.enum.join(" / ") : ""}`));
     for (const [k, v] of Object.entries(s.properties || {})) walk(v, name ? `${name}.${k}` : k);

@@ -47,7 +47,7 @@ from rudinex.parts import (
     map_tools, save_agent, save_builtin, save_custom_tool, save_skill,
 )
 from rudinex.safety import Approvals, SandboxError, Seen, redact, resolve_in_workspace, sendable
-from rudinex.tools import BUILTIN_ICONS, DECLARATIONS, DEFAULT_TOOL_ICON, MCP_ICON, custom_declaration, custom_tools, stop_commands
+from rudinex.tools import BUILTIN_ICONS, DECLARATIONS, DEFAULT_TOOL_ICON, MCP_ICON, custom_declaration, in_lang, custom_tools, stop_commands
 
 WEB = Path(__file__).parent / "web"
 
@@ -614,7 +614,7 @@ class Handler(BaseHTTPRequestHandler):
     def _tool_items(root: Path) -> list[dict]:
         """The built-in tools (with changed descriptions and on/off) and new tools. declaration is the manual that reaches the AI."""
         overrides, items = load_builtin(root), []
-        for d in DECLARATIONS:
+        for d in map(in_lang, DECLARATIONS):
             change = overrides.get(d["name"], {})
             items.append({
                 "name": d["name"], "kind": "builtin",

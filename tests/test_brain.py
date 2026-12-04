@@ -518,6 +518,7 @@ def test_system_prompt_answer_line_follows_lang(tmp_path, monkeypatch):
     monkeypatch.setenv("RUDINEX_LANG", "en")
     sections = build_system_prompt(tmp_path)
     en = sections[0]["text"]
-    assert "英語で（in English）、短く分かりやすく答えてください。" in en and "日本語で、短く" not in en
-    assert en.replace("英語で（in English）、短く分かりやすく答えてください。", "日本語で、短く分かりやすく答えてください。") == ja
+    # Part 3 of English support: the whole system prompt is English (it was one line inside the Japanese one)
+    assert "Answer in English, briefly and clearly." in en and "日本語で、短く分かりやすく答えてください。" in ja
+    assert english(en)
     assert english(sections[0]["label"])

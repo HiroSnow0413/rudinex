@@ -69,7 +69,7 @@ def to_input(history: list[dict], model: str, via: str = "api_key") -> list[dict
 
 # ── Calling ────────────────────────────────────────────
 
-NAMESPACE_DESCRIPTION = "Rudinex の道具"  # Part of the tool descriptions handed to the AI (handled in part 3 of the English support)
+NAMESPACE_DESCRIPTION = ("Rudinex の道具", "Rudinex tools")  # Part of the tool descriptions handed to the AI
 
 
 def _explain(status: int, detail: str) -> str:
@@ -216,7 +216,7 @@ def call_openai(system: list[dict], history: list[dict], tools: list[dict], mode
                                      "There is no OpenAI API key. Enter an OpenAI API key in [Settings] at the top right."))
     functions = [{"type": "function", **t} for t in tools]  # The tool descriptions. The same JSON Schema as Gemini can be passed as it is
     if via == "chatgpt" and functions:
-        functions = [{"type": "namespace", "name": NAMESPACE, "description": NAMESPACE_DESCRIPTION, "tools": functions}]
+        functions = [{"type": "namespace", "name": NAMESPACE, "description": t(*NAMESPACE_DESCRIPTION), "tools": functions}]
     body = {
         "model": model,
         "instructions": "\n\n".join(s["text"] for s in system),

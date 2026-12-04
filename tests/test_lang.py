@@ -10,19 +10,17 @@ from rudinex import lang
 
 SRC = Path(lang.__file__).parent
 
-# Text that may stay Japanese, by top-level name. The reason starts with "3" (to be re-measured with a real AI in part 3) or "4" (file contents, part 4)
+# Text that may stay Japanese, by top-level name. "3" marks the Japanese side of text sent to the AI: its English is <name>_EN, checked by test_prompts_lang.py. "4" is file contents (part 4)
 ALLOWED: dict[tuple[str, str], str] = {
     **{("brain.py", n): "3: system prompt (measured with a real AI)" for n in (
         "BASE_RULES", "EDIT_RULE", "SEARCH_RULE", "MCP_RULE", "FOLDER_RULE", "PROJECT_RULE",
-        "PROJECT_AGENTS_MD", "MEMORY_RULE", "MEMORY_HEAD", "OS_NAMES", "SKILLS_HEAD", "AGENTS_HEAD", "ANSWER_LINE")},
+        "PROJECT_AGENTS_MD", "MEMORY_RULE", "MEMORY_HEAD", "OS_NAMES", "SKILLS_HEAD", "AGENTS_HEAD")},
     ("agent.py", "COMPACT_RULES"): "3: instructions for compacting the conversation (the language line comes in via t())",
     ("agent.py", "SUMMARY_HEAD"): "3: summary heading (the screen's regex matches it too)",
-    ("agent.py", "LENGTH_LINE"): "3: the language line of the compacting instructions (even in English it is one line inside Japanese instructions)",
-    ("agent.py", "transcript"): "3: headings of the transcript sent for summarizing (replacing the brackets is a prompt-injection defense)",
+    ("agent.py", "transcript"): "the transcript's heading brackets, a delimiter in both languages (replacing them in the body is a prompt-injection defense)",
     ("tools.py", "RULES_HEAD"): "3: guard text around a skill's instructions (measured)",
     ("tools.py", "RULES_TAIL"): "3: guard text around a skill's instructions (measured)",
-    ("tools.py", "DECLARATIONS"): "3: tool declarations",
-    ("brain_openai.py", "NAMESPACE_DESCRIPTION"): "3: tool declarations (description of the tool namespace given to ChatGPT)",
+    ("tools.py", "DECLARATIONS"): "3: tool declarations (English in DECLARATIONS_EN)",
     **{("mcp_servers.py", n): "3: guard text around MCP results and descriptions (measured)" for n in (
         "TOOL_HEAD", "TOOL_TAIL", "RESULT_HEAD", "RESULT_TAIL")},
     ("memory.py", "HEADER"): "4: heading of the work journal file (file contents)",
@@ -204,9 +202,9 @@ def test_html_static_text_has_english():
 # Japanese strings allowed outside T() in the screen's JS (a part of that line). They match text the server writes
 JS_ALLOWED: dict[str, str] = {
     "/^# 業務日誌（Rudinex の Memory）\\s*/": "Matches the journal heading the server writes (memory.py); not shown to the person.",
-    "/^（ここまでの会話を、AI が要約したものです。[^）]*）\\n\\n/": "Matches the summary marker the server writes (conversation.py); not shown.",
-    "/^【柵からの注意】外のサーバー/": "Matches the guard note sent to the AI (mcp_servers.GUARD_MARK); kept in Japanese because it was measured.",
-    "/^（サーバーの説明）/": "Strips the SCHEMA_NOTE mark from a server's description; not shown.",
+    "/^(（ここまでの会話を、AI が要約したものです。[^）]*）|": "Matches the summary marker the server writes (agent.SUMMARY_HEAD, with its English); not shown.",
+    "/^(【柵からの注意】外のサーバー|": "Matches the guard note on an MCP result (mcp_servers.RESULT_HEAD, with its English); not shown.",
+    "/^(（サーバーの説明）|": "Strips the SCHEMA_NOTE mark (with its English) from a server's description; not shown.",
 }
 
 
