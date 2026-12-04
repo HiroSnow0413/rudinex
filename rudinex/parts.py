@@ -1,21 +1,21 @@
-"""部品：スキル、サブエージェント、道具のファイルを読み書きする。
+"""Parts: reads and writes the files for skills, sub-agents and tools.
 
-スキルは Agent Skills（https://agentskills.io）の形です。フォルダ1つがスキル1つで、
-中の SKILL.md の先頭（frontmatter）に name と description を、そのあとに本文（手順）を書きます。
+A skill follows the Agent Skills format (https://agentskills.io). One folder is one skill.
+SKILL.md inside it has name and description at the top (frontmatter), followed by the body (the steps).
 
   workspace/skills/weather-app/SKILL.md
-  workspace/skills/weather-app/references/api.md   ← AI は use_skill の file で読める
+  workspace/skills/weather-app/references/api.md   <- the AI can read it with the file argument of use_skill
 
-前の形（workspace/skills/weather-app.md の1ファイル）も、これまでどおり読めます。
-編集画面で保存すると、新しい形に移します。
+The old form (a single file, workspace/skills/weather-app.md) can still be read as before.
+Saving on the edit screen moves it to the new form.
 
-サブエージェントは Claude Code と同じ形です。Markdown 1つがサブエージェント1つで、先頭に
-name、description、tools（使える道具。空ならすべて）、model（空なら親と同じ）、icon を、そのあとに指示を書きます。
+A sub-agent has the same form as in Claude Code. One Markdown file is one sub-agent. At the top it has
+name, description, tools (the tools it may use; all if empty), model (the same as the parent if empty) and icon, followed by the instructions.
 
   workspace/agents/checker.md
 
-道具は JSON です。最初からある道具（list_files など）は、説明の書き換えとオン・オフだけができ、
-変えたところだけを tools/builtin.json に書きます。新しい道具は、コマンドのひな形で作ります。
+A tool is JSON. The built-in tools (such as list_files) can only have their description rewritten and be turned on or off,
+and only what was changed is written to tools/builtin.json. A new tool is made from a command template.
 
   workspace/tools/builtin.json
   workspace/tools/count-lines.json   {"name", "description", "parameters": {"path": "…"}, "command": "wc -l {path}", "icon"}
@@ -31,28 +31,28 @@ from pathlib import Path
 from rudinex.safety import SandboxError, resolve_in_workspace, secret_file
 from rudinex.lang import t
 
-# 名前は Agent Skills の決まり（英小文字と数字とハイフン。ハイフンは最初と最後に置けず、2つ続けられない）。
-# 名前からフォルダの場所を作るので、ほかの文字は受け付けない
+# The name follows the Agent Skills rule (lowercase letters and digits with hyphens; a hyphen cannot come first or last, or twice in a row).
+# The folder location is built from the name, so no other characters are accepted
 NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 MAX_DESCRIPTION = 1024
 FRONTMATTER = re.compile(r"---\n(.*?)\n---[ \t]*(?:\n|$)", re.DOTALL)
-MAX_FILES = 200  # ponytail: スキルのフォルダの中のファイルは 200 個まで数える。大きなフォルダを毎回すべて見ないため
+MAX_FILES = 200  # ponytail: count up to 200 files inside a skill folder, so a big folder is not fully scanned every time
 RULE = ("英小文字（a〜z）と数字とハイフン（-）で 64 文字まで。ハイフンは最初と最後に置けず、2つ続けられません",
         "up to 64 lowercase letters (a-z), digits and hyphens (-); a hyphen cannot come first or last, or twice in a row")
-YAML_WORDS = {"y", "n", "yes", "no", "on", "off", "true", "false", "null"}  # 引用符なしで書くと、文字でなくなる言葉
+YAML_WORDS = {"y", "n", "yes", "no", "on", "off", "true", "false", "null"}  # Words that stop being text when written without quotes
 LINKED = ("workspace の外（リンクの先）にあるので、ここでは書き換えも削除もできません。",
           "It is outside the workspace (behind a link), so it cannot be changed or deleted here.")
 NOT_READ = ("（workspace の外を指すリンクか、秘密のファイルの名前なので、読みません）",
             "(not read: it is a link to outside the workspace, or has the name of a secret file)")
-AGENT_KEYS = ("name", "description", "tools", "model", "icon")  # サブエージェントで Rudinex が読み書きする項目
-# Claude Code の道具の名前 → Rudinex の道具の名前（Claude Code から持ち込んだサブエージェントのため）
+AGENT_KEYS = ("name", "description", "tools", "model", "icon")  # Fields Rudinex reads and writes for a sub-agent
+# Claude Code tool name -> Rudinex tool name (for sub-agents brought over from Claude Code)
 CLAUDE_TOOLS = {"Read": "read_file", "Write": "write_file", "Edit": "edit_file", "MultiEdit": "edit_file",
                 "Bash": "run_command", "Glob": "list_files", "LS": "list_files", "Grep": "search_files"}
-TOOLS_PLAIN = re.compile(r"[A-Za-z][\w.()*-]*(?:, [A-Za-z][\w.()*-]*)*")  # 引用符なしで YAML に書ける tools: の値
+TOOLS_PLAIN = re.compile(r"[A-Za-z][\w.()*-]*(?:, [A-Za-z][\w.()*-]*)*")  # A tools: value that can be written in YAML without quotes
 
 
 class PartError(Exception):
-    """部品を保存・削除できないとき。status は HTTP の番号、message は画面にそのまま出せる日本語の案内。"""
+    """Raised when a part cannot be saved or deleted. status is an HTTP status code, message is guidance text that can be shown on the screen as is."""
 
     def __init__(self, status: int, message: str):
         super().__init__(message)
@@ -68,7 +68,7 @@ def valid_name(name: str) -> bool:
 
 
 def _unquote(value: str) -> str:
-    """YAML の引用符を外す。"…" は JSON の文字列と同じ書き方として読む。"""
+    """Strip the YAML quotes. "…" is read the same way as a JSON string."""
     if len(value) >= 2 and value[0] == value[-1] == '"':
         try:
             return json.loads(value)
@@ -80,7 +80,7 @@ def _unquote(value: str) -> str:
 
 
 def _scalar(value: str) -> str:
-    """名前を YAML に書く形にする。英字で始まる名前はそのまま、ほか（123 や true のように、文字でなく数や真偽に読まれるもの）は "…" で囲む。"""
+    """Make a name into the form written in YAML. A name starting with a letter is left as is; others (such as 123 or true, which would be read as a number or boolean instead of text) are wrapped in "…"."""
     plain = re.fullmatch(r"[a-z][a-z0-9.-]*", value) and value not in YAML_WORDS
     return value if plain else json.dumps(value, ensure_ascii=False)
 
@@ -90,7 +90,7 @@ def _indent(line: str) -> int:
 
 
 def _value(value: str, rest: list[str]) -> str:
-    """name: や description: の値。行をまたぐ書き方（> は空白で、| は改行でつなぐ）も読む。"""
+    """The value of name: or description:. Also reads forms that span lines (> joins with spaces, | joins with newlines)."""
     lines = [line.strip() for line in rest]
     if value[:1] == ">":
         return " ".join(line for line in lines if line)
@@ -100,7 +100,7 @@ def _value(value: str, rest: list[str]) -> str:
 
 
 def _children(rest: list[str]) -> dict:
-    """metadata: の下の、いちばん浅い段の「key: value」。"""
+    """The shallowest level of `key: value` lines under metadata:."""
     keyed = [line for line in rest if line.strip()]
     if not keyed:
         return {}
@@ -109,9 +109,9 @@ def _children(rest: list[str]) -> dict:
 
 
 def _with_icon(group: list[str], icon: str) -> list[str]:
-    """metadata: の行のまとまりの、icon: の行だけを書き換える（ほかの行は書いてあったとおりに残す）。"""
+    """In the group of lines under metadata:, rewrite only the icon: line (the other lines are kept as written)."""
     first, *rest = group
-    if first.partition(":")[2].strip():  # metadata: {…} のように1行で書いてあれば、そのまま（アイコンは書かない）
+    if first.partition(":")[2].strip():  # If it is written on one line, like metadata: {…}, leave it as is (do not write the icon)
         return group
     while rest and not rest[-1].strip():
         rest.pop()
@@ -119,23 +119,23 @@ def _with_icon(group: list[str], icon: str) -> list[str]:
     rest = [line for line in rest if not (_indent(line) == top and line.strip().partition(":")[0].strip() == "icon")]
     if icon:
         rest.append(" " * top + f"icon: {_scalar(icon)}")
-    return [first, *rest] if any(line.strip() for line in rest) else []  # 中身がなくなった metadata: は消す
+    return [first, *rest] if any(line.strip() for line in rest) else []  # Drop a metadata: that has no content left
 
 
 def split_frontmatter(text: str, keys: tuple[str, ...] = ("name", "description")) -> tuple[dict, list[list[str]], str]:
-    """先頭の「---」で囲まれた frontmatter を読み、(項目, 知らない項目の元の行, 本文) を返す。
+    """Read the frontmatter enclosed by a leading "---" and return (fields, original lines of unknown fields, body).
 
-    YAML をすべて読むわけではありません（PyYAML を入れないため）。読むのは keys の項目（ふつうは name と description）と、
-    metadata: の下の「key: value」だけ。値は、引用符や、行をまたぐ書き方（> や |）も読みます。
-    ほかの項目（license や allowed-tools など）と metadata は、保存するときに元の行のまま書き戻します。
+    It does not read all of YAML (PyYAML is not installed). It reads only the keys fields (normally name and description) and
+    the `key: value` lines under metadata:. Values may be quoted or span lines (> or |).
+    Other fields (such as license or allowed-tools) and metadata are written back as the original lines when saving.
     """
-    text = text.replace("\r\n", "\n")  # Windows で作ったファイルも読めるように
+    text = text.replace("\r\n", "\n")  # So that files made on Windows can be read too
     m = FRONTMATTER.match(text)
     if not m:
         return {}, [], text
-    # 字下げのない行から、次の字下げのない行の手前までが1つの項目。
-    # 空行も前の項目の続きにする（| や > の説明は、段落の間に空行を入れられるため）。
-    # 字下げしない「- Read」も前の項目の続き（YAML のリストは、字下げせずに書いてもよいため）
+    # One field runs from an unindented line to just before the next unindented line.
+    # Blank lines also continue the previous field (a description with | or > may have blank lines between paragraphs).
+    # An unindented "- Read" also continues the previous field (a YAML list may be written without indentation)
     groups: list[list[str]] = []
     for line in m.group(1).split("\n"):
         if groups and (line[:1] in (" ", "\t") or not line.strip() or line == "-" or line.startswith("- ")):
@@ -157,7 +157,7 @@ def split_frontmatter(text: str, keys: tuple[str, ...] = ("name", "description")
 
 
 def join_frontmatter(name: str, description: str, raw: list[list[str]], icon: str, body: str) -> str:
-    """split_frontmatter の逆。説明はいつも "…" で囲む（外のツールの YAML でも読めるように）。"""
+    """The reverse of split_frontmatter. The description is always wrapped in "…" (so YAML tools outside can read it too)."""
     lines = ["---", f"name: {_scalar(name)}", f"description: {json.dumps(description, ensure_ascii=False)}"]
     has_metadata = False
     for group in raw:
@@ -170,11 +170,11 @@ def join_frontmatter(name: str, description: str, raw: list[list[str]], icon: st
     return "\n".join(lines) + "\n---\n" + body
 
 
-# ── スキル ──────────────────────────────────────────────
+# ── Skills ──────────────────────────────────────────────
 
 
 def _files(folder: Path) -> list[str]:
-    """スキルのフォルダの中の、SKILL.md のほかのファイル（隠しファイルと、.git のような隠しフォルダの中は除く）。"""
+    """The files in a skill folder other than SKILL.md (excluding hidden files and anything inside a hidden folder such as .git)."""
     found = []
     for here, dirs, names in os.walk(folder):
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))
@@ -188,9 +188,9 @@ def _files(folder: Path) -> list[str]:
 
 
 def read_part(root: Path, file: Path) -> str | None:
-    """AI に渡す部品（スキル、サブエージェント、AGENTS.md）の中身。root の外か秘密のファイルを指すリンクなら、読まずに None。
+    """The content of a part to hand to the AI (skill, sub-agent, AGENTS.md). None, without reading, if it is a link pointing outside root or to a secret file.
 
-    git はリンクをそのまま運ぶ。取り込んだスキルの SKILL.md が ~/.aws/credentials へのリンクだと、承認なしで AI に渡ってしまう。
+    git carries links as they are. If an imported skill's SKILL.md is a link to ~/.aws/credentials, it would reach the AI without approval.
     """
     try:
         target = resolve_in_workspace(root, file.relative_to(root).as_posix())
@@ -198,7 +198,7 @@ def read_part(root: Path, file: Path) -> str | None:
         return None
     if secret_file(target.relative_to(root.resolve()).as_posix()):
         return None
-    # -sig：先頭の BOM を読み飛ばす。UTF-8 でない文字は「�」にする（1つのファイルで一覧ごと読めなくならないように）
+    # -sig: skip a leading BOM. Characters that are not UTF-8 become "�" (so one bad file does not make the whole list unreadable)
     return target.read_text(encoding="utf-8-sig", errors="replace")
 
 
@@ -209,13 +209,13 @@ def _read_skill(root: Path, file: Path, folder: Path | None) -> dict:
     metadata = meta.get("metadata", {})
     icon = metadata.get("icon", "")
     return {
-        # フォルダの形なら、名前はフォルダの名前（Agent Skills の決まりで、name と同じにする）
+        # In the folder form, the name is the folder's name (by the Agent Skills rule, it is the same as name)
         "name": folder.name if folder else meta.get("name") or file.stem,
         "description": meta.get("description", ""),
         "body": body,
-        "icon": icon if valid_name(icon) else "",  # 画面が絵の場所を作るので、名前の形でないものは使わない
+        "icon": icon if valid_name(icon) else "",  # The screen builds the icon's location from it, so anything not shaped like a name is not used
         "files": _files(folder) if folder and not outside else [],
-        "outside": outside,  # 読まなかった（外を指すリンク）
+        "outside": outside,  # Not read (a link pointing outside)
         "legacy": folder is None,
         "dir": folder,
         "path": file,
@@ -224,16 +224,16 @@ def _read_skill(root: Path, file: Path, folder: Path | None) -> dict:
 
 
 def load_skills(root: Path) -> dict[str, dict]:
-    """root/skills/ のスキルを読んで、名前の順に {名前: 中身} を返す。"""
+    """Read the skills in root/skills/ and return {name: content} in name order."""
     folder = root / "skills"
     skills: dict[str, dict] = {}
     if not folder.is_dir():
         return skills
     for path in sorted(folder.iterdir()):
-        if path.name.startswith("."):  # macOS が作る「._名前」のファイルなどは、スキルではない
+        if path.name.startswith("."):  # Files such as the "._name" ones macOS makes are not skills
             continue
         if path.is_dir() and (path / "SKILL.md").is_file():
-            skills[path.name] = _read_skill(root, path / "SKILL.md", path)  # 同じ名前の古い形があっても、こちらを使う
+            skills[path.name] = _read_skill(root, path / "SKILL.md", path)  # Even if an old-form skill with the same name exists, this one is used
         elif path.is_file() and path.suffix == ".md":
             skill = _read_skill(root, path, None)
             skills.setdefault(skill["name"], skill)
@@ -248,7 +248,7 @@ def _inside(root: Path, rel: str) -> Path:
 
 
 def _check(noun: tuple[str, str], name: str, description: str, create: bool, old: dict | None) -> str:
-    """名前と説明を確かめ、1行にした説明を返す。noun は（「スキル」, "skill"）のような組。"""
+    """Check the name and description and return the description made into one line. noun is a pair like the Japanese and English words for "skill"."""
     if not valid_name(name):
         if create:
             raise PartError(400, t(f"名前は、{RULE[0]}。", f"Name: {RULE[1]}."))
@@ -256,7 +256,7 @@ def _check(noun: tuple[str, str], name: str, description: str, create: bool, old
                                "ファイルやフォルダの名前と、中の name: を直してから、開き直してください。",
                                f"\"{name}\" does not follow the naming rule ({RULE[1]}), so it cannot be saved here. "
                                "Fix the file or folder name and the name: inside, then open it again."))
-    description = re.sub(r"\s*\n\s*", " ", description).strip()  # 一覧の1行になるので、改行は空白に直す
+    description = re.sub(r"\s*\n\s*", " ", description).strip()  # It becomes one line in the list, so line breaks are turned into spaces
     if not 1 <= len(description) <= MAX_DESCRIPTION:
         raise PartError(400, t(f"説明は 1〜{MAX_DESCRIPTION} 文字で書いてください。AI はこの説明を読んで、{noun[0]}を使うかを決めます。",
                                f"Write a description of 1 to {MAX_DESCRIPTION} characters. The AI reads it to decide whether to use the {noun[1]}."))
@@ -269,14 +269,14 @@ def _check(noun: tuple[str, str], name: str, description: str, create: bool, old
 
 
 def save_skill(root: Path, *, name: str, description: str, body: str, icon: str, create: bool) -> None:
-    """スキルを root/skills/<name>/SKILL.md に書く。create なら新しく作り、そうでなければ書き換える。"""
+    """Write a skill to root/skills/<name>/SKILL.md. If create, make it new; otherwise rewrite it."""
     old = load_skills(root).get(name) if valid_name(name) else None
     description = _check(("スキル", "skill"), name, description, create, old)
     if old and (old["outside"] or (old["dir"] or old["path"]).is_symlink()):
-        raise PartError(400, t(*LINKED))  # 書くと、リンクの先と別のスキルになってしまう
+        raise PartError(400, t(*LINKED))  # Writing would make it a different skill from the one the link points to
     folder = root / "skills" / name
     if (old is None or old["legacy"]) and (folder.exists() or folder.is_symlink()):
-        # SKILL.md のないフォルダや、大文字と小文字だけが違うフォルダに混ぜない（消すときに、中のほかのファイルまで消えるため）
+        # Do not mix into a folder without SKILL.md or one that differs only in letter case (deleting would remove the other files inside too)
         raise PartError(409, t(f"skills の中に、{name} というフォルダがもうあります（大文字と小文字だけが違うものも同じとみなします）。"
                                "別の名前にするか、そのフォルダを片づけてください。",
                                f"skills already has a folder named {name} (names that differ only in upper and lower case count as the same). "
@@ -285,11 +285,11 @@ def save_skill(root: Path, *, name: str, description: str, body: str, icon: str,
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(join_frontmatter(name, description, old["raw"] if old else [], icon, body), encoding="utf-8")
     if old and old["legacy"]:
-        old["path"].unlink()  # 新しい形に移したので、古いファイルは消す
+        old["path"].unlink()  # It was moved to the new form, so delete the old file
 
 
 def delete_skill(root: Path, name: str) -> None:
-    """スキルを消す。フォルダの形なら、中のファイルごと消す。"""
+    """Delete a skill. In the folder form, delete it together with the files inside."""
     skill = load_skills(root).get(name)
     if skill is None:
         raise PartError(404, t(f"{name} というスキルはありません。ほかの画面で消されたのかもしれません。",
@@ -303,14 +303,14 @@ def delete_skill(root: Path, name: str) -> None:
             shutil.rmtree(path)
         else:
             path.unlink()
-        skill = load_skills(root).get(name)  # 同じ名前の古い形が隠れていたら、それも消す（古い中身で戻ってこないように）
+        skill = load_skills(root).get(name)  # If an old form with the same name was hidden, delete that too (so it does not come back with the old content)
 
 
-# ── サブエージェント ─────────────────────────────────────
+# ── Sub-agents ───────────────────────────────────────────
 
 
 def _names(text: str) -> list[str]:
-    """tools: の値を名前のリストにする。「Read, Grep」も「[Read, Grep]」も、行を分けた「- Read」も読む。"""
+    """Turn the tools: value into a list of names. Reads "Read, Grep", "[Read, Grep]" and "- Read" on separate lines."""
     text = text.strip()
     if text.startswith("[") and text.endswith("]"):
         text = text[1:-1]
@@ -319,9 +319,9 @@ def _names(text: str) -> list[str]:
 
 
 def map_tools(names: list[str], known: list[str]) -> tuple[list[str], list[str]]:
-    """サブエージェントの tools を、Rudinex の道具の名前に読み替える。(使える道具, Rudinex にない名前) を返す。
+    """Read a sub-agent's tools as Rudinex tool names. Returns (tools it can use, names Rudinex does not have).
 
-    Claude Code の名前（Read など）は CLAUDE_TOOLS で読み替える。「Bash(git:*)」のような書き方は、括弧の前の名前で読む。
+    Claude Code names (such as Read) are mapped with CLAUDE_TOOLS. A form like "Bash(git:*)" is read by the name before the parenthesis.
     """
     found, unknown = [], []
     for name in names:
@@ -336,13 +336,13 @@ def map_tools(names: list[str], known: list[str]) -> tuple[list[str], list[str]]
 
 
 def load_agents(root: Path) -> dict[str, dict]:
-    """root/agents/*.md を読んで、名前の順に {名前: 中身} を返す。名前はファイルの名前（拡張子なし）。"""
+    """Read root/agents/*.md and return {name: content} in name order. The name is the file name (without extension)."""
     folder = root / "agents"
     agents: dict[str, dict] = {}
     if not folder.is_dir():
         return agents
     for path in sorted(folder.glob("*.md")):
-        if not path.is_file() or path.name.startswith("."):  # macOS が作る「._名前」のファイルなどは、サブエージェントではない
+        if not path.is_file() or path.name.startswith("."):  # Files such as the "._name" ones macOS makes are not sub-agents
             continue
         text = read_part(root, path)
         meta, raw, body = ({"description": t(*NOT_READ)}, [], t(*NOT_READ)) if text is None else split_frontmatter(text, AGENT_KEYS)
@@ -361,7 +361,7 @@ def load_agents(root: Path) -> dict[str, dict]:
 
 
 def join_agent(name: str, description: str, tools: list[str], model: str, icon: str, raw: list[list[str]], body: str) -> str:
-    """サブエージェントのファイルの中身を作る。tools と model と icon は、空なら書かない。"""
+    """Build the content of a sub-agent file. tools, model and icon are not written if empty."""
     lines = ["---", f"name: {_scalar(name)}", f"description: {json.dumps(description, ensure_ascii=False)}"]
     if tools:
         value = ", ".join(tools)
@@ -377,13 +377,13 @@ def join_agent(name: str, description: str, tools: list[str], model: str, icon: 
 
 
 def save_agent(root: Path, *, name: str, description: str, body: str, icon: str, tools: list[str], model: str, create: bool) -> None:
-    """サブエージェントを root/agents/<name>.md に書く。create なら新しく作り、そうでなければ書き換える。"""
+    """Write a sub-agent to root/agents/<name>.md. If create, make it new; otherwise rewrite it."""
     old = load_agents(root).get(name) if valid_name(name) else None
     description = _check(("サブエージェント", "sub-agent"), name, description, create, old)
     if old and old["path"].is_symlink():
         raise PartError(400, t(*LINKED))
     path = root / "agents" / f"{name}.md"
-    if old is None and (path.exists() or path.is_symlink()):  # 大文字と小文字だけが違うファイルを上書きしない
+    if old is None and (path.exists() or path.is_symlink()):  # Do not overwrite a file that differs only in letter case
         raise PartError(409, t(f"agents の中に、{name}.md というファイルがもうあります（大文字と小文字だけが違うものも同じとみなします）。"
                                "別の名前にしてください。",
                                f"agents already has a file named {name}.md (names that differ only in upper and lower case count as the same). "
@@ -403,10 +403,10 @@ def delete_agent(root: Path, name: str) -> None:
     _inside(root, f"agents/{agent['path'].name}").unlink()
 
 
-# ── 道具 ────────────────────────────────────────────────
+# ── Tools ───────────────────────────────────────────────
 
-PARAM_NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")  # 引数の名前。{tools} は決まった名前なので使えない
-PLACEHOLDER = re.compile(r"\{([a-z][a-z0-9_]*)\}")  # {英小文字} だけが引数。ほかの { }（awk の {print $1} など）は、そのまま渡す
+PARAM_NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")  # A parameter name. {tools} is a fixed name, so it cannot be used
+PLACEHOLDER = re.compile(r"\{([a-z][a-z0-9_]*)\}")  # Only {lowercase letters} is a parameter. Other { } (such as awk's {print $1}) are passed as is
 MAX_PARAMS = 10
 MAX_COMMAND = 500
 
@@ -414,15 +414,15 @@ MAX_COMMAND = 500
 def _read_json(path: Path) -> dict | None:
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError, RecursionError):  # RecursionError：深く入れ子にした JSON
+    except (OSError, ValueError, RecursionError):  # RecursionError: deeply nested JSON
         return None
     return data if isinstance(data, dict) else None
 
 
 def load_builtin(root: Path) -> dict[str, dict]:
-    """tools/builtin.json：最初からある道具の、変えたところだけ {名前: {"description"?, "enabled"?: False}}。
+    """tools/builtin.json: only what was changed in the built-in tools, {name: {"description"?, "enabled"?: False}}.
 
-    壊れているところは読み飛ばす（最初からある道具は、元のまま動く）。
+    Broken parts are skipped (the built-in tools then work as originally defined).
     """
     out = {}
     for name, value in (_read_json(root / "tools" / "builtin.json") or {}).items():
@@ -438,7 +438,7 @@ def load_builtin(root: Path) -> dict[str, dict]:
 
 
 def save_builtin(root: Path, *, name: str, description: str, enabled: bool, builtin_names: list[str]) -> None:
-    """最初からある道具の説明とオン・オフを書く。説明が空でオンなら、元に戻す（ファイルから消す）。"""
+    """Write the description and on/off state of a built-in tool. If the description is empty and it is on, restore the original (remove it from the file)."""
     if name not in builtin_names:
         raise PartError(404, t(f"{name} という、最初からある道具はありません。", f"There is no built-in tool named {name}."))
     description = description.strip()
@@ -468,12 +468,12 @@ def _check_params(parameters) -> None:
 
 
 def check_template(command, parameters: dict) -> list[str]:
-    """コマンドのひな形を確かめ、語に分けて返す。決まりに合わなければ PartError。
+    """Check a command template and return it split into words. PartError if it breaks the rules.
 
-    - {引数名} は、語まるごとでだけ使える（値はそのまま1つの引数になり、シェルを通さないので、ほかのコマンドを足せない）
-    - {tools} は workspace/tools/ の場所。語の一部でも使える（AI には変えられない決まった場所なので）
-    - 最初の語（動かすプログラム）に引数は使えない。AI が動かすプログラムを選べてしまうため
-    - プログラムは、名前（wc）か、{tools}/…か、絶対パス。作業フォルダの中のファイルは、AI が書き換えられるため
+    - {param_name} can be used only as a whole word (the value becomes exactly one argument and does not go through a shell, so it cannot add other commands)
+    - {tools} is the location of workspace/tools/. It can be used inside a word too (it is a fixed place the AI cannot change)
+    - The first word (the program to run) cannot use a parameter, because the AI could then choose which program runs
+    - The program is a name (wc), {tools}/..., or an absolute path. Files in the work folder are not allowed, because the AI can rewrite them
     """
     if not isinstance(command, str) or not command.strip():
         raise PartError(400, t("コマンドのひな形を書いてください（例：wc -l {path}）。", "Write a command template (for example: wc -l {path})."))
@@ -510,7 +510,7 @@ def check_template(command, parameters: dict) -> list[str]:
 
 
 def load_custom_tools(root: Path) -> dict[str, dict]:
-    """tools/<name>.json の新しい道具を読む。決まりに合わないファイルは、道具にしない（手で書き換えたものなど）。"""
+    """Read a new tool from tools/<name>.json. A file that breaks the rules is not made a tool (for example one edited by hand)."""
     folder = root / "tools"
     tools: dict[str, dict] = {}
     if not folder.is_dir():
@@ -535,7 +535,7 @@ def load_custom_tools(root: Path) -> dict[str, dict]:
 
 def save_custom_tool(root: Path, *, name: str, description: str, parameters: dict, command: str, icon: str,
                      create: bool, reserved: list[str]) -> None:
-    """新しい道具を root/tools/<name>.json に書く。reserved は、最初からある道具の名前。"""
+    """Write a new tool to root/tools/<name>.json. reserved is the names of the built-in tools."""
     if name in reserved or name == "builtin":
         raise PartError(409, t(f"{name} は、最初からある道具の名前なので使えません。", f"{name} is the name of a built-in tool, so it cannot be used."))
     if valid_name(name) and not name[0].isalpha():

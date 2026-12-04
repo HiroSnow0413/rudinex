@@ -1,12 +1,12 @@
-"""業務日誌（Memory）：会話が終わっても覚えておくことを書く帳面（~/.config/rudinex/MEMORY.md）。
+"""Work journal (Memory): a notebook of things to remember after a conversation ends (~/.config/rudinex/MEMORY.md).
 
-AI は前の会話を覚えていません。覚えているように見えるのは、ハーネスがここに書き、次の会話の台本に入れているからです。
+The AI does not remember earlier conversations. It only seems to, because the harness writes here and puts this into the next conversation's system prompt.
 
-  - `- ` で始まる行が1項目（1行、200 文字まで）。ほかの行（見出しや人のメモ）も台本に入るが、項目には数えない
-  - AI は道具 memory で1項目ずつ足す・直す・消す。書くたびに人が承認する（edit）
-  - 人は画面で読んで、直せる（view、save）
-  - Rudinex の外での書き換え（コマンドやエディタ）は、ここが覚えた中身の SHA-256 と比べて見つける。
-    人が画面で確かめる（accept）まで、台本に入れず、道具でも書かない
+  - A line starting with `- ` is one item (one line, up to 200 characters). Other lines (headings, notes from a person) also go into the system prompt but are not counted as items
+  - The AI adds, changes and removes one item at a time with the memory tool. A person approves every write (edit)
+  - A person can read and edit it on the screen (view, save)
+  - A change made outside Rudinex (a command or an editor) is found by comparing against the SHA-256 of the content this module last trusted.
+    Until a person checks it on the screen (accept), it stays out of the system prompt and the tool does not write to it
 """
 
 import contextlib
@@ -21,11 +21,11 @@ from pathlib import Path
 from . import safety, store
 from rudinex.lang import t
 
-PATH = Path.home() / ".config" / "rudinex" / "MEMORY.md"  # Rudinex のフォルダ（作業フォルダ）の外。AI のファイルの道具は届かない
-PLACE = "~/.config/rudinex/MEMORY.md"  # 画面とエラーの文に出す形（ユーザー名を出さない）
+PATH = Path.home() / ".config" / "rudinex" / "MEMORY.md"  # Outside Rudinex's folder (the work folder). The AI's file tools cannot reach it
+PLACE = "~/.config/rudinex/MEMORY.md"  # The form shown in the screen and in error text (does not show the user name)
 HEADER = "# 業務日誌（Rudinex の Memory）"
 ITEM_CHARS = 200
-# 文は（日本語, English）の組。使うときに t(*TOO_LONG) のように、そのときの言語を選ぶ
+# Each text is a (Japanese, English) pair. At the point of use, t(*TOO_LONG) picks the language in effect then
 TOO_LONG = ("（長すぎるので、ここから先は送っていません）", "(too long; the rest was not sent)")
 FULL = ("日誌がいっぱいです。古いものを remove するか、似たものを change でまとめてから足してください。",
         "The journal is full. remove old items, or merge similar ones with change, before adding.")
@@ -38,30 +38,30 @@ CHANGED_WHILE_ASKING = ("エラー: 承認を待つあいだに業務日誌が�
 DONE = {"add": ("業務日誌に足しました。", "Added to the work journal."),
         "change": ("業務日誌の項目を直しました。", "Changed the item in the work journal."),
         "remove": ("業務日誌から消しました。", "Removed from the work journal.")}
-SENTENCE_ENDS = "。.．!！?？"  # 重なりを比べるときに、終わりから除く句読点
+SENTENCE_ENDS = "。.．!！?？"  # Punctuation dropped from the end when comparing for overlap
 
-_lock = threading.Lock()  # 書き換えを1つずつにする（AI の道具と、人の保存）
-# Rudinex が最後に信じた中身の SHA-256。None はまだ何も信じていない。
-# 同じ値を MEMORY.sha256 にも残す（確かめないまま起動し直しても、外での書き換えを信じないため。
-# コマンドで両方を書き換えれば抜けられるが、ふつうの仕込みには効く）
+_lock = threading.Lock()  # Makes writes happen one at a time (the AI's tool and the person's save)
+# SHA-256 of the content Rudinex last trusted. None means nothing is trusted yet.
+# The same value is also kept in MEMORY.sha256 (so that a restart without checking still does not trust a change made outside.
+# Writing both with a command gets around this, but it works against ordinary prompt injection)
 _known: str | None = None
-_broken = ""  # 読めずに名前を変えて残したファイルの名前（人が確かめるまで、画面に出す）
-UNREADABLE = "unreadable"  # 読めない日誌の印（どの SHA-256 とも同じにならない）
+_broken = ""  # Name of the file kept under a new name because it could not be read (shown on the screen until a person checks)
+UNREADABLE = "unreadable"  # Mark for an unreadable journal (never equal to any SHA-256)
 
 
 class JournalError(Exception):
-    """人の保存を断る理由（文はそのまま画面に出す）。"""
+    """The reason for refusing a person's save (the text is shown on the screen as is)."""
 
 
 class Stale(JournalError):
-    """画面が読んだあとで、日誌が変わっていた。"""
+    """The journal changed after the screen read it."""
 
 
 @dataclass(frozen=True)
 class _Look:
-    """1回の読み取り。比べるのも、台本に入れるのも、画面に見せるのも、同じ1回から作る（間に入れ替えられないように）。"""
+    """One read. What is compared, put into the system prompt and shown on the screen is all made from the same single read (so it cannot be swapped in between)."""
     text: str
-    sha: str  # ファイルのそのままのバイトの SHA-256。ファイルがなければ ""、読めなければ UNREADABLE
+    sha: str  # SHA-256 of the file's exact bytes. "" if there is no file, UNREADABLE if it cannot be read
 
 
 def digest(text: str) -> str:
@@ -73,8 +73,8 @@ def _known_path() -> Path:
 
 
 def _raw() -> bytes | None:
-    """ファイルのそのままのバイト。なければ None。読めない（権限がない、フォルダ、リンク）なら OSError。"""
-    if PATH.is_symlink():  # リンクの先（ほかの秘密のファイルかもしれない）は読まない
+    """The file's exact bytes. None if there is none. OSError if it cannot be read (no permission, a folder, a link)."""
+    if PATH.is_symlink():  # Do not read what a link points to (it might be another secret file)
         raise OSError(t("リンクです", "It is a link"))
     try:
         fd = os.open(PATH, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
@@ -94,47 +94,47 @@ def _look() -> _Look:
         return _Look("", "")
     sha = hashlib.sha256(raw).hexdigest()
     try:
-        return _Look(raw.decode("utf-8-sig"), sha)  # 先頭の BOM は外す（1行目の項目を直せるように）
+        return _Look(raw.decode("utf-8-sig"), sha)  # Drop a leading BOM (so the first line's item can be edited)
     except UnicodeDecodeError:
         kept = store.set_aside(PATH)
-        if kept == PATH:  # 名前を変えられなかった
+        if kept == PATH:  # It could not be renamed
             return _Look("", sha)
         _broken = kept.name
         return _Look("", "")
 
 
 def _outside(look: _Look) -> bool:
-    """Rudinex の外で変わったか、読めないか。"""
+    """Whether it changed outside Rudinex, or cannot be read."""
     return look.sha == UNREADABLE or (_known is not None and look.sha != _known)
 
 
 def _trust(sha: str) -> None:
-    """この中身を信じる。起動し直しても覚えているように、ファイルにも残す。"""
+    """Trust this content. Also keep it in a file so it is remembered after a restart."""
     global _known
     _known = sha
-    with contextlib.suppress(OSError):  # 残せなくても、動いている間は守れる
+    with contextlib.suppress(OSError):  # Even if it cannot be kept, it is still protected while running
         store.write_text(_known_path(), sha + "\n")
 
 
 def read() -> tuple[str, Path | None]:
-    """中身（なければ ""）と、UTF-8 で読めずに名前を変えて残した場所（この読み取りで残したときだけ）。"""
+    """The content ("" if none), and the place where the file was kept under a new name because it was not readable as UTF-8 (only when this read kept it)."""
     before = _broken
     text = _look().text
     return text, (PATH.with_name(_broken) if _broken != before else None)
 
 
 def entries(text: str) -> list[str]:
-    """`- ` で始まる行の、前後の空白（と CR）を除いた文。"""
+    """The text of each line starting with `- `, without surrounding whitespace (and CR)."""
     return [line[2:].strip() for line in text.split("\n") if line.startswith("- ")]
 
 
 def _lines(text: str) -> list[str]:
-    """改行（\n）を付けたままの行。splitlines と違い、改ページや U+2028 では分けない（entries と同じ分け方）。"""
+    """Lines with their newline (\n) kept. Unlike splitlines, it does not split at form feeds or U+2028 (the same way entries splits)."""
     return re.findall(r"[^\n]*\n|[^\n]+$", text)
 
 
 def start() -> None:
-    """起動したとき。前に信じた中身を覚えていれば、それと比べる。初めてなら、今のファイルを信じる。"""
+    """At startup. If a previously trusted content is remembered, compare against it. If this is the first time, trust the current file."""
     global _known
     look = _look()
     try:
@@ -142,7 +142,7 @@ def start() -> None:
     except (OSError, UnicodeDecodeError):
         saved = None
     if saved is not None and (saved in ("", UNREADABLE) or re.fullmatch(r"[0-9a-f]{64}", saved)) and saved != look.sha:
-        _known = saved  # 止めている間か、前に動いていた間に、外で変わった。人が確かめるまで信じない
+        _known = saved  # It changed outside while stopped, or during an earlier run. Not trusted until a person checks
     elif look.sha != UNREADABLE:
         _trust(look.sha)
     else:
@@ -150,12 +150,12 @@ def start() -> None:
 
 
 def changed() -> bool:
-    """Rudinex の外で変わったか、読めないか（まだ何も信じていなければ、読めないときだけ True）。"""
+    """Whether it changed outside Rudinex, or cannot be read (if nothing is trusted yet, True only when it cannot be read)."""
     return _outside(_look())
 
 
 def accept(sha256: str) -> None:
-    """人が画面で確かめた中身を信じる。見せたあとで変わっていれば Stale。"""
+    """Trust the content a person checked on the screen. Stale if it changed after it was shown."""
     global _broken
     with _lock:
         look = _look()
@@ -189,7 +189,7 @@ def _cut(text: str, limit: int) -> str:
 
 
 def for_prompt(limit: int) -> tuple[str, bool]:
-    """台本に入れる文と、Rudinex の外で変わったか（変わっていれば文は ""）。1回の読み取りで決める。"""
+    """The text to put into the system prompt, and whether it changed outside Rudinex (if it changed, the text is ""). Decided from a single read."""
     look = _look()
     if _outside(look):
         return "", True
@@ -197,12 +197,12 @@ def for_prompt(limit: int) -> tuple[str, bool]:
 
 
 def prompt_text(limit: int) -> str:
-    """台本に入れる文。項目もメモもなければ ""。limit を超えたら、行の途中で切らずに入るところまで。"""
+    """The text to put into the system prompt. "" if there are no items or notes. If it goes over limit, cut at the last whole line that fits instead of mid-line."""
     return for_prompt(limit)[0]
 
 
 def _refusal(text: str) -> str | None:
-    """日誌に書けない文なら、その理由。AI が書くときも、人が保存するときも使う。"""
+    """The reason if the text cannot be written to the journal. Used both when the AI writes and when a person saves."""
     try:
         text.encode("utf-8")
     except UnicodeEncodeError:
@@ -240,16 +240,16 @@ def _check_args(action: str, text: str, old: str) -> str | None:
 
 
 def _same(text: str) -> str:
-    """重なりを比べる形：空白と、終わりの句読点を除く（「書く」と「書く。」を同じとみなす）。"""
+    """The form used to compare for overlap: drops whitespace and end punctuation (so a line with and without its final period count as the same)."""
     return re.sub(r"\s+", "", text).rstrip(SENTENCE_ENDS)
 
 
 class _Refused(Exception):
-    """_after が書けないと決めた。文は AI に返す「エラー: …」。"""
+    """_after decided it cannot write. The text is an "Error: ..." message returned to the AI."""
 
 
 def _after(before: str, action: str, text: str, old: str) -> str:
-    """書いたあとの日誌。書けなければ _Refused。"""
+    """The journal after writing. _Refused if it cannot be written."""
     lines = _lines(before)
     found = [i for i, line in enumerate(lines) if line.startswith("- ") and line[2:].strip() == old.strip()]
     if action == "add":
@@ -271,7 +271,7 @@ def _after(before: str, action: str, text: str, old: str) -> str:
 
 
 def edit(action: str, text: str, old: str, *, limit: int, ask: Callable[[dict], bool]) -> str:
-    """AI の道具 memory の本体。結果の文を返す（成功も「エラー: …」も）。ask は人に承認を聞き、許可なら True。"""
+    """The core of the AI's memory tool. Returns the result text (both success and "Error: ..."). ask asks the person for approval and returns True if allowed."""
     text, old = (text or "").strip(), old or ""
     problem = _check_args(action, text, old)
     if problem:
@@ -312,7 +312,7 @@ def edit(action: str, text: str, old: str, *, limit: int, ask: Callable[[dict], 
 
 
 def save(text: str, sha256: str) -> None:
-    """人が画面で保存する。sha256 は画面が読んだときのもの。上限を超える長さと、200 文字を超える行は受け付ける。"""
+    """A person saves on the screen. sha256 is the one from when the screen read it. Accepts a length over the limits and lines over 200 characters."""
     global _broken
     problem = _refusal(text)
     with _lock:
@@ -330,7 +330,7 @@ def save(text: str, sha256: str) -> None:
 
 
 def view(limit: int) -> dict:
-    """画面に見せる形。text はキーを伏せ、見えない文字を印にしたもの。sha256 は同じ1回の読み取りのそのままのバイトのもの。"""
+    """The form shown on the screen. text has keys redacted and invisible characters turned into marks. sha256 is of the exact bytes from the same single read."""
     look = _look()
     text = look.text
     return {"text": safety.redact(safety.reveal(text)[0])[0], "entries": len(entries(text)), "chars": len(text),
