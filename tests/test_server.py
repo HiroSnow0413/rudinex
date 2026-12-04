@@ -2063,6 +2063,18 @@ def test_settings_lang_switches_samples(srv, tmp_path):
     assert res["edited"] == ["plan"] and load_skills(tmp_path)["plan"]["description"] == "自分で書いた説明"
 
 
+def test_startup_switches_samples_to_saved_lang(tmp_path, monkeypatch):
+    # English chosen before the samples followed the language: they switch at the next startup (edited ones are left alone)
+    from rudinex.parts import load_skills
+    monkeypatch.setenv("RUDINEX_LANG", "en")
+    _sample(tmp_path)
+    server.Session(tmp_path)
+    assert load_skills(tmp_path)["plan"]["description"] == _plan("en")
+    _sample(tmp_path, "自分で書いた説明")
+    server.Session(tmp_path)
+    assert load_skills(tmp_path)["plan"]["description"] == "自分で書いた説明"
+
+
 def test_settings_reset_samples(srv, tmp_path):
     from rudinex.parts import load_skills
     _sample(tmp_path, "自分で書いた説明")

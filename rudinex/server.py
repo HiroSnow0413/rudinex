@@ -172,6 +172,8 @@ class Session:
         self.seen = Seen()  # what the AI has read in this conversation (to watch the arguments passed to external servers)
         self.mcp = mcp_servers.Servers(self.emit, writable=self.writable, port=lambda: self.port)  # just creating it does not start any server
         self.sub: dict | None = None  # {name, icon} of the sub-agent running now (so that after a reload it does not go back to looking asleep in its room)
+        if self.settings["lang"]:  # samples follow the saved language (English chosen before they did). Edited ones are left as they are
+            switch_samples(self.root, self.settings["lang"])
         memory.start()  # trust the work journal as it was at startup. If it changes outside after this, it is not put in the system prompt until a person confirms it
         self._restore()
 
