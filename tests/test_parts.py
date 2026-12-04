@@ -595,3 +595,106 @@ def test_parts_errors_in_english(tmp_path, monkeypatch):
     with pytest.raises(PartError) as e:
         save_skill(tmp_path, name="w", description="", body="", icon="", create=False)
     assert english(e.value.message)
+
+
+# ── Sample descriptions and steps follow the language ──
+
+SAMPLE_FILES = ["skills/commit-message/SKILL.md", "skills/plan/SKILL.md", "skills/todo-app/SKILL.md",
+                "skills/weather-app/SKILL.md", "agents/checker.md"]
+
+
+def _git_samples(root):
+    """Write the samples as they are in git (the local workspace may already be switched or edited) into root."""
+    import subprocess
+    from pathlib import Path
+    repo = Path(__file__).resolve().parents[1]
+    files = {}
+    for rel in SAMPLE_FILES:
+        text = subprocess.run(["git", "show", f"HEAD:workspace/{rel}"], cwd=repo, capture_output=True, check=True).stdout
+        write(root / rel, "")
+        (root / rel).write_bytes(text)
+        files[rel] = text
+    return files
+
+
+def _sample(lang, name):
+    """(description, body) of a sample in the package, in lang."""
+    from rudinex.parts import SAMPLES, load_agents
+    part = {**load_skills(SAMPLES / lang), **load_agents(SAMPLES / lang)}[name]
+    return part["description"], part["body"]
+
+
+def _now(root, name):
+    from rudinex.parts import load_agents
+    part = {**load_skills(root), **load_agents(root)}[name]
+    return part["description"], part["body"]
+
+
+def test_samples_japanese_matches_workspace(tmp_path):
+    from rudinex.parts import SAMPLES
+    files = _git_samples(tmp_path)
+    for rel, text in files.items():
+        assert (SAMPLES / "ja" / rel).read_bytes() == text, rel
+    assert sorted(str(p.relative_to(SAMPLES / "en")) for p in (SAMPLES / "en").rglob("*.md")) == sorted(SAMPLE_FILES)
+
+
+def test_switch_samples_round_trip(tmp_path):
+    from rudinex.parts import switch_samples
+    files = _git_samples(tmp_path)
+    assert switch_samples(tmp_path, "en") == []
+    for name in ("commit-message", "plan", "todo-app", "weather-app", "checker"):
+        assert _now(tmp_path, name) == _sample("en", name), name
+    assert "parent AI" in (tmp_path / "agents/checker.md").read_text(encoding="utf-8")
+    assert switch_samples(tmp_path, "ja") == []
+    assert {rel: (tmp_path / rel).read_bytes() for rel in files} == files
+
+
+def test_switch_samples_keeps_edited(tmp_path):
+    from rudinex.parts import switch_samples
+    _git_samples(tmp_path)
+    path = tmp_path / "skills/plan/SKILL.md"
+    path.write_text(path.read_text(encoding="utf-8").replace(_sample("ja", "plan")[0], "自分で書いた説明"), encoding="utf-8")
+    edited = path.read_bytes()
+    todo = tmp_path / "skills/todo-app/SKILL.md"
+    todo.write_text(todo.read_text(encoding="utf-8").replace("取り消し線", "赤い色"), encoding="utf-8")  # only the steps
+    assert switch_samples(tmp_path, "en") == ["plan", "todo-app"]
+    assert path.read_bytes() == edited and "赤い色" in todo.read_text(encoding="utf-8")
+    assert _now(tmp_path, "weather-app") == _sample("en", "weather-app")
+    checker = tmp_path / "agents/checker.md"
+    checker.write_text(checker.read_text(encoding="utf-8").replace(_sample("en", "checker")[0], "別のタブで書いた説明"), encoding="utf-8")
+    assert switch_samples(tmp_path, "en", reset=["plan", "todo-app"]) == ["checker"]  # only the names that were shown in the dialog
+    assert _now(tmp_path, "plan") == _sample("en", "plan") and _now(tmp_path, "todo-app") == _sample("en", "todo-app")
+    assert "別のタブで書いた説明" in checker.read_text(encoding="utf-8")
+
+
+def test_switch_samples_skips_links(tmp_path):
+    from rudinex.parts import switch_samples
+    _git_samples(tmp_path)
+    real = tmp_path / "mine.md"
+    real.write_text('---\nname: checker\ndescription: "自分で書いた説明"\n---\n本文\n', encoding="utf-8")
+    (tmp_path / "agents/checker.md").unlink()
+    (tmp_path / "agents/checker.md").symlink_to(real)
+    assert switch_samples(tmp_path, "en") == []  # cannot be written here, so do not ask about it
+
+
+def test_switch_samples_missing_and_same(tmp_path):
+    import shutil
+
+    from rudinex.parts import switch_samples
+    files = _git_samples(tmp_path)
+    shutil.rmtree(tmp_path / "skills/plan")
+    (tmp_path / "agents/checker.md").unlink()
+    assert switch_samples(tmp_path, "ja") == []
+    assert all((tmp_path / rel).read_bytes() == text for rel, text in files.items() if (tmp_path / rel).exists())
+    assert switch_samples(tmp_path, "en") == []
+    assert not (tmp_path / "skills/plan").exists() and not (tmp_path / "agents/checker.md").exists()
+
+
+def test_switch_samples_reads_other_forms(tmp_path):
+    from rudinex.parts import switch_samples
+    _git_samples(tmp_path)
+    ja = _sample("ja", "todo-app")[0]
+    path = tmp_path / "skills/todo-app/SKILL.md"
+    path.write_text(path.read_text(encoding="utf-8").replace(f'description: "{ja}"', f"description: >\n  {ja}"), encoding="utf-8")
+    assert switch_samples(tmp_path, "en") == []
+    assert _now(tmp_path, "todo-app") == _sample("en", "todo-app")

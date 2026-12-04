@@ -13,6 +13,7 @@ Screenshots are saved in dev/out/ (outside git).
 import base64
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -670,6 +671,41 @@ def check_lang_static_switch(r: Room):
         diff = [d for d in difflib.ndiff(japanese.split("\n"), back.split("\n")) if d[:1] in "+-"]
         raise AssertionError(f"日本語に戻すと、前と違う: {diff[:10]}")
 
+
+@check
+def check_lang_switch_hint(r: Room):
+    r.open()  # no conversation yet, so the chat shows the hint
+    hint = "document.querySelector('#messages .empty-hint')?.textContent || ''"
+    assert lang.JAPANESE.search(r.page.evaluate(hint)), "日本語のとき、チャットに案内の文が出ていない"
+    r.page.evaluate("saveSetting({ lang: 'en' }, '')")
+    r.until(f"document.documentElement.lang === 'en' && !{JP_JS}.test({hint})", why="English にしても、チャットの案内の文が日本語のまま")
+    r.page.evaluate("saveSetting({ lang: 'ja' }, '')")
+    r.until(f"document.documentElement.lang === 'ja' && {JP_JS}.test({hint})", why="日本語に戻しても、チャットの案内の文が English のまま")
+
+
+@check
+def check_lang_samples_dialog(r: Room):
+    from rudinex.parts import SAMPLES, load_skills
+    root, en = r.session.root, load_skills(SAMPLES / "en")
+    for name in ("plan", "todo-app"):
+        text = (SAMPLES / "ja/skills" / name / "SKILL.md").read_text(encoding="utf-8")
+        if name == "plan":
+            text = re.sub(r'description: ".*"', 'description: "自分で書いた説明"', text)
+        (root / "skills" / name).mkdir(parents=True, exist_ok=True)
+        (root / "skills" / name / "SKILL.md").write_text(text, encoding="utf-8")
+    r.open()
+    r.page.evaluate("saveSetting({ lang: 'en' }, '')")
+    r.until("document.getElementById('samples-dialog').open", why="書き換えたサンプルがあるのに、確認が出ない")
+    assert r.page.inner_text("#samples-names") == "plan", r.page.inner_text("#samples-names")
+    assert not lang.JAPANESE.search(r.page.inner_text("#samples-dialog")), "English の確認に日本語がある"
+    todo = load_skills(root)["todo-app"]
+    assert (todo["description"], todo["body"]) == (en["todo-app"]["description"], en["todo-app"]["body"]), "書き換えていないサンプルが English にならない"
+    r.page.click("#samples-reset")
+    end = time.time() + 3
+    while load_skills(root)["plan"]["body"] != en["plan"]["body"]:
+        assert time.time() < end, "［戻す］を押しても、サンプルが English にならない"
+        time.sleep(0.05)
+    r.until("!document.getElementById('samples-dialog').open", why="［戻す］のあとも確認が閉じない")
 
 
 # the Japanese ones among the visible text and title etc. (excluding data-free-text, the container for text written by people, the AI or the server)

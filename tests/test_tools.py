@@ -889,7 +889,7 @@ def test_sample_skills_load_with_icons():
     skills = load_skills(root / "workspace")
     for name, icon in {"weather-app": "book-yellow", "todo-app": "book-green", "plan": "scroll"}.items():
         assert skills[name]["icon"] == icon and (root / f"rudinex/web/img/icons/{icon}.png").is_file()
-    assert "「計画して」" in skills["plan"]["description"] and "おまかせ" in skills["plan"]["body"]
+    assert any(w in skills["plan"]["body"] for w in ("おまかせ", "up to you"))  # either language
 
 
 # ── Secret files and local projects ──

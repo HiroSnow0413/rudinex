@@ -403,6 +403,44 @@ def delete_agent(root: Path, name: str) -> None:
     _inside(root, f"agents/{agent['path'].name}").unlink()
 
 
+# ── Samples ──────────────────────────────────────────
+
+SAMPLES = Path(__file__).parent / "samples"  # The samples in workspace/, in ja/ (the same as in git) and en/
+
+
+def _samples(lang: str) -> dict[tuple[str, str], tuple[str, str]]:
+    """(kind, name) → (description, steps or instructions) of the samples in lang."""
+    parts = {"skills": load_skills(SAMPLES / lang), "agents": load_agents(SAMPLES / lang)}
+    return {(kind, name): (p["description"], p["body"]) for kind, found in parts.items() for name, p in found.items()}
+
+
+def switch_samples(root: Path, lang: str, reset: list[str] = ()) -> list[str]:
+    """Rewrite the samples' description and steps (instructions for the agent) into lang.
+    Return the names the user changed (left as is unless named in reset)."""
+    skills, agents = load_skills(root), load_agents(root)
+    ja, en = _samples("ja"), _samples("en")
+    edited = []
+    for (kind, name), want in (en if lang == "en" else ja).items():
+        part = (skills if kind == "skills" else agents).get(name)
+        if not part or part["outside"] or (part.get("dir") or part["path"]).is_symlink():
+            continue  # deleted, or a link (cannot be saved here)
+        now = (part["description"], part["body"])
+        if now == want:
+            continue  # already in this language
+        if now not in (ja[kind, name], en[kind, name]) and name not in reset:
+            edited.append(name)
+            continue
+        try:
+            if kind == "skills":
+                save_skill(root, name=name, description=want[0], body=want[1], icon=part["icon"], create=False)
+            else:
+                save_agent(root, name=name, description=want[0], body=want[1], icon=part["icon"],
+                           tools=part["tools"], model=part["model"], create=False)
+        except (PartError, OSError):
+            pass  # a link, an old-form clash or a file that cannot be written: leave it, as the edit screen would refuse it too
+    return edited
+
+
 # ── Tools ───────────────────────────────────────────────
 
 PARAM_NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")  # A parameter name. {tools} is a fixed name, so it cannot be used

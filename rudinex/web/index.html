@@ -558,6 +558,17 @@
     </div>
   </dialog>
 
+  <dialog class="settings win" id="samples-dialog" aria-labelledby="samples-title">
+    <h2 id="samples-title" data-en="Reset the samples?">サンプルを元に戻しますか？</h2>
+    <p data-en="These samples have been rewritten, so they were left as they are:">次のサンプルは書き換えてあるので、そのままにしました：</p>
+    <p data-free-text="" id="samples-names"></p>
+    <p class="hint" data-en="Press [Reset] to replace them with the original description and steps in the language you chose.">［戻す］を押すと、選んだ言語の元の説明と手順に書き換えます。</p>
+    <div class="row">
+      <button class="btn" id="samples-reset" type="button" data-en="Reset">戻す</button>
+      <button class="btn primary" id="samples-keep" type="button" data-en="Keep">そのまま</button>
+    </div>
+  </dialog>
+
   <dialog class="settings win" id="project-dialog" aria-labelledby="project-title">
     <h2 id="project-title" data-en="Choose a local project">手元のプロジェクトを選ぶ</h2>
     <div id="project-choose">
@@ -2206,6 +2217,8 @@ $("confirm-write").addEventListener("change", async (e) => {
 });
 $("open-folder").addEventListener("click", () => api("/open", {}));
 $("allow-all-no").addEventListener("click", () => $("allow-all-dialog").close());
+$("samples-keep").addEventListener("click", () => $("samples-dialog").close());
+$("samples-reset").addEventListener("click", () => { $("samples-dialog").close(); api("/settings", { reset_samples: $("samples-names").textContent.split(", ") }); });
 $("allow-all-yes").addEventListener("click", () => { $("allow-all-dialog").close(); $("input").focus(); api("/allow_all", { on: true }); });
 $("folder").addEventListener("change", async (e) => {
   const create = e.target.value === "/new";
@@ -2759,6 +2772,9 @@ async function saveSetting(body, done) {
     S.lang = body.lang;
     applyLang();
     labelParts();
+    for (const p of messages.querySelectorAll(".empty-hint")) p.replaceWith(hintNode());  // The hint is the screen's own text, not part of the conversation
+    const { edited = [] } = await res.json();  // samples whose description the user rewrote (the others already follow the language)
+    if (edited.length) { $("samples-names").textContent = edited.join(", "); $("samples-dialog").showModal(); }
     $("settings-msg").textContent = T("言語を変えました。", "Language changed.");  // The T() at the time of the call uses the language before switching
     if ($("settings").open) renderSupport();  // If closed, build it when it is opened
     await loadState(partOfState((st) => {

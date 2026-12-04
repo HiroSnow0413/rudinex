@@ -3,6 +3,7 @@ import http.client
 import json
 import os
 import queue
+import re
 import shlex
 import signal
 import socket
@@ -2033,3 +2034,39 @@ def test_port_in_use_in_both_before_lang_chosen(tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as e:
         server.main(["--no-browser", "--port", "8799"])
     assert "ほかのプログラムが使っています" in str(e.value) and "used by another program" in str(e.value)
+
+
+def _sample(root, description=None):
+    """The Japanese plan sample, with its description replaced when given."""
+    from rudinex.parts import SAMPLES
+    text = (SAMPLES / "ja/skills/plan/SKILL.md").read_text(encoding="utf-8")
+    if description:
+        text = re.sub(r'description: ".*"', f'description: "{description}"', text)
+    path = root / "skills/plan/SKILL.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def _plan(lang):
+    from rudinex.parts import SAMPLES, load_skills
+    return load_skills(SAMPLES / lang)["plan"]["description"]
+
+
+def test_settings_lang_switches_samples(srv, tmp_path):
+    from rudinex.parts import load_skills
+    en = _plan("en")
+    _sample(tmp_path)
+    res = json.loads(request(srv, "POST", "/settings", {"lang": "en"}).read())
+    assert res["edited"] == [] and load_skills(tmp_path)["plan"]["description"] == en
+    _sample(tmp_path, "自分で書いた説明")
+    res = json.loads(request(srv, "POST", "/settings", {"lang": "ja"}).read())
+    assert res["edited"] == ["plan"] and load_skills(tmp_path)["plan"]["description"] == "自分で書いた説明"
+
+
+def test_settings_reset_samples(srv, tmp_path):
+    from rudinex.parts import load_skills
+    _sample(tmp_path, "自分で書いた説明")
+    assert request(srv, "POST", "/settings", {"lang": "en"}).status == 200
+    assert request(srv, "POST", "/settings", {"reset_samples": "plan"}).status == 400
+    assert request(srv, "POST", "/settings", {"reset_samples": ["plan"]}).status == 200
+    assert load_skills(tmp_path)["plan"]["description"] == _plan("en")

@@ -44,7 +44,7 @@ from rudinex.brain import (
 )
 from rudinex.parts import (
     PartError, delete_agent, delete_custom_tool, delete_skill, load_agents, load_builtin, load_skills,
-    map_tools, save_agent, save_builtin, save_custom_tool, save_skill,
+    map_tools, save_agent, save_builtin, save_custom_tool, save_skill, switch_samples,
 )
 from rudinex.safety import Approvals, SandboxError, Seen, redact, resolve_in_workspace, sendable
 from rudinex.tools import BUILTIN_ICONS, DECLARATIONS, DEFAULT_TOOL_ICON, MCP_ICON, custom_declaration, in_lang, custom_tools, stop_commands
@@ -1041,6 +1041,9 @@ class Handler(BaseHTTPRequestHandler):
         project = body.get("project")
         if lang is not None and lang not in LANGS:
             return bad(t("その言語は選べません", "That language is not available"))
+        reset_samples = body.get("reset_samples", [])
+        if not isinstance(reset_samples, list) or not all(isinstance(n, str) for n in reset_samples):
+            return bad(t("元に戻すサンプルは、名前のリストで送ってください", "Send the samples to reset as a list of names"))
         new_limits = None
         if "limits" in body:
             if session.running:  # if it changes while running, you cannot tell from where it took effect
@@ -1098,6 +1101,11 @@ class Handler(BaseHTTPRequestHandler):
         if lang is not None:
             session.settings["lang"] = lang
             save_env(env_path, RUDINEX_LANG=lang)
+        edited = []
+        if lang is not None or reset_samples:  # the samples' descriptions follow the language (edited ones only those named)
+            edited = switch_samples(session.root, session.settings["lang"] or "ja", reset=reset_samples)
+            for kind in ("skills", "agents"):
+                session.emit("parts_changed", {"agent": "main", "kind": kind})
         if openai_key is not None:  # once a key is entered, run with that key (same as the Gemini key)
             save_env(env_path, OPENAI_API_KEY=openai_key, RUDINEX_OPENAI_AUTH=openai_method or "api_key")
             session.fit_model()
@@ -1116,7 +1124,7 @@ class Handler(BaseHTTPRequestHandler):
         elif auth is not None:
             save_env(env_path, GOOGLE_GENAI_USE_VERTEXAI="true" if auth == "vertex" else "false")
             reset_client()
-        return self._json({"ok": True, "settings": session.settings})
+        return self._json({"ok": True, "settings": session.settings, "edited": edited})
         self._send(HTTPStatus.NOT_FOUND)
 
 
