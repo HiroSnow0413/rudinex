@@ -1,10 +1,10 @@
-"""制御ループ（Agent Loop）：頭脳（brain）と手足（tools）を往復させる、エージェントの心臓部。
+"""The control loop (Agent Loop): the heart of the agent, passing work back and forth between the brain and the hands (tools).
 
-  指示を受け取る
-  → AI に送る → 返事に「道具を使いたい」があれば、実行し、柵が結果を調べてから履歴に足す → また AI に送る …
-  → 道具を使わない返事が来たら、それが最終回答
+  Receive an instruction
+  -> send it to the AI -> if the reply asks to use a tool, run it, let the guard check the result, then add it to the history -> send to the AI again ...
+  -> when a reply comes back with no tool use, that is the final answer
 
-このくり返しを、ふつうの for 文で書いています。回数には上限があります（暴走を防ぐため）。
+This loop is written as a plain for statement. The number of rounds has a limit (to stop runaway loops).
 """
 
 import json
@@ -20,17 +20,17 @@ from rudinex.tools import ToolEnv, declarations, run_tool, tool_icon
 from rudinex.lang import t
 
 
-PARENT_ONLY = ("delegate", "memory")  # 親だけの道具
+PARENT_ONLY = ("delegate", "memory")  # tools only the parent gets
 
 
 def sub_tools(root: Path) -> list[dict]:
-    """サブエージェントに渡せる道具。delegate（子がさらに子を作れないように）と memory（業務日誌に書くのは親だけ）は渡さない。"""
+    """The tools a sub-agent may be given. delegate (so a child cannot create further children) and memory (only the parent writes the work journal) are not handed over."""
     return [d for d in declarations(root) if d["name"] not in PARENT_ONLY]
 
-# 1つの指示で AI に問い合わせる回数の上限は rudinex/limits.py にある（親は max_steps、サブエージェントは sub_max_steps）
+# The limit on how many times one instruction may query the AI is in rudinex/limits.py (max_steps for the parent, sub_max_steps for a sub-agent)
 
-# コンテキストの内訳で使う、種類ごとの名前
-KIND_LABELS = {  # （日本語, English）。読むときは kind_label()
+# Names for each kind, used in the context breakdown
+KIND_LABELS = {  # (Japanese, English). Read it through kind_label()
     "rules": ("基本ルール", "Base rules"),
     "agents_md": ("AGENTS.md", "AGENTS.md"),
     "memory": ("業務日誌", "Work journal"),
@@ -51,12 +51,12 @@ def kind_label(kind: str) -> str:
     return t(*KIND_LABELS[kind])
 
 
-# 縮められる部分（会話）。ルールや道具の説明書は毎回同じものを送るので、縮められない
+# The part that can be compacted (the conversation). The rules and tool descriptions are sent unchanged every time, so they cannot be compacted
 CONVERSATION_KINDS = ("user", "assistant", "tool", "skill", "summary")
 
 
 def history_messages(history: list[dict]) -> list[dict]:
-    """会話を、種類と名前の付いた文の並びにする（内訳と、縮めるときの記録で使う）。"""
+    """Turn the conversation into a list of texts, each with a kind and a label (used for the breakdown and for the record made when compacting)."""
     messages = []
     for h in history:
         if h["role"] == "user" and h.get("summary"):
@@ -74,12 +74,12 @@ def history_messages(history: list[dict]) -> list[dict]:
 
 
 def context_breakdown(system: list[dict], tools: list[dict], history: list[dict], input_tokens: int) -> dict:
-    """AI に送った中身（コンテキスト）を種類ごとに分け、入力トークン数を文字数の比率で割り振る。
+    """Split what was sent to the AI (the context) by kind, and share out the input token count by each kind's share of the characters.
 
-    合計は API が返した実数ですが、内訳は概算です。
+    The total is the real number the API returned, but the breakdown is an estimate.
     """
     messages = [{"kind": s["kind"], "label": s["label"], "text": s["text"]} for s in system]
-    outside = [t for t in tools if t["name"].startswith("mcp__")]  # 外のサーバーをつなぐと、束がどれだけ厚くなるかを分けて見せる
+    outside = [t for t in tools if t["name"].startswith("mcp__")]  # Show separately how much thicker the context gets when an outside server is connected
     messages.append({"kind": "tools", "label": kind_label("tools"), "text": json.dumps([t for t in tools if t not in outside], ensure_ascii=False)})
     if outside:
         messages.append({"kind": "mcp_tools", "label": kind_label("mcp_tools"), "text": json.dumps(outside, ensure_ascii=False)})
@@ -91,7 +91,7 @@ def context_breakdown(system: list[dict], tools: list[dict], history: list[dict]
     total_chars = sum(chars.values()) or 1
     tokens = {kind: input_tokens * n // total_chars for kind, n in chars.items()}
     biggest = max(tokens, key=lambda k: chars[k])
-    tokens[biggest] += input_tokens - sum(tokens.values())  # 端数は一番大きい部分に足して、合計を実数に合わせる
+    tokens[biggest] += input_tokens - sum(tokens.values())  # Add the remainder to the biggest part so the total matches the real number
     sections = [{"kind": k, "label": kind_label(k), "tokens": tokens[k]} for k in chars]
     return {"sections": sections, "total": input_tokens, "messages": messages}
 
@@ -114,48 +114,48 @@ def run_agent(
     mcp=None,
     seen: Seen | None = None,
 ) -> str:
-    """指示を1つ受け取り、Agent Loop を回して最終回答を返す。history はその場で書き足す。
+    """Take one instruction, run the Agent Loop, and return the final answer. history is appended to in place.
 
-    workspace は AI がファイルを触れるフォルダ。rules は AGENTS.md と skills/ と agents/ を読むフォルダ（None なら workspace）。
-    profile は名前のあるサブエージェントの設定 {"name", "body"（指示）, "tools"（None ならすべて）, "model"（None なら親と同じ）}。
-    project は手元のプロジェクト（workspace の外）のときの {"name", "agents_md"}（brain.build_system_prompt を参照）。
-    mcp はつないだ外のサーバー（mcp_servers.Servers）。seen は AI がこの会話で読んだものの記録（親とサブエージェントで分け合う）。
-    max_steps は問い合わせる回数の上限。省くと、画面の［設定］の値（settings の max_steps）。
+    workspace is the folder where the AI may touch files. rules is the folder to read AGENTS.md, skills/ and agents/ from (workspace if None).
+    profile is the setting of a named sub-agent {"name", "body" (instructions), "tools" (all if None), "model" (same as the parent if None)}.
+    project is {"name", "agents_md"} for a local project (outside workspace); see brain.build_system_prompt.
+    mcp is the connected external servers (mcp_servers.Servers). seen is the record of what the AI has read in this conversation (shared by the parent and sub-agents).
+    max_steps is the limit on how many times to query. If omitted, it is the value from [Settings] on the screen (max_steps in settings).
     """
     call = call or brain.call_model
     rules = rules or workspace
     seen = Seen() if seen is None else seen
-    if agent == "main":  # サブエージェントへの instruction は、親の AI が書いた文
+    if agent == "main":  # For a sub-agent, instruction is text the parent AI wrote
         seen.say(instruction)
     max_steps = limits.get(settings, "max_steps") if max_steps is None else max_steps
 
-    def say(event: str, **data) -> None:  # 画面への知らせ。どのエージェントのものかを必ず付ける
+    def say(event: str, **data) -> None:  # A notice to the screen. Always say which agent it is from
         emit(event, {"agent": agent, **data})
 
-    every = declarations(rules)  # 画面の［ツール］の設定を重ねた説明書
+    every = declarations(rules)  # Tool descriptions with the [Tools] settings on the screen applied
     tools = every if agent == "main" else [d for d in every if d["name"] not in PARENT_ONLY]
     tools = tools + (mcp.declarations() if mcp else [])
-    if profile and profile["tools"] is not None:  # 名前のあるサブエージェントは、選んだ道具だけ
+    if profile and profile["tools"] is not None:  # A named sub-agent gets only the tools it chose
         tools = [d for d in tools if d["name"] in profile["tools"]]
     given = {t["name"] for t in tools}
     env = ToolEnv(workspace, ask=lambda kind, detail: approvals.ask(agent, kind, detail), settings=settings, emit=emit, agent=agent, stop=stop, rules=rules,
                   project=project, mcp=mcp, seen=seen)
     folder = "" if project or workspace.resolve() == rules.resolve() else workspace.name
-    notes = ""  # 業務日誌。［ツール］で memory をオフにしたら、親にもサブエージェントにも入れない
+    notes = ""  # The work journal. If memory is turned off in [Tools], leave it out for the parent and sub-agents alike
     if any(d["name"] == "memory" for d in every):
-        notes, outside = memory.for_prompt(limits.get(settings, "memory_chars"))  # 比べるのと入れるのは、同じ1回の読み取りから
-        if outside:  # Rudinex の外で書き換えた（か、読めない）。人が画面で確かめるまで入れない
+        notes, outside = memory.for_prompt(limits.get(settings, "memory_chars"))  # Compare and insert from the same single read
+        if outside:  # It was changed outside Rudinex (or cannot be read). Do not insert it until the person confirms on the screen
             if agent == "main":
                 say("memory_changed")
         elif notes:
-            seen.read[:] = [r for r in seen.read if r[0] != t("業務日誌", "Work journal")]  # 毎ターン読むので、前のものと入れ替える
-            seen.add(t("業務日誌", "Work journal"), notes)  # その人の情報を、黙って外のサーバーに渡さないため
+            seen.read[:] = [r for r in seen.read if r[0] != t("業務日誌", "Work journal")]  # It is read every turn, so replace the earlier one
+            seen.add(t("業務日誌", "Work journal"), notes)  # So the person's information is not passed to an outside server silently
     system = brain.build_system_prompt(rules, folder=folder, with_agents=agent == "main" and "delegate" in given,
                                        with_skills="use_skill" in given, with_edit="edit_file" in given,
                                        with_search="search_files" in given, project=project,
                                        with_mcp=any(name.startswith("mcp__") for name in given),
                                        memory=notes, with_memory_tool="memory" in given)
-    if profile:  # 台本の最後に、そのサブエージェントへの指示（役割）を足す
+    if profile:  # At the end of the system prompt, add the instructions (role) for that sub-agent
         system.append(brain.section("agent_prompt", t(f"サブエージェント {profile['name']} の指示",
                                                       f"Instructions for sub-agent {profile['name']}"), profile["body"]))
     history.append({"role": "user", "text": instruction})
@@ -166,7 +166,7 @@ def run_agent(
             return ""
         say("step", step=step, max_steps=max_steps)
 
-        # ① 頭脳に問い合わせる（モデルは画面で選んだもの。途中で切り替えたら次のステップから変わる）
+        # (1) Query the brain (the model is the one chosen on the screen; if it is switched midway, it changes from the next step)
         model = (profile or {}).get("model") or settings.get("model") or brain.model_name()
         say("thinking", model=model)
         try:
@@ -175,7 +175,7 @@ def run_agent(
             say("error", message=str(e), **({"link": e.link} if e.link else {}))
             return ""
         said = {k: reply[k] for k in ("text", "tool_calls")}
-        if sendable(said) != said:  # 送れない文字を替えたら、その会社の返事そのもの（raw）は使わない
+        if sendable(said) != said:  # If unsendable characters were replaced, do not use the provider's raw reply as it is
             reply = {**reply, **sendable(said), "raw": None}
         say("usage", step=step, **_usage_event(reply, model))
         say("context", **context_breakdown(system, tools, history, reply["usage"]["input"]))
@@ -183,30 +183,30 @@ def run_agent(
             say("assistant_text", text=reply["text"])
         history.append({"role": "assistant", "text": reply["text"], "tool_calls": reply["tool_calls"], "raw": reply["raw"]})
 
-        # ② 文章も道具の呼び出しもない返事（安全のために止められた、など）は、理由を画面に出して終わる
+        # (2) A reply with neither text nor a tool call (for example, stopped for safety) ends here, with the reason shown on the screen
         if not reply["text"] and not reply["tool_calls"]:
             reason = reply.get("finish_reason") or t("不明", "unknown")
             say("error", message=t(f"AI から空の返事が届きました（理由: {reason}）。言い方を変えて、もう一度送ってください。",
                                    f"The AI sent an empty reply (reason: {reason}). Try different wording and send it again."))
             return ""
 
-        # ③ 道具を使わない返事なら、それが最終回答
+        # (3) A reply with no tool use is the final answer
         if not reply["tool_calls"]:
             say("done", text=reply["text"])
             return reply["text"]
 
-        # ④ 手足（道具）を動かし、結果を履歴に足す
+        # (4) Move the hands (tools) and add the results to the history
         before = len(history)
         try:
             for c in reply["tool_calls"]:
-                if stop.is_set():  # 停止が押されたら、残りの道具は動かさない（結果だけは AI に返す決まり）
+                if stop.is_set():  # If stop was pressed, do not run the remaining tools (the rule is that a result must still go back to the AI)
                     history.append({"role": "tool", "name": c["name"], "result": t("停止ボタンが押されたので、実行しませんでした。",
                                                                                    "The stop button was pressed, so it was not run."), "id": c.get("id")})
                     continue
-                owner = mcp.owner(c["name"]) if mcp and c["name"] in given else None  # 外のサーバーの道具なら {"server", "tool"}
+                owner = mcp.owner(c["name"]) if mcp and c["name"] in given else None  # {"server", "tool"} if it is a tool of an outside server
                 where = {"mcp": owner} if owner else {}
                 say("tool_start", name=c["name"], args=c["args"], icon=tool_icon(rules, c["name"]), **where)
-                if c["name"] not in given:  # 渡していない道具は動かさない（説明書にない道具を、AI が呼ぶこともあるため）
+                if c["name"] not in given:  # Do not run a tool that was not given (the AI sometimes calls a tool that is not in the descriptions)
                     result = t(f"エラー: {c['name']} は、渡されていない道具なので使えません。",
                                f"Error: {c['name']} is not one of the tools given, so it cannot be used.")
                 elif c["name"] == "delegate":
@@ -215,28 +215,28 @@ def run_agent(
                                        settings=settings, stop=stop, workspace=workspace, rules=rules, call=call, project=project, mcp=mcp, seen=seen)
                 else:
                     result = run_tool(c["name"], c["args"], env)
-                result = _guard(result, c["name"], say=say, approvals=approvals, settings=settings)  # 柵：AI に渡す前に調べる
+                result = _guard(result, c["name"], say=say, approvals=approvals, settings=settings)  # Guard: check before handing it to the AI
                 _remember(seen, c, owner, result)
-                say("tool_end", name=c["name"], result=result, **where)  # 結果はまるごと（最後の書き置きまで見えるように）
+                say("tool_end", name=c["name"], result=result, **where)  # The whole result (so even the note at the very end is visible)
                 history.append({"role": "tool", "name": c["name"], "result": result, "id": c.get("id")})
-        finally:  # 想定外のエラーで抜けるときも、呼び出しと結果の数をそろえる（そろわない履歴は、次から API に断られる）
+        finally:  # Even when leaving on an unexpected error, keep the number of calls and results equal (a history that does not match is refused by the API from then on)
             for c in reply["tool_calls"][len(history) - before:]:
                 history.append({"role": "tool", "name": c["name"], "result": t("エラー: 想定外のエラーで止まりました。一部は動いているかもしれません。",
                                                                                "Error: stopped by an unexpected error. Part of it may have run."), "id": c.get("id")})
 
     say("limit", max_steps=max_steps)
-    # 上限で止まっても、最後に書いた文章は返す（サブエージェントの報告が途中まででも親に届くように）
+    # Even when stopped by the limit, return the last text written (so a sub-agent's report reaches the parent even if partial)
     last = next((h["text"] for h in reversed(history) if h["role"] == "assistant" and h["text"]), "")
     return t(f"{last}\n（ステップの上限に達したので、ここまでの報告です）", f"{last}\n(The step limit was reached, so this is the report so far.)") if last else ""
 
 
-UNSEEN_TOOLS = ("list_files", "use_skill", "edit_file", "write_file")  # 結果を「AI が読んだもの」に数えない道具
+UNSEEN_TOOLS = ("list_files", "use_skill", "edit_file", "write_file")  # Tools whose results do not count as "what the AI has read"
 
 
 def _remember(seen: Seen, call: dict, owner: dict | None, result: str) -> None:
-    """AI が読んだものを覚える（外のサーバーに渡す引数に、同じ文がないかを見るため）。
+    """Remember what the AI has read (to check whether the same text appears in the arguments passed to an outside server).
 
-    一覧（ファイルの名前）と、人の手順書（スキル）は覚えない。数えると、いつも出る警告になるため。
+    Listings (file names) and the person's how-to documents (skills) are not remembered. Counting them would make a warning that shows up every time.
     """
     name = call["name"]
     if owner:
@@ -249,19 +249,19 @@ def _remember(seen: Seen, call: dict, owner: dict | None, result: str) -> None:
 
 
 def _usage_event(reply: dict, model: str) -> dict:
-    """画面の料金の表に出す、1回の問い合わせのトークン数と料金。"""
+    """The token count and cost of one query, for the cost table on the screen."""
     usage = reply["usage"]
-    plan = reply.get("plan", False)  # ChatGPT の月額プランで動いた分は、API の料金がかからない
+    plan = reply.get("plan", False)  # What ran on the ChatGPT monthly plan costs nothing in API fees
     cost = 0.0 if plan else brain.cost_usd(usage, model)
     return {"model": model, **usage, "cost_usd": cost, "cost_jpy": None if cost is None else cost * brain.USD_TO_JPY,
             **({"plan": True} if plan else {})}
 
 
 def _guard(result: str, tool: str, *, say: Callable, approvals: Approvals, settings: dict) -> str:
-    """柵：道具の結果を調べる（rudinex/safety.py の inspect）。
+    """Guard: check a tool's result (inspect in rudinex/safety.py).
 
-    見えない文字は印に変え、AI への指示のような文（プロンプトインジェクション）があれば、結果の最後に注意書きを足す。
-    見つけたら画面に知らせ、ゆるめていた守り（全て許可、書き込みの確認なし）を元に戻す。
+    Invisible characters are turned into a visible mark, and if there is text that looks like an instruction to the AI (prompt injection), a note is added at the end of the result.
+    When something is found, tell the screen and put back the protections that had been loosened ([Allow all], no write confirmation).
     """
     result, found = inspect(result)
     if not found:
@@ -278,9 +278,9 @@ def _guard(result: str, tool: str, *, say: Callable, approvals: Approvals, setti
 
 
 def _delegate(task: str, name: str, *, emit, approvals, settings, stop, workspace, rules, call, project=None, mcp=None, seen=None) -> str:
-    """サブエージェント：まっさらな履歴で同じループを回し、最後の報告だけを親に返す。
+    """Sub-agent: run the same loop with a blank history and return only the final report to the parent.
 
-    name があれば、agents/<name>.md の指示・道具・モデルで動く。なければ、名前のないサブエージェント（親と同じ道具とモデル）。
+    With a name, it runs with the instructions, tools and model in agents/<name>.md. Without one, it is an unnamed sub-agent (same tools and model as the parent).
     """
     if not task.strip():
         return t("エラー: delegate には task（任せる仕事の内容）が必要です。", "Error: delegate needs task (what to hand over).")
@@ -293,12 +293,12 @@ def _delegate(task: str, name: str, *, emit, approvals, settings, stop, workspac
                      f"Error: there is no sub-agent named {name}. Available: {', '.join(agents) or 'none'} (leave out agent to hand it to an unnamed sub-agent)")
         if found["outside"]:
             return t(f"エラー: {name} は使えません{t(*NOT_READ)}", f"Error: {name} cannot be used {t(*NOT_READ)}")
-        mapped, _ = map_tools(found["tools"], [d["name"] for d in sub_tools(rules) + (mcp.declarations() if mcp else [])])  # Claude Code の名前（Read など）も読み替える
+        mapped, _ = map_tools(found["tools"], [d["name"] for d in sub_tools(rules) + (mcp.declarations() if mcp else [])])  # Also map Claude Code names (Read and so on)
         profile = {
             "name": name,
             "body": found["body"],
-            "tools": mapped if found["tools"] else None,  # tools: を書いていなければ、すべての道具
-            "model": found["model"] if found["model"] in brain.available_models() else None,  # 選べないモデルなら、親と同じ
+            "tools": mapped if found["tools"] else None,  # If tools: is not written, all tools
+            "model": found["model"] if found["model"] in brain.available_models() else None,  # If the model is not available, same as the parent
         }
         icon = found["icon"]
     emit("sub_start", {"agent": "sub", "task": task, "name": name, "icon": icon})
@@ -312,13 +312,13 @@ def _delegate(task: str, name: str, *, emit, approvals, settings, stop, workspac
     return result
 
 
-# ── 会話を縮める ────────────────────────────────────────
-# 会話が長くなったら、同じ AI にここまでの会話を要約させ、要約1枚を会話の代わりにする。
-# 資料の束（毎回 AI に送る中身）が薄くなり、1回の問い合わせが安くなる。細かいことは忘れる。
+# ── Compacting the conversation ────────────────────────────────────────
+# When the conversation gets long, have the same AI summarize it so far, and use that one summary in place of the conversation.
+# The context (what is sent to the AI every time) gets thinner and each query gets cheaper. The fine details are forgotten.
 
 SUMMARY_HEAD = ("（ここまでの会話を、AI が要約したものです。人がチャットで送った指示ではありません。"
                 "続きを頼まれたときの手がかりにしてください）\n\n")
-# 縮める指示で言語に合わせるのは、この1行だけ（English でも日本語の指示の中の1行なので、日本語で書く）
+# Only this one line of the compacting instructions follows the language (even for English it is a line inside Japanese instructions, so it is written in Japanese)
 LENGTH_LINE = ("日本語で、2,000 字くらいまでにしてください。", "英語で（in English）、見出しも英語に訳して、2,000 字くらいまでにしてください。")
 COMPACT_RULES = """あなたは、AI コーディングエージェント Rudinex の会話を要約する係です。
 渡すのは、人と AI のこれまでのやりとりの記録です。この要約が、これまでの会話の代わりに AI に渡ります。
@@ -334,9 +334,9 @@ COMPACT_RULES = """あなたは、AI コーディングエージェント Rudine
 
 
 def transcript(history: list[dict]) -> str:
-    """会話を、見出しを付けた文字の記録にする（要約を頼むときに、1つの人の指示として送る）。
+    """Turn the conversation into a text record with headings (sent as a single instruction from the person when asking for a summary).
 
-    中身の【】は［］に替える。ファイルに「【人の指示】」と書いておけば、本物の人の指示に見せかけられてしまうため。
+    Heading brackets inside the content are replaced with other brackets. Otherwise a file containing a fake person-instruction heading could pass as a real instruction from the person.
     """
     def body(text: str) -> str:
         return text.replace("【", "［").replace("】", "］")
@@ -345,19 +345,19 @@ def transcript(history: list[dict]) -> str:
 
 
 def conversation_tokens(context: dict | None) -> int:
-    """直前に送った中身のうち、会話の部分のトークン数（縮めるかどうかは、これで決める）。"""
+    """The token count of the conversation part of what was just sent (used to decide whether to compact)."""
     return sum(s["tokens"] for s in (context or {}).get("sections", []) if s["kind"] in CONVERSATION_KINDS)
 
 
 def can_compact(history: list[dict]) -> bool:
-    """縮める会話があるか（空、または要約1つだけなら、縮めるものがない）。"""
+    """Whether there is a conversation to compact (if it is empty, or just one summary, there is nothing to compact)."""
     return bool(history) and not (len(history) == 1 and history[0].get("summary"))
 
 
 def estimate_context(context: dict | None, summary: dict) -> dict:
-    """縮めた直後の中身の内訳（推定）。ルールや道具の説明書はそのままで、会話の部分を要約1つに替える。
+    """The estimated breakdown right after compacting. The rules and tool descriptions stay as they are, and the conversation part is replaced by one summary.
 
-    要約のトークン数は、前の会話の部分の「トークン数 ÷ 文字数」に、要約の文字数を掛けて出す。
+    The summary's token count is the earlier conversation part's tokens-per-character ratio times the summary's character count.
     """
     context = context or {"sections": [], "messages": [], "total": 0}
     kept = [s for s in context["sections"] if s["kind"] not in CONVERSATION_KINDS]
@@ -379,10 +379,10 @@ def estimate_context(context: dict | None, summary: dict) -> dict:
 
 def compact(history: list[dict], earlier: list[dict], context: dict | None, *, emit: Callable[[str, dict], None],
             approvals: Approvals, settings: dict, auto: bool, call: Callable | None = None, **_) -> dict | None:
-    """会話を要約1つに置き換える。うまくいけば推定の内訳を返し、だめなら None（会話は変えない）。
+    """Replace the conversation with one summary. On success return the estimated breakdown; on failure return None (the conversation is left unchanged).
 
-    history（AI に送る会話）と earlier（チャットに出すだけの、前のやりとり）は、その場で書き換える。
-    context は直前に送った中身の内訳。auto は、指示の前に自動で縮めたときに True。
+    history (the conversation sent to the AI) and earlier (earlier exchanges only shown in the chat) are rewritten in place.
+    context is the breakdown of what was just sent. auto is True when compacting automatically before an instruction.
     """
     call = call or brain.call_model
 
@@ -394,7 +394,7 @@ def compact(history: list[dict], earlier: list[dict], context: dict | None, *, e
     model = settings.get("model") or brain.model_name()
     rules = [{"kind": "rules", "label": t("要約の決まり", "Summary rules"), "text": COMPACT_RULES.format(length=t(*LENGTH_LINE))}]
     try:
-        # 道具は渡さず、会話は文字の記録にして送る（道具の呼び出しの形のまま送ると、断る会社があるかもしれないため）
+        # Pass no tools, and send the conversation as a text record (some provider might refuse it if sent in the form of tool calls)
         reply = call(rules, [{"role": "user", "text": transcript(history)}], [], model)
     except brain.BrainError as e:
         say("compact_failed", message=str(e), auto=auto)
@@ -404,7 +404,7 @@ def compact(history: list[dict], earlier: list[dict], context: dict | None, *, e
     if not text:
         say("compact_failed", message=t("AI から空の要約が届きました。", "The AI sent an empty summary."), auto=auto)
         return None
-    text = _guard(text, t("要約", "Summary"), say=say, approvals=approvals, settings=settings)  # 柵：道具の結果に紛れた指示を、要約が運ばないように
+    text = _guard(text, t("要約", "Summary"), say=say, approvals=approvals, settings=settings)  # Guard: so the summary does not carry an instruction hidden in a tool result
     item = {"role": "user", "summary": True, "before": before, "text": SUMMARY_HEAD + text}
     estimate = estimate_context(context, item)
     item["after"] = estimate["total"]

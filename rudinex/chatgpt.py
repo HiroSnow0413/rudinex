@@ -1,19 +1,19 @@
-"""ChatGPT にログイン：ChatGPT の月額プランの枠で頭脳（OpenAI のモデル）を動かすための、ログインとトークンの部品。
+"""Logging in to ChatGPT: the login and token parts for running the brain (OpenAI models) within the ChatGPT monthly plan.
 
-OpenAI の「Sign in with ChatGPT」の、オープンソースで手元で動くアプリ向けの枠を使います（申請も審査も要りません）。
+This uses OpenAI's "Sign in with ChatGPT" allowance for open-source apps that run locally (no application or review is needed).
 
-【ログインの流れ】OAuth 2.0 の「認可コードフロー」に PKCE（ピクシー）を足したもの
-  ① 人が［Continue with ChatGPT］を押すと、ブラウザで auth.openai.com のログインと同意の画面が開く。
-     Rudinex は、このとき合言葉（code_verifier）を作って手元に残し、そのハッシュ（code_challenge）だけを送る。
-  ② ログインが終わると、ブラウザが http://127.0.0.1:<ポート>/auth/callback に戻ってくる。引換券（code）付き。
-  ③ Rudinex は、引換券と合言葉を auth.openai.com に送り、トークンと引き換える。
-     合言葉を知っているのは、①でログインを始めた Rudinex だけ。引換券を盗み見られても、ほかの人は使えない。
-  ④ アクセストークン（AI を呼ぶときに見せるもの）は1時間で切れる。切れる少し前に、リフレッシュトークンで新しくする。
+[The login flow] OAuth 2.0 "authorization code flow" plus PKCE (pronounced "pixie")
+  (1) When the person presses [Continue with ChatGPT], the browser opens the auth.openai.com login and consent screen.
+     At this point Rudinex makes a secret phrase (code_verifier), keeps it locally, and sends only its hash (code_challenge).
+  (2) When the login finishes, the browser comes back to http://127.0.0.1:<port>/auth/callback, with a claim ticket (code).
+  (3) Rudinex sends the ticket and the secret phrase to auth.openai.com and exchanges them for tokens.
+     Only the Rudinex that started the login in (1) knows the secret phrase. Even if someone peeks at the ticket, nobody else can use it.
+  (4) The access token (what is shown when calling the AI) expires in one hour. Shortly before it expires, it is renewed with the refresh token.
 
-【規約（Sign in with ChatGPT Terms）で守ること】
-  ・Rudinex という名前で登録する（ほかのアプリを名乗らない）。
-  ・トークンはこの PC の中だけに置く（~/.config/rudinex/chatgpt.json、本人だけが読める）。画面、.env、ログ、git に出さない。
-  ・ほかのツールが Rudinex を通して ChatGPT を呼べる窓口を作らない。
+[What the terms (Sign in with ChatGPT Terms) require]
+  - Register under the name Rudinex (do not pass as another app).
+  - Keep the tokens only on this PC (~/.config/rudinex/chatgpt.json, readable only by the owner). Never show them on the screen, in .env, in logs or in git.
+  - Do not create an entry point through which other tools can call ChatGPT via Rudinex.
 """
 
 import base64
@@ -33,21 +33,21 @@ from pathlib import Path
 from rudinex import safety, store
 from rudinex.lang import t
 
-AUTH_BASE = "https://auth.openai.com"  # ログインの行き先
-ISSUER = "https://auth.openai.com"  # トークンを出した人（ID トークンの iss）
-API_BASE = "https://api.openai.com/v1"  # モデルの一覧を取りにいく先
-RESOURCE = "https://api.openai.com/v1"  # トークンを使う先
+AUTH_BASE = "https://auth.openai.com"  # Where the login goes
+ISSUER = "https://auth.openai.com"  # Who issued the token (iss of the ID token)
+API_BASE = "https://api.openai.com/v1"  # Where to fetch the model list
+RESOURCE = "https://api.openai.com/v1"  # Where the token is used
 SCOPE = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
-PLAN_SCOPE = "chatgpt.tokens.use.direct"  # これがあれば、ChatGPT のプランで AI を呼んでよい
-USAGE_URL = "https://chatgpt.com/settings/usage"  # ChatGPT の使用量の画面（Manage usage）
-STORE = Path.home() / ".config" / "rudinex" / "chatgpt.json"  # Rudinex のフォルダ（Dropbox の中かもしれない）には置かない
-FIRST_CLIENT = "dynamic_agent_client"  # 初めてのログインで使う名前。ログインすると Rudinex 用の client_id（oaiapp_…）が届く
-LOGIN_TTL = 600  # ログインを始めてから、戻ってくるまでの上限（秒）
-REFRESH_MARGIN = 300  # 期限の何秒前から更新するか
+PLAN_SCOPE = "chatgpt.tokens.use.direct"  # With this, the AI may be called on the ChatGPT plan
+USAGE_URL = "https://chatgpt.com/settings/usage"  # The ChatGPT usage screen (Manage usage)
+STORE = Path.home() / ".config" / "rudinex" / "chatgpt.json"  # Not kept in Rudinex's folder (it may be inside Dropbox)
+FIRST_CLIENT = "dynamic_agent_client"  # The name used for the very first login. After logging in, a client_id for Rudinex (oaiapp_...) arrives
+LOGIN_TTL = 600  # The limit (seconds) from starting the login until the return
+REFRESH_MARGIN = 300  # How many seconds before expiry to start renewing
 TOKENS = ("access_token", "refresh_token", "id_token")
-KEEP = ("client_id", "host_id")  # ログアウトしても残すもの（次のログインで、同じ Rudinex として登録し直さないため）
+KEEP = ("client_id", "host_id")  # What is kept even after logout (so the next login does not register again as a new Rudinex)
 
-# 画面に出す文（日本語, English）。chatgpt.EXPIRED のように読むと、そのときの言語の文になる（下の __getattr__）
+# Texts shown on the screen (Japanese, English). Reading one like chatgpt.EXPIRED gives the text in the current language (see __getattr__ below)
 TEXTS = {
     "NOT_LOGGED_IN": ("ChatGPT にログインしていません。［設定］で Continue with ChatGPT を押すか、API キーのつなぎ方に切り替えてください。",
                       "You are not logged in to ChatGPT. Press Continue with ChatGPT in [Settings], or switch to the API key connection."),
@@ -86,18 +86,18 @@ def __getattr__(name: str) -> str:
 
 
 class ChatGPTError(Exception):
-    """ログインやトークンの更新ができないとき。メッセージは画面にそのまま出せる日本語の案内。"""
+    """Raised when logging in or renewing the token fails. The message is guidance that can be shown on the screen as it is."""
 
 
-_pending: dict | None = None  # 始めたログイン（1つだけ覚える）
-_lock = threading.RLock()  # トークンの更新とファイルの書き換えを1つずつ（サブエージェントも同時に AI を呼ぶため）
+_pending: dict | None = None  # The login that was started (only one is remembered)
+_lock = threading.RLock()  # Do token renewal and file rewriting one at a time (sub-agents call the AI at the same time too)
 
 
-# ── 保存 ────────────────────────────────────────────────
+# ── Saving ────────────────────────────────────────────────
 
 
 def load() -> dict:
-    """保存したログイン情報。ない、壊れているときは {}。"""
+    """The saved login information. {} if there is none or it is broken."""
     try:
         data = json.loads(STORE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -109,22 +109,22 @@ def load() -> dict:
 
 
 def save(data: dict) -> None:
-    """本人だけが読める形で書く（store.py）。"""
+    """Write it so that only the owner can read it (store.py)."""
     store.write(STORE, data)
     _hide(data)
 
 
 def _hide(data: dict) -> None:
-    """トークンを柵に教える（道具の結果に出てきたら伏せる）。"""
+    """Tell the guard about the tokens (they are redacted if they show up in a tool result)."""
     safety.SECRET_VALUES.update(v for k in TOKENS if isinstance(v := data.get(k), str))
 
 
 def _claims(id_token: str) -> dict:
-    """ID トークン（JWT）の中身。
+    """The contents of the ID token (JWT).
 
-    署名は確かめない。ID トークンは Rudinex が auth.openai.com から TLS で直接受け取るので、
-    OpenID Connect Core 1.0 の 3.1.3.7 の6番目（トークンエンドポイントから直接受け取ったときは、署名の代わりに TLS の確認でよい）に当たる。
-    ID トークンは、画面に出すメールアドレスにしか使わない。ChatGPT のプランを使ってよいかは scope で決める。
+    The signature is not verified. Rudinex receives the ID token directly from auth.openai.com over TLS,
+    which falls under item 6 of 3.1.3.7 in OpenID Connect Core 1.0 (when received directly from the token endpoint, the TLS check may stand in for the signature).
+    The ID token is used only for the email address shown on the screen. Whether the ChatGPT plan may be used is decided by scope.
     """
     try:
         part = id_token.split(".")[1]
@@ -135,7 +135,7 @@ def _claims(id_token: str) -> dict:
 
 
 def _mask(email) -> str | None:
-    """メールアドレスの頭の2文字と @ 以降だけ（授業でプロジェクターに映すため）。"""
+    """Only the first 2 characters of the email address and the part from @ on (because it may be shown on a projector in class)."""
     if not isinstance(email, str) or not email:
         return None
     return email[:2] + "…" + (email[email.index("@"):] if "@" in email else "")
@@ -146,7 +146,7 @@ def _has_plan(data: dict) -> bool:
 
 
 def status() -> dict:
-    """画面に出すログインの状態。トークンは入れない。"""
+    """The login state to show on the screen. Tokens are not included."""
     data = load()
     logged_in = bool(data.get("access_token"))
     return {"logged_in": logged_in, "plan": logged_in and _has_plan(data),
@@ -154,12 +154,12 @@ def status() -> dict:
 
 
 def models() -> list[str]:
-    """ログインのときに取った、このアカウントで使えるモデル。"""
+    """The models this account can use, fetched at login."""
     saved = load().get("models")
     return [m["slug"] for m in saved if isinstance(m, dict) and isinstance(m.get("slug"), str)] if isinstance(saved, list) else []
 
 
-# ── 通信 ────────────────────────────────────────────────
+# ── Communication ────────────────────────────────────────────────
 
 
 def _json(raw: bytes) -> dict:
@@ -171,7 +171,7 @@ def _json(raw: bytes) -> dict:
 
 
 def _open(request: urllib.request.Request, timeout: float = 30) -> tuple[int, dict]:
-    """送って (HTTP の番号, JSON) を返す。つながらないときは (0, {})。"""
+    """Send, and return (HTTP status code, JSON). (0, {}) if it cannot connect."""
     try:
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -189,7 +189,7 @@ def _post_form(url: str, form: dict, timeout: float = 30) -> tuple[int, dict]:
 
 
 def _fetch_models(access_token: str) -> list[dict]:
-    """このアカウントで使えるモデル（一覧に出すもの）。取れなければ []（画面は決まった一覧を使う）。"""
+    """The models this account can use (those to show in the list). [] if they cannot be fetched (the screen then uses the fixed list)."""
     request = urllib.request.Request(f"{API_BASE}/models", headers={"Authorization": f"Bearer {access_token}", "Accept": "application/json"})
     _, body = _open(request)
     return [{"slug": m["slug"], "display_name": m.get("display_name") or m["slug"]} for m in body.get("models") or []
@@ -197,20 +197,20 @@ def _fetch_models(access_token: str) -> list[dict]:
 
 
 def _token_fields(token: dict) -> dict:
-    """トークンの返事から、保存するものを取り出す。"""
+    """Pick out what to save from the token reply."""
     try:
         life = int(token.get("expires_in") or 3600)
     except (TypeError, ValueError):
-        life = 3600  # 読めない期限は、決まりの1時間とみなす
+        life = 3600  # Treat an unreadable expiry as the standard one hour
     return {
         **{k: token[k] for k in TOKENS if isinstance(token.get(k), str)},
         "scope": token.get("scope") or "",
         "expires_at": time.time() + life,
-        "earliest_refresh_at": token.get("earliest_refresh_at"),  # この時刻（秒）より前は、切れていない限り更新しない
+        "earliest_refresh_at": token.get("earliest_refresh_at"),  # Before this time (seconds), do not renew unless it has expired
     }
 
 
-# ── ログイン ────────────────────────────────────────────
+# ── Login ────────────────────────────────────────────
 
 
 def _b64url(data: bytes) -> str:
@@ -218,43 +218,43 @@ def _b64url(data: bytes) -> str:
 
 
 def start_login(port: int) -> str:
-    """ログインを始める（①）。ブラウザで開く URL を返す。"""
+    """Start the login (1). Return the URL to open in the browser."""
     global _pending
     with _lock:
         data = load()
-        if not data.get("host_id"):  # この PC の名前（中身に意味のない乱数）。初めてのログインの前に作って残す
+        if not data.get("host_id"):  # This PC's name (a random value with no meaning). Made and kept before the first login
             data["host_id"] = f"urn:uuid:{uuid.uuid4()}"
             save(data)
     client = data.get("client_id") or FIRST_CLIENT
-    verifier = secrets.token_urlsafe(48)  # 合言葉。手元にだけ残す
-    redirect = f"http://127.0.0.1:{port}/auth/callback"  # localhost ではなく 127.0.0.1（OpenAI の決まり）
+    verifier = secrets.token_urlsafe(48)  # The secret phrase. Kept only locally
+    redirect = f"http://127.0.0.1:{port}/auth/callback"  # 127.0.0.1, not localhost (an OpenAI rule)
     params = {
         "response_type": "code", "client_id": client, "ext_agent_host_id": data["host_id"], "redirect_uri": redirect,
         "scope": SCOPE, "resource": RESOURCE, "state": secrets.token_urlsafe(24), "nonce": secrets.token_urlsafe(24),
         "code_challenge": _b64url(hashlib.sha256(verifier.encode()).digest()), "code_challenge_method": "S256",
     }
     if client == FIRST_CLIENT:
-        params["agent_name_hint"] = "Rudinex"  # 初めての登録で名乗る名前
+        params["agent_name_hint"] = "Rudinex"  # The name given at the first registration
     if data.get("access_token") and not _has_plan(data):
-        params["prompt"] = "consent"  # プランの利用を断ったあとは、同意の画面をもう一度出す
+        params["prompt"] = "consent"  # After the plan use was declined, show the consent screen again
     _pending = {"state": params["state"], "nonce": params["nonce"], "verifier": verifier, "redirect_uri": redirect,
                 "client_id": client, "started": time.time()}
     return f"{AUTH_BASE}/api/accounts/authorize?" + urllib.parse.urlencode(params)
 
 
 def finish_login(query: dict[str, str]) -> dict:
-    """ブラウザが戻ってきたとき（②③）。{"ok", "plan", "account", "message"} を返す（例外は出さない）。"""
+    """When the browser comes back (2, 3). Return {"ok", "plan", "account", "message"} (raises no exception)."""
     global _pending
 
     def fail(message: str) -> dict:
         return {"ok": False, "plan": False, "account": None, "message": message}
 
     pending = _pending
-    # state は、ログインを始めたときに作った乱数。合わない戻りは、ほかのページが作った偽物かもしれない。
-    # 始めたログインは消さない（偽物の戻りで、本物のログインを止められないように）
+    # state is a random value made when the login started. A return that does not match may be a fake made by another page.
+    # Do not discard the login that was started (so a fake return cannot stop the real login)
     if pending is None or not hmac.compare_digest(str(query.get("state") or "").encode(), pending["state"].encode()):
         return fail(text("NOT_OURS"))
-    _pending = None  # 合った戻りは1回で使い切る
+    _pending = None  # A matching return is used up after one use
     if time.time() - pending["started"] > LOGIN_TTL:
         return fail(text("TIMED_OUT"))
     if query.get("error"):
@@ -262,7 +262,7 @@ def finish_login(query: dict[str, str]) -> dict:
                                                                                f"Could not log in ({query['error']})."))
     if query.get("iss", ISSUER) != ISSUER or not query.get("code"):
         return fail(text("UNVERIFIED"))
-    client = query.get("client_id") or pending["client_id"]  # 初めての登録なら、Rudinex 用の client_id が付いてくる
+    client = query.get("client_id") or pending["client_id"]  # At the first registration, a client_id for Rudinex comes along
     status_code, token = _post_form(f"{AUTH_BASE}/api/accounts/oauth/token", {
         "grant_type": "authorization_code", "code": query["code"], "client_id": client,
         "code_verifier": pending["verifier"], "redirect_uri": pending["redirect_uri"], "resource": RESOURCE,
@@ -294,7 +294,7 @@ def finish_login(query: dict[str, str]) -> dict:
     return {"ok": True, "plan": plan, "account": _mask(claims.get("email")), "message": text("LOGGED_IN") if plan else text("LOGGED_IN_NO_PLAN")}
 
 
-# ── トークン ────────────────────────────────────────────
+# ── Tokens ────────────────────────────────────────────
 
 
 def _needs_refresh(data: dict) -> bool:
@@ -312,11 +312,11 @@ def _needs_refresh(data: dict) -> bool:
 
 
 def access_token() -> str:
-    """AI を呼ぶときに見せるトークン（④ 期限が近ければ新しくする）。使えなければ ChatGPTError。"""
-    # ponytail: ファイルのロックはない（OS ごとに書き方が違う）。同じ PC で2つの Rudinex がほぼ同時に更新したときだけ、
-    # ログインし直しが要る。困るようになったら、fcntl（macOS、Linux）と msvcrt（Windows）でロックする
+    """The token shown when calling the AI ((4) renewed if the expiry is near). ChatGPTError if it cannot be used."""
+    # ponytail: there is no file lock (it is written differently on each OS). Only when two Rudinex on the same PC renew at almost the same time
+    # is a new login needed. If that becomes a problem, lock with fcntl (macOS, Linux) and msvcrt (Windows)
     with _lock:
-        data = load()  # 毎回読み直す（ほかの Rudinex が更新していれば、その新しいトークンを使う）
+        data = load()  # Reread every time (if another Rudinex has renewed it, use its new token)
         if not data.get("access_token"):
             raise ChatGPTError(text("NOT_LOGGED_IN"))
         if not _has_plan(data):
@@ -333,10 +333,10 @@ def access_token() -> str:
             return data["access_token"]
         if status_code == 0:
             raise ChatGPTError(text("UNREACHABLE"))
-        if status_code not in (400, 401):  # 断られたのではない（混んでいる、止められた、など）。ログインは消さない
+        if status_code not in (400, 401):  # It was not a refusal (busy, blocked, and so on). Do not erase the login
             raise ChatGPTError(t(f"ChatGPT のログインの更新が一時的にできません（{status_code}）。少し待ってから、もう一度送ってください。",
                                  f"The ChatGPT login cannot be renewed right now ({status_code}). Wait a moment and send it again."))
-        newer = load()  # 断られた（refresh_token_reused など）。ほかの Rudinex が先に更新していれば、それを使う
+        newer = load()  # Refused (refresh_token_reused and so on). If another Rudinex renewed first, use that
         if newer.get("access_token") and newer.get("refresh_token") not in (None, sent):
             return newer["access_token"]
         _forget(newer)
@@ -348,13 +348,13 @@ def _forget(data: dict) -> None:
 
 
 def forget_tokens() -> None:
-    """トークンを消す（client_id と host_id は残す）。ログインが切れたとき。"""
+    """Erase the tokens (client_id and host_id are kept). For when the login has expired."""
     with _lock:
         _forget(load())
 
 
 def logout() -> None:
-    """OpenAI にリフレッシュトークンの取り消しを頼んでから、トークンを消す（取り消しに失敗しても消す）。"""
+    """Ask OpenAI to revoke the refresh token, then erase the tokens (erase them even if the revoke fails)."""
     data = load()
     if data.get("refresh_token"):
         _post_form(f"{AUTH_BASE}/api/accounts/oauth/revoke", {"token": data["refresh_token"], "client_id": data.get("client_id") or ""},
