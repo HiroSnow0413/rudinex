@@ -24,6 +24,7 @@ from rudinex.lang import t
 PATH = Path.home() / ".config" / "rudinex" / "MEMORY.md"  # Outside Rudinex's folder (the work folder). The AI's file tools cannot reach it
 PLACE = "~/.config/rudinex/MEMORY.md"  # The form shown in the screen and in error text (does not show the user name)
 HEADER = "# 業務日誌（Rudinex の Memory）"
+HEADER_EN = "# Work journal (Rudinex Memory)"  # chosen by the language when the file is first made; an existing heading is kept
 ITEM_CHARS = 200
 # Each text is a (Japanese, English) pair. At the point of use, t(*TOO_LONG) picks the language in effect then
 TOO_LONG = ("（長すぎるので、ここから先は送っていません）", "(too long; the rest was not sent)")
@@ -175,7 +176,7 @@ UNREADABLE_TEXT = (f"業務日誌（{PLACE}）が読めません（読む権限�
 
 
 def _cut(text: str, limit: int) -> str:
-    if not text.replace(HEADER, "", 1).strip():
+    if not text.replace(HEADER, "", 1).replace(HEADER_EN, "", 1).strip():
         return ""
     if len(text) <= limit:
         return text.rstrip()
@@ -256,7 +257,7 @@ def _after(before: str, action: str, text: str, old: str) -> str:
         if _same(text) in {_same(e) for e in entries(before)}:
             raise _Refused(t("エラー: 同じ項目がもうあります。言い方を変えたいときは change で直してください。",
                              "Error: the same item already exists. To change the wording, use change."))
-        head = before if before else HEADER + "\n"
+        head = before if before else t(HEADER, HEADER_EN) + "\n"
         return head + ("" if head.endswith("\n") else "\n") + f"- {text}\n"
     if not found:
         raise _Refused(t(f"エラー: 「{old.strip()[:60]}」という項目が日誌にありません。日誌の項目と同じ文を old に書いてください。",

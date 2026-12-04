@@ -1246,7 +1246,7 @@ function memoryPanel() {
     box.append(area, h("p", { class: "hint" }, T(`上限（${fmt(j.limit)} 文字）を超えた分は、AI に送りません。キーや見えない文字（[U+…] の印）が残っていると保存できないので、その部分を消してください。`, `Anything over the limit (${fmt(j.limit)} characters) is not sent to the AI. It cannot be saved while keys or invisible characters ([U+…] marks) remain, so remove those parts.`)),
       h("p", {}, btn("memory-save", T("保存", "Save"), saveJournal, true), " ", btn("memory-cancel", T("やめる", "Cancel"), () => { S.journalEditing = false; S.journalMsg = ""; S.journalDraft = null; renderInspector(); })));
   } else {
-    box.append(j.text.replace(/^# 業務日誌（Rudinex の Memory）\s*/, "").trim()
+    box.append(j.text.replace(/^(# 業務日誌（Rudinex の Memory）|# Work journal \(Rudinex Memory\))\s*/, "").trim()
       ? h("pre", {}, j.text) : h("p", { class: "hint" }, T("まだ何も書いていません。AI に「覚えて」と頼むか、［編集］で書いてください。", "Nothing is written yet. Ask the AI to \"remember\" something, or write it with [Edit].")));
     box.append(h("p", {}, T(`${j.entries} 項目・${fmt(j.chars)} / ${fmt(j.limit)} 文字`, `${j.entries} items · ${fmt(j.chars)} / ${fmt(j.limit)} characters`), j.chars > j.limit ? T("（上限を超えた分は、AI に送りません）", " (anything over the limit is not sent to the AI)") : ""),
       h("p", { class: "hint" }, T(`置き場所：${j.place}`, `Location: ${j.place}`)), h("p", {}, btn("memory-edit", T("編集", "Edit"), () => { S.journalEditing = true; S.journalMsg = ""; S.journalDraft = null; renderInspector(); })));
@@ -1285,7 +1285,7 @@ function mcpPanel() {
     rows.length ? h("p", {}, T(`渡している道具の説明書は、合わせて約 ${fmt(chars)} 文字です。毎回、資料の束に入ります。`, `The tool declarations being given total about ${fmt(chars)} characters. They go into the context every time.`))
       : h("p", { class: "hint" }, T("まだ何もつないでいません。見本は、今日の日付と、さいころの道具です。ダウンロードもネットも要りません（rudinex/mcp_sample.py を読むと、仕組みが分かります）。", "Nothing is connected yet. The sample has tools for today's date and a dice roll. It needs no download and no internet (read rudinex/mcp_sample.py to see how it works).")),
     h("p", { class: "hint" }, T("注意：この PC で動かすサーバーは、あなたの権限で動きます。作業フォルダの外のファイルもネットも触れ、柵は効きません。", "Note: a server that runs on this PC runs with your permissions. It can touch files outside the work folder and the internet, and the guard does not apply.")
-      + T("つなぐのは、あなたが押したときだけです。AI が道具を使うときは、毎回、渡す中身を見せて聞きます（全て許可の間も）。", "It connects only when you press the button. Every time the AI uses a tool, you are shown what will be sent and asked (even during Allow all).")),
+      + T("つなぐのは、あなたが押したときだけです。AI が道具を使うときは、毎回、渡す中身を見せて聞きます（全て許可の間も）。", " It connects only when you press the button. Every time the AI uses a tool, you are shown what will be sent and asked (even during Allow all).")),
   ].filter(Boolean);
 }
 
@@ -1377,7 +1377,7 @@ function compactRow() {
   btn.disabled = S.running || !conv.some((s) => s.kind !== "summary");  // Cannot be pressed while running, or when only summaries exist
   return h("div", {}, h("p", {}, btn), h("p", { class: "hint" },
     T(`会話の部分が ${fmt(S.limits.compact_tokens)} トークンを超えると、次の指示の前に自動で縮めます（［設定］の「上限」で変えられます）。`, `When the conversation part goes over ${fmt(S.limits.compact_tokens)} tokens, it is compacted automatically before the next request (you can change this under Limits in [Settings]).`)
-    + T("ルールと道具の説明書は縮められないので数えません。", "Rules and tool declarations cannot be compacted, so they are not counted.")));
+    + T("ルールと道具の説明書は縮められないので数えません。", " Rules and tool declarations cannot be compacted, so they are not counted.")));
 }
 async function compactNow() {
   setRunning(true);

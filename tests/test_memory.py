@@ -327,3 +327,20 @@ def test_memory_english_refusal_does_not_write(monkeypatch):
     assert english(result) and memory.PATH.read_bytes() == before
     result, asked = edit("add", "new item")
     assert english(result) and "- new item" in memory.PATH.read_text(encoding="utf-8")
+
+
+@posix
+def test_english_journal_gets_english_header(monkeypatch):
+    monkeypatch.setenv("RUDINEX_LANG", "en")
+    edit("add", "write tests first")
+    assert memory.PATH.read_text(encoding="utf-8") == memory.HEADER_EN + "\n- write tests first\n"
+    monkeypatch.setenv("RUDINEX_LANG", "ja")
+    edit("add", "続きは日本語")  # an existing heading is not rewritten
+    assert memory.PATH.read_text(encoding="utf-8").startswith(memory.HEADER_EN + "\n")
+
+
+def test_either_header_alone_is_empty():
+    for header in (memory.HEADER, memory.HEADER_EN):
+        write(header + "\n")
+        memory.start()
+        assert memory.prompt_text(LIMIT) == ""

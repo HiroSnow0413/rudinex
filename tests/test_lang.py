@@ -23,7 +23,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("tools.py", "DECLARATIONS"): "3: tool declarations (English in DECLARATIONS_EN)",
     **{("mcp_servers.py", n): "3: guard text around MCP results and descriptions (measured)" for n in (
         "TOOL_HEAD", "TOOL_TAIL", "RESULT_HEAD", "RESULT_TAIL")},
-    ("memory.py", "HEADER"): "4: heading of the work journal file (file contents)",
+    ("memory.py", "HEADER"): "4: heading of the work journal file (file contents; its English is HEADER_EN)",
     ("memory.py", "SENTENCE_ENDS"): "punctuation dropped when comparing overlap (not text)",
     ("safety.py", "INJECTION_PATTERNS"): "regexes that match Japanese (prompt-injection phrasings)",
     **{("safety.py", n): "3: notes the guard adds to tool results (measured)" for n in ("GUARD_HEAD", "GUARD_QUOTE", "GUARD_INJECTION", "GUARD_INVISIBLE")},
@@ -201,7 +201,7 @@ def test_html_static_text_has_english():
 
 # Japanese strings allowed outside T() in the screen's JS (a part of that line). They match text the server writes
 JS_ALLOWED: dict[str, str] = {
-    "/^# 業務日誌（Rudinex の Memory）\\s*/": "Matches the journal heading the server writes (memory.py); not shown to the person.",
+    "/^(# 業務日誌（Rudinex の Memory）|": "Matches the journal heading the server writes (memory.HEADER, with its English); not shown to the person.",
     "/^(（ここまでの会話を、AI が要約したものです。[^）]*）|": "Matches the summary marker the server writes (agent.SUMMARY_HEAD, with its English); not shown.",
     "/^(【柵からの注意】外のサーバー|": "Matches the guard note on an MCP result (mcp_servers.RESULT_HEAD, with its English); not shown.",
     "/^(（サーバーの説明）|": "Strips the SCHEMA_NOTE mark (with its English) from a server's description; not shown.",
@@ -386,3 +386,14 @@ def test_comments_in_english():
     gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
     problems += [f".gitignore:{k}" for k, text in enumerate(gitignore, 1) if text.startswith("#") and lang.JAPANESE.search(text)]
     assert problems == []
+
+
+# Japanese that README.md may show: marks that stay Japanese even in English (docs/design-i18n-4.md)
+README_ALLOWED = ("[伏せたキー]",)
+
+
+def test_readme_in_english():
+    lines = (ROOT / "README.md").read_text("utf-8").splitlines()
+    left = [f"README.md:{k}: {text}" for k, text in enumerate(lines, 1)
+            if lang.JAPANESE.search(re.sub("|".join(map(re.escape, README_ALLOWED)), "", text).replace("[日本語](README.ja.md)", ""))]
+    assert left == [], "\n".join(left)
