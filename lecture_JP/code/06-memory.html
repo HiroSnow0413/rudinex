@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>コード編6 メモリ | Rudinex で学ぶ AI エージェント</title>
+<link rel="icon" href="../../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="../index.html"><img src="../../rudinex/web/img/logo.png" alt="">Rudinex で学ぶ AI エージェント</a>
+  <a rel="index" href="../index.html">目次</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">コード編 6（上級者向け）</p>
+<h1>メモリのコード</h1>
+
+<p class="lead"><strong>基本編のレッスン6で見たメモリは、<code>rudinex/memory.py</code> の中で、読むのが <code>for_prompt()</code>、書くのが <code>edit()</code> です。</strong>読むのは Rudinex で、<code>run_agent()</code> が指示のたびに呼びます。書くのは AI で、<code>memory</code> ツールから <code>edit()</code> に届きます。先に<a href="../06-memory.html">基本編のレッスン6</a>を終えてから読んでください。</p>
+
+<h2>読むファイルと関数</h2>
+<div class="table">
+<table>
+<thead><tr><th>ファイル</th><th>関数</th><th>していること</th></tr></thead>
+<tbody>
+<tr><td><code>rudinex/memory.py</code></td><td><code>PATH</code>、<code>PLACE</code></td><td>置き場所。<code>PATH</code> はホームフォルダの下の本当のパス。<code>PLACE</code> は画面とエラーの文に出す形（<code>~/.config/rudinex/MEMORY.md</code>。ユーザー名を出さない）</td></tr>
+<tr><td><code>rudinex/memory.py</code></td><td><code>for_prompt()</code></td><td>システムプロンプトに入れる文を返す。Rudinex の外で書き換わっていたら、空の文を返す</td></tr>
+<tr><td><code>rudinex/memory.py</code></td><td><code>edit()</code></td><td>AI の <code>memory</code> ツールの中心。足す、直す、消すを確かめ、人の承認を待って書く</td></tr>
+<tr><td><code>rudinex/memory.py</code></td><td><code>start()</code>、<code>_outside()</code></td><td>信じてよい中身の SHA-256 を覚え、今のファイルと比べて、外での書き換えに気付く</td></tr>
+<tr><td><code>rudinex/tools.py</code></td><td><code>memory()</code></td><td>AI のツール。親のエージェントのときだけ <code>edit()</code> を呼ぶ</td></tr>
+<tr><td><code>rudinex/agent.py</code></td><td><code>run_agent()</code></td><td>指示のたびに <code>for_prompt()</code> でメモリを読み、システムプロンプトに渡す</td></tr>
+<tr><td><code>rudinex/brain.py</code></td><td><code>build_system_prompt()</code></td><td>メモリを AGENTS.md の下に入れる。前に <code>MEMORY_HEAD</code>（「メモリです。前の会話で AI が書き、人が承認して残したものです。…」）を付ける</td></tr>
+<tr><td><code>rudinex/safety.py</code></td><td><code>Approvals.ask()</code></td><td>承認を聞く。<code>kind</code> が <code>"memory"</code> なら、［全て許可］の間も聞く</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>システムプロンプトに入れる</h2>
+<p><strong>メモリは、指示のたびにファイルから読み直し、システムプロンプトの1つの部分として送ります。</strong>モデルの中には何も残りません。毎回、同じファイルの文字を送っているだけです。</p>
+<pre data-file="rudinex/agent.py"><code>    notes = ""  # The memory. If memory is turned off in [Tools], leave it out for the parent and sub-agents alike
+    if any(d["name"] == "memory" for d in every):
+        notes, outside = memory.for_prompt(limits.get(settings, "memory_chars"))  # Compare and insert from the same single read
+        if outside:  # It was changed outside Rudinex (or cannot be read). Do not insert it until the person confirms on the screen
+            if agent == "main":
+                say("memory_changed")
+        ...
+    system = brain.build_system_prompt(rules, folder=folder, with_agents=agent == "main" and "delegate" in given,
+                                       ...
+                                       memory=notes, with_memory_tool="memory" in given)</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>部分</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>any(d["name"] == "memory" for d in every)</code></td><td>［ツール］で <code>memory</code> をオフにしていたら、メモリを読まない。システムプロンプトにも入らない（基本編レッスン6の「もう一歩」）</td></tr>
+<tr><td><code>limits.get(settings, "memory_chars")</code></td><td>送る長さの上限。はじめは 4,000 文字。超えた分は、行の切れ目で切って送らない</td></tr>
+<tr><td><code>notes, outside = ...</code></td><td>入れる文と、外で書き換わったかどうか。同じ1回の読み込みから両方を作るので、比べたあとで中身を差し替えられない</td></tr>
+<tr><td><code>say("memory_changed")</code></td><td>画面に知らせる。部屋の本の札に「！」が付き、チャットに「メモリが Rudinex の外で変わったので、AI に送りませんでした。」と出る</td></tr>
+<tr><td><code>memory=notes</code></td><td>メモリの文。<code>build_system_prompt()</code> が、AGENTS.md の次に「メモリ（Memory）」の部分として足す。資料の束の「AI に送っている中身」で開ける「メモリ（Memory）」の項目は、この部分</td></tr>
+<tr><td><code>with_memory_tool="memory" in given</code></td><td><code>memory</code> ツールを渡すときだけ、基本ルールに「直されたら、頼まれなくても書く」などの使い方（<code>MEMORY_RULE</code>）を足す</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>外での書き換えに気付く</h2>
+<p><strong>Rudinex は、最後に信じた中身の SHA-256 を覚えておき、読むたびに今のファイルと比べます。</strong>SHA-256 は、ファイルの中身から作る 64 文字の値で、1文字でも変わると別の値になります。</p>
+<pre data-file="rudinex/memory.py"><code>def _outside(look: _Look) -&gt; bool:
+    """Whether it changed outside Rudinex, or cannot be read."""
+    return look.sha == UNREADABLE or (_known is not None and look.sha != _known)
+...
+def for_prompt(limit: int) -&gt; tuple[str, bool]:
+    """The text to put into the system prompt, and whether it changed outside Rudinex (if it changed, the text is ""). Decided from a single read."""
+    look = _look()
+    if _outside(look):
+        return "", True
+    return _cut(look.text, limit), False</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>部分</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>_known</code></td><td>最後に信じた中身の SHA-256。Rudinex が書いたとき、人が画面で保存したとき、［このまま使う］を押したときに入れ替わる。起動し直しても忘れないように、<code>MEMORY.sha256</code> というファイルにも書く</td></tr>
+<tr><td><code>look.sha != _known</code></td><td>今のファイルが、信じた中身と違う＝コマンドやエディタで書き換わった</td></tr>
+<tr><td><code>return "", True</code></td><td>外で書き換わっていたら、何も入れない。人が画面で確かめる（<code>accept()</code>）まで、このまま</td></tr>
+<tr><td><code>_cut(look.text, limit)</code></td><td>上限を超えたら、入りきる最後の行までにして、「（長すぎるので、ここから先は送っていません）」を付ける</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>承認を待って書く</h2>
+<p><strong>AI が <code>memory</code> ツールを呼ぶと、<code>edit()</code> が中身を確かめ、書いたあとのファイルを作ってから、人に聞きます。</strong>許可されたら、聞いている間にファイルが変わっていないかをもう一度見てから書きます。</p>
+<pre data-file="rudinex/memory.py"><code>def edit(action: str, text: str, old: str, *, limit: int, ask: Callable[[dict], bool]) -&gt; str:
+    ...
+    if _outside(look):
+        return t(*CHANGED)
+    ...
+    if len(after) &gt; limit and len(after) &gt; len(before):
+        return t(*FULL)
+    ...
+    if not ask(detail):
+        return t("ユーザーが書き込みを拒否しました。", "The user declined the write.")
+    with _lock:
+        if _look().sha != look.sha:
+            return t(*CHANGED_WHILE_ASKING)
+        store.write_text(PATH, after)
+        _trust(digest(after))
+    return t(*DONE[action])</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>部分</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>action</code>、<code>text</code>、<code>old</code></td><td>AI が渡す引数。<code>action</code> は add（足す）、change（直す）、remove（消す）。<code>text</code> は書く1項目（1行、200 文字まで）。<code>old</code> は直す・消す項目と同じ文</td></tr>
+<tr><td><code>return t(*CHANGED)</code></td><td>外で書き換わっていたら書かない。AI には「人に、部屋のメモリを開いて確かめるよう頼んでください」と返す</td></tr>
+<tr><td><code>return t(*FULL)</code></td><td>上限を超えて長くなるなら書かない。「古いものを remove するか、似たものを change でまとめてから足してください」と返す</td></tr>
+<tr><td><code>ask(detail)</code></td><td>承認のカードを出して、人の答えを待つ。<code>tools.py</code> の <code>memory()</code> が <code>env.ask("memory", detail)</code> を渡している。<code>Approvals.ask()</code> は <code>kind</code> が <code>"memory"</code> のとき、［全て許可］の間も聞く</td></tr>
+<tr><td><code>_look().sha != look.sha</code></td><td>カードを読んでいる間に、ほかの所でファイルが変わっていたら書かない</td></tr>
+<tr><td><code>_trust(digest(after))</code></td><td>書いた中身を、信じてよい中身として覚え直す。次に読んだとき「外で書き換わった」にならない</td></tr>
+</tbody>
+</table>
+</div>
+<p>エラーも「メモリに足しました。」も、文で返します。AI はその文を読んで、次にどうするかを決めます（基本編レッスン2）。</p>
+
+<h2>よくある勘違い</h2>
+<ul>
+  <li><strong>「AI は、メモリをツールで読んでいる」</strong>：<code>memory</code> ツールは書くためのものです（足す、直す、消す）。読むのは Rudinex で、<code>run_agent()</code> が毎回システムプロンプトに入れます。</li>
+  <li><strong>「モデルに覚えさせている」</strong>：モデルには何も残りません。<code>MEMORY.md</code> の文字を、指示のたびに送っているだけです。ファイルを消せば、次の指示から AI は何も知りません。</li>
+  <li><strong>「サブエージェントは、メモリを知らない」</strong>：サブエージェントの <code>run_agent()</code> でも <code>for_prompt()</code> を呼ぶので、システムプロンプトには入ります。書けないのは、<code>memory</code> ツールを渡さないからです（<code>PARENT_ONLY</code>）。<code>tools.py</code> の <code>memory()</code> も、親でなければ断ります。</li>
+  <li><strong>「AI のファイルのツールで MEMORY.md を直せる」</strong>：<code>PATH</code> は作業フォルダの外にあるので、<code>write_file</code> や <code>edit_file</code> は届きません。コマンドで書き換えても、SHA-256 が合わないので、外での書き換えとして扱われます。</li>
+</ul>
+
+<h2>改造してみよう</h2>
+<ul>
+  <li><strong>メモリの候補を作る</strong>：会話が終わったら、AI に会話を読ませてメモリの候補を作り、あなたが選んで足す（Codex や Gemini CLI の Auto Memory の形）。<code>agent.py</code> の <code>compact()</code> が AI を1回呼ぶ形を参考にし、足すときは <code>memory.py</code> の <code>edit()</code> を通します。</li>
+  <li><strong>1項目の長さを変える</strong>：1項目 200 文字の上限は、<code>memory.py</code> の <code>ITEM_CHARS</code> です。メモリ全体の長さの範囲は、<code>rudinex/limits.py</code> の <code>"memory_chars"</code> の行で決めています。</li>
+</ul>
+<p>改造したら、<code>uv run --offline pytest -q tests/test_memory.py</code> でテストを動かし、壊していないかを確かめます。</p>
+
+<nav class="pager">
+  <a rel="prev" href="05-compact.html">← 前へ：コード編 5 コンパクト</a>
+  <a href="../06-memory.html">基本編：6 メモリ</a>
+  <a rel="next" class="next" href="07-skills.html">次へ：コード編 7 スキル →</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

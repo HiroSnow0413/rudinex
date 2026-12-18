@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>コード編8 サブエージェント | Rudinex で学ぶ AI エージェント</title>
+<link rel="icon" href="../../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="../index.html"><img src="../../rudinex/web/img/logo.png" alt="">Rudinex で学ぶ AI エージェント</a>
+  <a rel="index" href="../index.html">目次</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">コード編 8（上級者向け）</p>
+<h1>サブエージェントのコード</h1>
+
+<p class="lead"><strong>基本編のレッスン8で見た「任せる」は、<code>rudinex/agent.py</code> の <code>_delegate()</code> が、同じ <code>run_agent()</code> を空の会話でもう一度呼ぶことです。</strong>サブエージェント専用のループはありません。親とサブエージェントでおもに変わるのは、会話、ツール、システムプロンプト、モデル、ステップの上限です。先に<a href="../08-subagents.html">基本編のレッスン8</a>を終えてから読んでください。</p>
+
+<h2>読むファイルと関数</h2>
+<div class="table">
+<table>
+<thead><tr><th>ファイル</th><th>関数</th><th>していること</th></tr></thead>
+<tbody>
+<tr><td><code>rudinex/agent.py</code></td><td><code>_delegate()</code></td><td>delegate のツール呼び出しを受けて、サブエージェントを動かし、最後の報告を返す</td></tr>
+<tr><td><code>rudinex/agent.py</code></td><td><code>run_agent()</code></td><td>親と同じループ。<code>agent="sub"</code> のときは、渡すツールを減らす</td></tr>
+<tr><td><code>rudinex/parts.py</code></td><td><code>load_agents()</code></td><td><code>agents/</code> の中の <code>*.md</code> を読む。先頭から読む項目は <code>AGENT_KEYS</code>（name、description、tools、model、icon）</td></tr>
+<tr><td><code>rudinex/brain.py</code></td><td><code>build_system_prompt()</code></td><td>親のシステムプロンプトに「サブエージェントの一覧」（名前と説明を1行ずつ）を入れる</td></tr>
+<tr><td><code>rudinex/tools.py</code></td><td><code>DECLARATIONS</code> の <code>"delegate"</code></td><td>delegate のツールの定義。引数は <code>task</code>（必須）と <code>agent</code></td></tr>
+<tr><td><code>rudinex/limits.py</code></td><td><code>LIMITS</code> の <code>"sub_max_steps"</code></td><td>サブエージェントのステップの上限（はじめは 5、［設定］で 1〜50）</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>任せるところ</h2>
+<p><strong><code>_delegate()</code> は、<code>run_agent()</code> に、親が書いた <code>task</code> と、空の会話 <code>[]</code> を渡します。</strong>サブエージェントが親の会話を見られないのは、この <code>[]</code> のためです。名前があれば、先にそのファイルを読んで <code>profile</code> を作ります。</p>
+<pre data-file="rudinex/agent.py"><code>def _delegate(task: str, name: str, *, emit, approvals, settings, stop, workspace, rules, call, project=None, mcp=None, seen=None) -&gt; str:
+    ...
+    if not task.strip():
+        return t("エラー: delegate には task（任せる仕事の内容）が必要です。", "Error: delegate needs task (what to hand over).")
+    profile, icon = None, ""
+    if name:
+        agents = load_agents(rules)
+        found = agents.get(name)
+        ...
+        profile = {
+            "name": name,
+            "body": found["body"],
+            "tools": mapped if found["tools"] else None,  # If tools: is not written, all tools
+            "model": found["model"] if found["model"] in brain.available_models() else None,  # If the model is not available, same as the parent
+        }
+        ...
+    emit("sub_start", {"agent": "sub", "task": task, "name": name, "icon": icon})
+    result = run_agent(
+        task, [], emit=emit, approvals=approvals, settings=settings, stop=stop, workspace=workspace, rules=rules,
+        agent="sub", max_steps=limits.get(settings, "sub_max_steps"), call=call, profile=profile, project=project, mcp=mcp, seen=seen,
+    )
+    ...
+    emit("sub_end", {"agent": "sub", "result": result})
+    return result</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>部分</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>if not task.strip():</code></td><td><code>task</code> が空なら、サブエージェントを動かさずにエラーの文を返す</td></tr>
+<tr><td><code>load_agents(rules)</code></td><td><code>agents/</code> のファイルを読み、名前で探す。見つからなければ、あるサブエージェントの名前を添えたエラーの文を返す（省いた部分）</td></tr>
+<tr><td><code>"tools": ... else None</code></td><td>ファイルに <code>tools:</code> がなければ <code>None</code>＝全部のツール（delegate と memory を除く）</td></tr>
+<tr><td><code>"model": ... else None</code></td><td>選べないモデルが書いてあれば <code>None</code>＝親と同じモデル</td></tr>
+<tr><td><code>emit("sub_start", ...)</code></td><td>画面に知らせる。隣の席のロボットが起き、吹き出しに「引き受けました」と出る。終わりの <code>"sub_end"</code> で「報告しました」と出て、また寝る</td></tr>
+<tr><td><code>task, []</code></td><td>1つ目が最初の指示、2つ目が会話（<code>history</code>）。まっさらなコンテキストは、この空のリスト</td></tr>
+<tr><td><code>agent="sub"</code></td><td>ループの中で、親かサブエージェントかを見分ける印。画面への知らせにも付く</td></tr>
+<tr><td><code>limits.get(settings, "sub_max_steps")</code></td><td>上限は、親の <code>max_steps</code> ではなく、サブエージェント用の数</td></tr>
+<tr><td><code>return result</code></td><td>これが delegate の結果。親の <code>run_agent()</code> で、ほかのツールの結果と同じく <code>_guard()</code> を通ってから親の <code>history</code> に入る</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>同じループの中で変わるところ</h2>
+<p><strong><code>run_agent()</code> の中で、サブエージェントのために分かれている行は、数えるほどしかありません。</strong>どれも <code>agent</code> か <code>profile</code> を見ています。</p>
+<pre data-file="rudinex/agent.py"><code>PARENT_ONLY = ("delegate", "memory")  # tools only the parent gets
+...
+    tools = every if agent == "main" else [d for d in every if d["name"] not in PARENT_ONLY]
+    tools = tools + (mcp.declarations() if mcp else [])
+    if profile and profile["tools"] is not None:  # A named sub-agent gets only the tools it chose
+        tools = [d for d in tools if d["name"] in profile["tools"]]
+    ...
+    system = brain.build_system_prompt(rules, folder=folder, with_agents=agent == "main" and "delegate" in given,
+    ...
+    if profile:  # At the end of the system prompt, add the instructions (role) for that sub-agent
+        system.append(brain.section("agent_prompt", t(f"サブエージェント {profile['name']} の指示",
+                                                      f"Instructions for sub-agent {profile['name']}"), profile["body"]))
+    ...
+        model = (profile or {}).get("model") or settings.get("model") or brain.model_name()
+    ...
+    say("limit", max_steps=max_steps)
+    ...
+    last = next((h["text"] for h in reversed(history) if h["role"] == "assistant" and h["text"]), "")
+    return t(f"{last}\n（ステップの上限に達したので、ここまでの報告です）", f"{last}\n(The step limit was reached, so this is the report so far.)") if last else ""</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>部分</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>PARENT_ONLY</code></td><td>親だけに渡すツール。サブエージェントは、さらに別のサブエージェントに任せることも、メモリに書くこともできない</td></tr>
+<tr><td><code>agent == "main"</code></td><td>親なら全部のツール。サブエージェントなら <code>PARENT_ONLY</code> を除いたもの</td></tr>
+<tr><td><code>profile["tools"]</code></td><td>名前のあるサブエージェントは、ファイルの <code>tools:</code> に書いたツールだけ。MCP のツールも、ここに書いたものだけになる</td></tr>
+<tr><td><code>with_agents=agent == "main" and ...</code></td><td>サブエージェントの一覧は、親のシステムプロンプトにだけ入れる。任せられないサブエージェントには要らない</td></tr>
+<tr><td><code>"agent_prompt"</code></td><td>サブエージェントの指示（ファイルの本文）は、システムプロンプトの最後に足す。親のコンテキストには入らない</td></tr>
+<tr><td><code>(profile or {}).get("model")</code></td><td>ファイルの <code>model</code> があればそれ。なければ、画面で選んだ親のモデル</td></tr>
+<tr><td><code>return t(f"{last}\n（ステップの上限 ...</code></td><td>上限で止まっても、最後に書いた文に一言添えて返す。報告が途中でも親に届く</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>サブエージェントのファイルを読む</h2>
+<p><strong>名前のあるサブエージェントは、<code>agents/</code> の中の Markdown のファイル1つです。</strong><code>load_agents()</code> が、先頭の <code>---</code> と <code>---</code> の間（frontmatter）から <code>AGENT_KEYS</code> の項目を読み、残りを指示（<code>body</code>）にします。</p>
+<pre data-file="rudinex/parts.py"><code>AGENT_KEYS = ("name", "description", "tools", "model", "icon")  # Fields Rudinex reads and writes for a sub-agent
+...
+def load_agents(root: Path) -&gt; dict[str, dict]:
+    ...
+    for path in sorted(folder.glob("*.md")):
+        ...
+        text = read_part(root, path)
+        meta, raw, body = ({"description": t(*NOT_READ)}, [], t(*NOT_READ)) if text is None else split_frontmatter(text, AGENT_KEYS)
+        ...
+        agents[path.stem] = {
+            "description": meta.get("description", ""),
+            "body": body,
+            "outside": text is None,
+            "tools": _names(meta.get("tools", "")),
+            "model": meta.get("model", ""),
+            ...
+        }</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>部分</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>read_part(root, path)</code></td><td><code>workspace</code> の外を指すリンクや、秘密のファイルの名前なら、読まずに <code>None</code> を返す。そのサブエージェントは使えない</td></tr>
+<tr><td><code>split_frontmatter(text, AGENT_KEYS)</code></td><td>frontmatter を読む。PyYAML は使わず、決まった項目だけを読む</td></tr>
+<tr><td><code>agents[path.stem]</code></td><td>名前は、ファイル名から拡張子を除いたもの。<code>checker.md</code> なら <code>checker</code></td></tr>
+<tr><td><code>"description"</code></td><td>親のシステムプロンプトの「サブエージェントの一覧」に、「- checker: 作ったアプリの…」の形で入る1行</td></tr>
+<tr><td><code>_names(meta.get("tools", ""))</code></td><td>「list_files, read_file」も「[Read, Grep]」も、名前のリストにする。<code>Read</code> のような Claude Code の名前は、あとで <code>map_tools()</code> が <code>read_file</code> に読み替える</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>よくある勘違い</h2>
+<ul>
+  <li><strong>「サブエージェントは、別の仕組みで動いている」</strong>：親と同じ <code>run_agent()</code> です。<code>agent="sub"</code> の印を付けて、空の会話から始めます。</li>
+  <li><strong>「delegate も <code>run_tool()</code> で動く」</strong>：ループそのものを使うので、<code>run_agent()</code> の中で <code>c["name"] == "delegate"</code> を見て、<code>run_tool()</code> を通さずに <code>_delegate()</code> を呼びます。</li>
+  <li><strong>「名前は、ファイルの <code>name:</code> で決まる」</strong>：<code>load_agents()</code> は、ファイル名（拡張子を除く）を名前にします。</li>
+  <li><strong>「memory のツールがないので、サブエージェントはメモリを知らない」</strong>：メモリをシステムプロンプトに入れるかどうかは、［ツール］の設定（<code>every</code>）で決めます。サブエージェントにも同じメモリが入ります。書けないだけです。</li>
+</ul>
+
+<h2>改造してみよう</h2>
+<ul>
+  <li><strong>報告の長さに上限を付ける</strong>：ほかのツールの結果は、<code>run_tool()</code> の中で <code>result_chars</code>（はじめは 10,000 文字）までに切っています。delegate の報告は <code>run_tool()</code> を通らないので、切られません。<code>_delegate()</code> の <code>return result</code> の前で、<code>limits.get(settings, "result_chars")</code> 文字までに切ってみます。</li>
+  <li><strong>孫に任せられるようにする</strong>：<code>PARENT_ONLY</code> から <code>"delegate"</code> を外すと、サブエージェントにも delegate が渡ります。一覧は親にしか入らないので、孫は名前のないサブエージェントになります。どこまでも深くならないように、深さを数える引数を <code>_delegate()</code> と <code>run_agent()</code> に足し、上限を超えたらエラーの文を返します。<code>tests/test_agent.py</code> には、子に delegate を渡さないことを確かめるテストもあるので、それも直します。</li>
+</ul>
+<p>改造したら、<code>uv run --offline pytest -q tests/test_agent.py tests/test_parts.py</code> でテストを動かし、壊していないかを確かめます。</p>
+
+<nav class="pager">
+  <a rel="prev" href="07-skills.html">← 前へ：コード編 7 スキル</a>
+  <a href="../08-subagents.html">基本編：8 サブエージェント</a>
+  <a rel="next" class="next" href="09-mcp.html">次へ：コード編 9 MCP →</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

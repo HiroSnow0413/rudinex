@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>コード編10 計画（TODO.md） | Rudinex で学ぶ AI エージェント</title>
+<link rel="icon" href="../../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="../index.html"><img src="../../rudinex/web/img/logo.png" alt="">Rudinex で学ぶ AI エージェント</a>
+  <a rel="index" href="../index.html">目次</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">コード編 10（上級者向け）</p>
+<h1>計画（TODO.md）のコード</h1>
+
+<p class="lead"><strong>基本編のレッスン10の仕組みは、AI に頼む基本ルールの1行と、TODO.md を読んで数える <code>rudinex/todo.py</code> の <code>read()</code> の2つだけです。</strong>TODO.md を書くのは AI で、使うのはふつうの write_file や edit_file です。Rudinex のコードは TODO.md を読むだけで、書きません。先に<a href="../10-todo.html">基本編のレッスン10</a>を終えてから読んでください。</p>
+
+<h2>読むファイルと関数</h2>
+<div class="table">
+<table>
+<thead><tr><th>ファイル</th><th>関数</th><th>していること</th></tr></thead>
+<tbody>
+<tr><td><code>rudinex/brain.py</code></td><td><code>BASE_RULES</code></td><td>基本ルール。「TODO.md に計画を」の1行がある（英語は <code>BASE_RULES_EN</code>）</td></tr>
+<tr><td><code>rudinex/todo.py</code></td><td><code>read()</code></td><td>作業フォルダの TODO.md を読み、中身と、済んだ項目の数と、全部の項目の数を返す</td></tr>
+<tr><td><code>rudinex/server.py</code></td><td><code>emit()</code>、<code>read_todo()</code></td><td>ツールが終わるたびに読み直し、変わっていれば画面に <code>todo</code> の知らせを送る。画面を開いたとき、作業フォルダを替えたとき、板を押したときも読み直す</td></tr>
+<tr><td><code>rudinex/web/index.html</code></td><td><code>updateTodoTag()</code>、<code>glowTodo()</code>、<code>todoPanel()</code></td><td>札の「TODO 2/3」、板を光らせる、説明欄のチェックボックス</td></tr>
+<tr><td><code>workspace/skills/plan/SKILL.md</code></td><td>手順の 3 と 4</td><td>plan のスキル。作る順番を TODO.md に書いて止まり、1つ作り終えるたびに <code>- [x]</code> にする</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>AI に頼む1行</h2>
+<p><strong>計画を TODO.md に書かせているのは、毎回送るシステムプロンプトの基本ルールの1行です。</strong>Rudinex は TODO.md の中身を AI に送りません。続きを頼まれたときに読むことも、この1行で AI に頼んでいます。</p>
+<pre data-file="rudinex/brain.py"><code>BASE_RULES = """あなたは Rudinex（ルディネックス）です。プログラミングを学ぶ人と一緒にアプリを作る AI エージェントです。
+...
+- いくつもの手順がある作業では、作業フォルダの TODO.md に計画を「- [ ] 手順」の形で書き、終わった手順を「- [x]」にしてください。続きを頼まれたら、まず TODO.md を読んでください。</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>部分</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>BASE_RULES</code></td><td>コンテキストの内訳で「基本ルール」と出る部分。<code>build_system_prompt()</code> が、毎回いちばん先頭に置く</td></tr>
+<tr><td>いくつもの手順がある作業では</td><td>作りすぎを防ぐ条件。1か所だけの直しでは、TODO.md を作らない</td></tr>
+<tr><td>「- [ ] 手順」の形で</td><td>Markdown のチェックリストの書き方。<code>todo.py</code> が数えるのも、この形の行</td></tr>
+<tr><td>まず TODO.md を読んでください</td><td>読むのは AI の read_file。読んだときだけ、中身がコンテキストに入る</td></tr>
+</tbody>
+</table>
+</div>
+<p>この文は、本物の AI で測ってから入れました。測った結果は <code>docs/design-todo.md</code> にあります。</p>
+
+<h2>読んで数える</h2>
+<p><strong><code>read()</code> は、作業フォルダの直下の TODO.md を読み、チェックリストの行を数えます。</strong>板の札「TODO 2/3」の 2 と 3 は、ここで返す <code>done</code> と <code>total</code> です。</p>
+<pre data-file="rudinex/todo.py"><code>NAME = "TODO.md"  # only the one directly in the work folder
+MAX_BYTES = 100 * 1024  # a bigger file is shown only up to here
+ITEM = re.compile(r"^\s*[-*] \[([ xX])\]", re.M)  # "- [ ] to do" and "- [x] done"
+...
+def read(workspace: Path) -&gt; dict:
+    ...
+        path = resolve_in_workspace(workspace, NAME)  # a link pointing outside the work folder is not read
+        if not path.is_file():  # a folder, or a pipe (opening a pipe would wait forever)
+            raise FileNotFoundError(path)
+        with path.open("rb") as f:
+            raw = f.read(MAX_BYTES + 1)
+    except (SandboxError, OSError):  # no file, not a file, no permission
+        return {"exists": False, "text": "", "done": 0, "total": 0, "cut": False}
+    ...
+    text = redact(raw.decode("utf-8", "replace"))[0]
+    marks = ITEM.findall(text)
+    return {"exists": True, "text": text, "done": sum(m != " " for m in marks), "total": len(marks), "cut": cut}</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>部分</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>NAME = "TODO.md"</code></td><td>読むのは、作業フォルダの直下の1つだけ。下のフォルダの TODO.md は見ない</td></tr>
+<tr><td><code>ITEM</code></td><td>項目として数える行の形。行の始めの「- [ ]」「- [x]」「* [X]」など（前の空白はあってもよい）。「1. [ ]」のような番号の行は数えない</td></tr>
+<tr><td><code>resolve_in_workspace(...)</code></td><td>ガードレール（柵）と同じ関数で、作業フォルダの外を指すリンクを読まないようにする（基本編レッスン4）</td></tr>
+<tr><td><code>f.read(MAX_BYTES + 1)</code></td><td>100 KB より大きいファイルは、先頭だけを使う（<code>cut</code> が <code>True</code> になる）</td></tr>
+<tr><td><code>"exists": False</code></td><td>ファイルがないとき。札は「TODO」だけになり、板が薄くなる</td></tr>
+<tr><td><code>redact(...)</code></td><td>キーのような文字列を伏せてから画面に渡す</td></tr>
+<tr><td><code>sum(m != " " for m in marks)</code></td><td>括弧の中が空白でなければ（x か X なら）済み</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>いつ読み直すか</h2>
+<p><strong>板は TODO.md を見張っていません。読み直すのは、ツールが終わったとき、画面を開いたとき、作業フォルダを替えたとき、板を押したときです。</strong>ツールのたびに読むのは、AI が write_file や edit_file のほかに、コマンドで TODO.md を書き換えることもあるからです。</p>
+<pre data-file="rudinex/server.py"><code>    def emit(self, event: str, data: dict) -&gt; None:
+        ...
+        self._broadcast(event, data)
+        if event == "tool_end":  # the AI may have changed TODO.md (with a file tool, or with a command)
+            now = todo.read(self.workspace)
+            if now != self.todo:
+                self.todo = now
+                self._broadcast("todo", now)
+...
+    def read_todo(self) -&gt; dict:
+        ...
+        self.todo = todo.read(self.workspace)
+        return self.todo</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>部分</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>emit()</code></td><td>ループからの知らせ（<code>say()</code> が送るもの）を、全部の画面に配る関数</td></tr>
+<tr><td><code>event == "tool_end"</code></td><td>どのツールでも、終わるたびに読み直す。サブエージェントのツールも同じ</td></tr>
+<tr><td><code>now != self.todo</code></td><td>前に画面に送ったものと比べて、変わったときだけ知らせる</td></tr>
+<tr><td><code>self._broadcast("todo", now)</code></td><td>画面の <code>todo(d)</code> が受け取り、<code>updateTodoTag()</code> で札を直し、<code>glowTodo()</code> で板を光らせる</td></tr>
+<tr><td><code>read_todo()</code></td><td>画面を開いたときと作業フォルダを替えたとき（どちらも <code>/state</code>）、板を押したとき（<code>/todo</code>）に呼ばれる</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>よくある勘違い</h2>
+<ul>
+  <li><strong>「Rudinex が TODO.md を書いている」</strong>：書くのは AI で、write_file や edit_file のツール呼び出しです。<code>todo.py</code> は読むだけです。［設定］の「書き込みを毎回確認する」がオンなら、TODO.md を書くときも承認のカードが出ます。</li>
+  <li><strong>「TODO.md の中身は、毎回 AI に送られている」</strong>：<code>todo.read()</code> の結果は画面にだけ渡ります。AI が知るのは、read_file で読んだときだけです。</li>
+  <li><strong>「エディタで書き換えれば、板もすぐ変わる」</strong>：人がエディタで書き換えても、ツールは動いていないので、知らせは出ません。板を押すと読み直します。基本編 STEP 4 で、書き換えたあと板を押したのはこのためです。</li>
+</ul>
+
+<h2>改造してみよう</h2>
+<ul>
+  <li><strong>番号の付いた行も数える</strong>：<code>1. [ ] 画面</code> のような行も項目として数えるには、<code>todo.py</code> の <code>ITEM</code> を書き換えます。画面の <code>todoPanel()</code> にも同じ形を見分ける正規表現があるので、両方を直します。<code>tests/test_todo.py</code> に、番号の付いた行を数えるテストを先に足してから始めます。</li>
+  <li><strong>ブラウザに戻ったら読み直す</strong>：エディタで書き換えて、ブラウザに戻ったときに板が変わるようにします。<code>index.html</code> で、ウィンドウが前に出たとき（<code>focus</code> の知らせ）に <code>loadTodo()</code> を呼ぶところから始めます。</li>
+</ul>
+<p>改造したら、<code>uv run --offline pytest -q tests/test_todo.py</code> でテストを動かし、壊していないかを確かめます。</p>
+
+<nav class="pager">
+  <a rel="prev" href="09-mcp.html">← 前へ：コード編 9 MCP</a>
+  <a href="../10-todo.html">基本編：10 計画（TODO.md）</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

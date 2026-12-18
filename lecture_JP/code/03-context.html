@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>コード編3 コンテキスト | Rudinex で学ぶ AI エージェント</title>
+<link rel="icon" href="../../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="../index.html"><img src="../../rudinex/web/img/logo.png" alt="">Rudinex で学ぶ AI エージェント</a>
+  <a rel="index" href="../index.html">目次</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">コード編 3（上級者向け）</p>
+<h1>コンテキストのコード</h1>
+
+<p class="lead"><strong>基本編のレッスン3で見たコンテキストは、<code>run_agent()</code> がステップごとに <code>call()</code> へ渡す <code>system</code>、<code>history</code>、<code>tools</code> の3つです。</strong>システムプロンプト（<code>system</code>）は <code>rudinex/brain.py</code> の <code>build_system_prompt()</code> が組み立て、資料の束の内訳は <code>rudinex/agent.py</code> の <code>context_breakdown()</code> が作ります。先に<a href="../03-context.html">基本編のレッスン3</a>を終えてから読んでください。</p>
+
+<h2>読むファイルと関数</h2>
+<div class="table">
+<table>
+<thead><tr><th>ファイル</th><th>関数</th><th>していること</th></tr></thead>
+<tbody>
+<tr><td><code>rudinex/brain.py</code></td><td><code>build_system_prompt()</code></td><td>基本ルール、AGENTS.md、メモリ、スキルの一覧、サブエージェントの一覧を、部分ごとに分けたまま返す</td></tr>
+<tr><td><code>rudinex/brain.py</code></td><td><code>section()</code></td><td>システムプロンプトの部分を1つ作る。キーを伏せ、見えない文字を印に変えてから入れる</td></tr>
+<tr><td><code>rudinex/parts.py</code></td><td><code>read_part()</code></td><td>AGENTS.md を読む。workspace の外を指すリンクや、秘密のファイルなら読まない</td></tr>
+<tr><td><code>rudinex/agent.py</code></td><td><code>run_agent()</code></td><td>指示の最初に、システムプロンプトとツールの定義を1回作る。会話（<code>history</code>）はステップごとに伸びる</td></tr>
+<tr><td><code>rudinex/brain.py</code></td><td><code>call_model()</code></td><td>システムプロンプトの部分を1つの文につなぎ、会話とは別の欄で送る</td></tr>
+<tr><td><code>rudinex/agent.py</code></td><td><code>context_breakdown()</code></td><td>送った中身を種類ごとに分け、入力のトークン数を文字数の割合で分ける</td></tr>
+<tr><td><code>rudinex/agent.py</code></td><td><code>KIND_LABELS</code></td><td>種類と、束の内訳に出る名前の表（<code>"rules"</code> は「基本ルール」、<code>"tools"</code> は「ツールの定義」など）</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>システムプロンプトを組み立てる</h2>
+<p><strong><code>build_system_prompt()</code> は、システムプロンプトを1つの文にせず、部分（section）のリストで返します。</strong>部分ごとに種類（<code>kind</code>）と名前（<code>label</code>）が付いているので、画面の束で内訳を出せます。</p>
+<pre data-file="rudinex/brain.py"><code>def build_system_prompt(workspace: Path, folder: str = "", with_agents: bool = False, with_skills: bool = True,
+    ...
+    rules = t(BASE_RULES, BASE_RULES_EN).format(os=t(OS_NAMES, OS_NAMES_EN).get(platform.system(), platform.system()), answer=t(*ANSWER_LINE))
+    ...
+    sections = [{"kind": "rules", "label": t("基本ルール", "Base rules"), "text": rules}]
+    agents_md = workspace / "AGENTS.md"
+    if project:
+        ...
+    elif agents_md.is_file():
+        text = read_part(workspace, agents_md)
+        sections.append({"kind": "agents_md", "label": "AGENTS.md", "text": t(*NOT_READ) if text is None else text})
+    if memory:  # After AGENTS.md (rules a person wrote). Placed below the base rules
+        ...
+    skills = load_skills(workspace) if with_skills else {}
+    if skills:
+        ...
+    return [section(**s) for s in sections]
+
+
+def section(kind: str, label: str, text: str) -&gt; dict:
+    ...
+    return {"kind": kind, "label": label, "text": redact(reveal(text)[0])[0]}</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>部分</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>BASE_RULES</code></td><td>基本ルールの本文。同じファイルの上のほうにある。OS の名前と、答える言語の行を埋めてから使う</td></tr>
+<tr><td><code>"kind": "rules"</code></td><td>部分の種類。束の内訳は、この <code>kind</code> で分ける</td></tr>
+<tr><td><code>workspace / "AGENTS.md"</code></td><td>workspace の直下の AGENTS.md。指示のたびにここで読むので、書き換えると次の指示から変わる</td></tr>
+<tr><td><code>if project:</code></td><td>手元のプロジェクトのときは、workspace の AGENTS.md を入れない。人が従わせると決めた、そのプロジェクトの AGENTS.md だけを入れる</td></tr>
+<tr><td><code>read_part(...)</code></td><td>外を指すリンクや秘密のファイルなら、読まずに <code>None</code> を返す。そのときは「（…読みません）」の文が代わりに入る</td></tr>
+<tr><td><code>if memory:</code>、<code>if skills:</code></td><td>メモリとスキルの一覧（このあとのサブエージェントの一覧も）は、あるときだけ足す</td></tr>
+<tr><td><code>section(**s)</code></td><td>どの部分も、キーを伏せ（<code>redact</code>）、見えない文字を印に変えて（<code>reveal</code>）から入れる。AGENTS.md やスキルは人が持ってきた文なので、ここでも柵を通す</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>指示の最初に1回作り、毎ステップ全部送る</h2>
+<p><strong><code>run_agent()</code> は、システムプロンプトとツールの定義を指示の最初に1回だけ作り、ループの中では同じものを毎ステップ送ります。</strong>ステップごとに伸びるのは <code>history</code> だけです。</p>
+<pre data-file="rudinex/agent.py"><code>    every = declarations(rules)  # Tool definitions with the [Tools] settings on the screen applied
+    ...
+    system = brain.build_system_prompt(rules, folder=folder, with_agents=agent == "main" and "delegate" in given,
+                                       with_skills="use_skill" in given, with_edit="edit_file" in given,
+                                       ...
+    history.append({"role": "user", "text": instruction})
+    ...
+    for step in range(1, max_steps + 1):
+        ...
+            reply = call(system, history, tools, model)
+        ...
+        say("context", **context_breakdown(system, tools, history, reply["usage"]["input"]))
+        ...
+        history.append({"role": "assistant", "text": reply["text"], "tool_calls": reply["tool_calls"], "raw": reply["raw"]})</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>部分</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>declarations(rules)</code></td><td>ツールの定義の一覧（<a href="02-tools.html">コード編2</a>）。［ツール］の設定はここで読むので、変えると次の指示から変わる</td></tr>
+<tr><td><code>"delegate" in given</code></td><td>delegate を渡すときだけ、サブエージェントの一覧を入れる。delegate をオフにすると一覧も送らなくなる（基本編の「もう一歩」）</td></tr>
+<tr><td><code>with_edit="edit_file" in given</code></td><td>edit_file を渡すときだけ、基本ルールに使い方の1行を足す</td></tr>
+<tr><td><code>history.append({"role": "user", ...})</code></td><td>人の指示を会話に足す。<code>history</code> には、同じ作業フォルダの前の指示の分も入っている</td></tr>
+<tr><td><code>call(system, history, tools, model)</code></td><td>毎ステップ、3つを全部送る。同じ指示の中では、<code>system</code> と <code>tools</code> は毎回同じもの</td></tr>
+<tr><td><code>say("context", ...)</code></td><td>送った直後に、束の内訳を画面に知らせる。<code>reply["usage"]["input"]</code> は API が返した入力のトークン数</td></tr>
+<tr><td><code>history.append({"role": "assistant", ...})</code></td><td>AI の返事を足す。このあとツールの結果も足す（コード編1）ので、ステップごとに伸びる</td></tr>
+</tbody>
+</table>
+</div>
+<p><code>call_model()</code> は、<code>system</code> の部分を <code>"\n\n"</code> でつないで1つの文にし、会話とは別の欄で送ります（Gemini は <code>system_instruction</code>、OpenAI は <code>instructions</code>）。ツールの定義も、別の欄（<code>tools</code>）で送ります。</p>
+
+<h2>束の内訳を数える</h2>
+<p><strong><code>context_breakdown()</code> は、送った中身を種類ごとの文字数に分け、API が返した入力のトークン数をその割合で分けます。</strong>内訳が概算で、合計だけが実際の数なのは、このためです。</p>
+<pre data-file="rudinex/agent.py"><code>def context_breakdown(system: list[dict], tools: list[dict], history: list[dict], input_tokens: int) -&gt; dict:
+    ...
+    messages = [{"kind": s["kind"], "label": s["label"], "text": s["text"]} for s in system]
+    outside = [t for t in tools if t["name"].startswith("mcp__")]  # Show separately how much thicker the context gets when an outside server is connected
+    messages.append({"kind": "tools", "label": kind_label("tools"), "text": json.dumps([t for t in tools if t not in outside], ensure_ascii=False)})
+    ...
+    messages += history_messages(history)
+
+    chars: dict[str, int] = {}
+    for m in messages:
+        chars[m["kind"]] = chars.get(m["kind"], 0) + len(m["text"])
+    total_chars = sum(chars.values()) or 1
+    tokens = {kind: input_tokens * n // total_chars for kind, n in chars.items()}
+    biggest = max(tokens, key=lambda k: chars[k])
+    tokens[biggest] += input_tokens - sum(tokens.values())  # Add the remainder to the biggest part so the total matches the real number
+    sections = [{"kind": k, "label": kind_label(k), "tokens": tokens[k]} for k in chars]
+    return {"sections": sections, "total": input_tokens, "messages": messages}</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>部分</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>for s in system</code></td><td>システムプロンプトの部分を、そのまま並べる</td></tr>
+<tr><td><code>json.dumps(...)</code></td><td>ツールの定義を JSON の文にして、文字数を数える。MCP のツールの定義は、別の種類（<code>"mcp_tools"</code>）にする</td></tr>
+<tr><td><code>history_messages(history)</code></td><td>会話を、人の指示、AI の返事、ツールの結果などに分ける。AI の返事のツール呼び出しは「→ read_file({…})」の形の文にする</td></tr>
+<tr><td><code>input_tokens * n // total_chars</code></td><td>種類ごとの文字数の割合で、トークン数を分ける。1トークンにあたる文字数は日本語、英語、JSON でちがうので、概算になる</td></tr>
+<tr><td><code>tokens[biggest] += ...</code></td><td>割り算の余りを、いちばん大きい種類に足す。内訳の合計を、API の数に合わせるため</td></tr>
+<tr><td><code>kind_label(k)</code></td><td><code>KIND_LABELS</code> の表から、内訳に出す名前を引く</td></tr>
+<tr><td><code>"messages": messages</code></td><td>束の説明欄の「AI に送っている中身」に並ぶ文。開くと全文が読める</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>よくある勘違い</h2>
+<ul>
+  <li><strong>「システムプロンプトは、会話の最初の1通として送っている」</strong>：<code>history</code> には入っていません。<code>call_model()</code> が、会話とは別の欄で送ります。コンパクト（基本編レッスン5）で縮むのが会話の部分だけなのも、このためです。</li>
+  <li><strong>「ツールの定義は、入力のトークンに数えない」</strong>：別の欄で送っても、入力のトークンに入ります。<code>context_breakdown()</code> が「ツールの定義」を内訳に出すのは、このためです。</li>
+  <li><strong>「AGENTS.md は、起動したときに1回だけ読む」</strong>：<code>build_system_prompt()</code> は <code>run_agent()</code> の中で呼ぶので、指示のたびに読み直します。ただしループの途中で書き換えても、<code>system</code> は作り直さないので、そのループのあいだは前の中身のままです。</li>
+  <li><strong>「内訳のトークン数は、API が数えた」</strong>：API が返すのは合計だけです。内訳は、文字数の割合で分けた数です。</li>
+</ul>
+
+<h2>改造してみよう</h2>
+<ul>
+  <li><strong>CLAUDE.md も読む</strong>：<code>build_system_prompt()</code> の AGENTS.md のところに、CLAUDE.md を足します。ツールで読んだ CLAUDE.md には柵の注意書きが付くしくみ（<code>rudinex/tools.py</code> の <code>RULES_FILES</code> と <code>_foreign_rules()</code>）があるので、そちらも合わせて直します。</li>
+  <li><strong>内訳の種類を増やす</strong>：基本ルールのうち、ツールの使い方の行（<code>EDIT_RULE</code> など）を別の部分にして、束の内訳に出します。<code>sections</code> に1つ足し、<code>KIND_LABELS</code> に名前を足します。表にない <code>kind</code> だと、<code>kind_label()</code> が <code>KeyError</code> で止まります。</li>
+</ul>
+<p>改造したら、<code>uv run --offline pytest -q tests/test_brain.py tests/test_agent.py</code> でテストを動かし、壊していないかを確かめます。システムプロンプトの文を変えると、<code>tests/test_prompts_lang.py</code> の <code>test_ja_texts_unchanged</code> も落ちます。AI に送る文が、本物の AI で測った文から変わったことを知らせるテストです。</p>
+
+<nav class="pager">
+  <a rel="prev" href="02-tools.html">← 前へ：コード編 2 ツール</a>
+  <a href="../03-context.html">基本編：3 コンテキスト</a>
+  <a rel="next" class="next" href="04-guardrails.html">次へ：コード編 4 ガードレール →</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

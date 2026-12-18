@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>コード編2 ツール | Rudinex で学ぶ AI エージェント</title>
+<link rel="icon" href="../../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="../index.html"><img src="../../rudinex/web/img/logo.png" alt="">Rudinex で学ぶ AI エージェント</a>
+  <a rel="index" href="../index.html">目次</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">コード編 2（上級者向け）</p>
+<h1>ツールのコード</h1>
+
+<p class="lead"><strong>基本編のレッスン2で見たツールの定義は、<code>rudinex/tools.py</code> の <code>DECLARATIONS</code> というリストです。</strong>定義をモデルへ送るのは <code>rudinex/brain.py</code> の <code>call_model()</code>、ツール呼び出しを受けてツールを動かすのは <code>rudinex/tools.py</code> の <code>run_tool()</code> です。先に<a href="../02-tools.html">基本編のレッスン2</a>と<a href="01-agent-loop.html">コード編1</a>を読んでから進んでください。</p>
+
+<h2>読むファイルと関数</h2>
+<div class="table">
+<table>
+<thead><tr><th>ファイル</th><th>関数</th><th>していること</th></tr></thead>
+<tbody>
+<tr><td><code>rudinex/tools.py</code></td><td><code>DECLARATIONS</code></td><td>最初からある9つのツールの定義。名前、説明、引数の形を書いたリスト</td></tr>
+<tr><td><code>rudinex/tools.py</code></td><td><code>declarations()</code></td><td>［ツール］の設定を重ねて、モデルに渡す定義の一覧を作る。オフのツールは入れない</td></tr>
+<tr><td><code>rudinex/brain.py</code></td><td><code>call_model()</code></td><td>定義を Gemini の形に移して送り、返事からツール呼び出しを取り出す</td></tr>
+<tr><td><code>rudinex/tools.py</code></td><td><code>run_tool()</code></td><td>ツールの名前で関数を選んで動かし、結果を文字列で返す</td></tr>
+<tr><td><code>rudinex/tools.py</code></td><td><code>edit_file()</code></td><td><code>old_text</code> を <code>new_text</code> に置き換える。ちょうど1か所に当たるときだけ書く</td></tr>
+<tr><td><code>rudinex/parts.py</code></td><td><code>load_custom_tools()</code>、<code>check_template()</code></td><td>［ツール］で作ったコマンドのツールを <code>workspace/tools/</code> の JSON から読み、テンプレートの決まりを確かめる</td></tr>
+<tr><td><code>rudinex/tools.py</code></td><td><code>run_custom_tool()</code></td><td>コマンドのツールを動かす。<code>{path}</code> のような語を、AI が渡した値に置き換える</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>ツールの定義</h2>
+<p><strong>ツールの定義は、名前（<code>name</code>）、説明（<code>description</code>）、引数の形（<code>parameters</code>）の3つを書いた辞書です。</strong>引数の形は JSON Schema（JSON のデータの形を決める書き方）で書くので、Gemini にも OpenAI にも同じ定義を渡せます。read_file の定義と、定義を集めてモデルに渡す一覧を作る <code>declarations()</code> を抜き出します。</p>
+<pre data-file="rudinex/tools.py"><code>DECLARATIONS = [
+    ...
+    {
+        "name": "read_file",
+        "description": "作業フォルダの中のファイルを読んで、中身を返す。長いファイルは途中で止まり、どこまで読んだかと続きの読み方が最後に書いてある。",
+        "parameters": _params(
+            {
+                "path": _text("読むファイルのパス（作業フォルダからの相対パス）"),
+                "start_line": _int("ここから読む行の番号（1 から数える）。省略すると最初から。"),
+                "end_line": _int("ここまで読む行の番号（この行も読む）。省略すると最後まで。"),
+            },
+            ["path"],
+        ),
+    },
+    ...
+]
+...
+def declarations(root: Path) -> list[dict]:
+    ...
+    overrides = load_builtin(root)
+    out = []
+    for d in map(in_lang, DECLARATIONS):
+        change = overrides.get(d["name"], {})
+        if change.get("enabled") is not False:
+            out.append({**d, "description": change.get("description", d["description"])})
+    out += [custom_declaration(name, tool) for name, tool in custom_tools(root).items()]
+    return out</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>部分</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>"name": "read_file"</code></td><td>ツールの名前。モデルは、この名前でツール呼び出しを返す</td></tr>
+<tr><td><code>"description"</code></td><td>ツールの説明。モデルはこれを読んで、どのツールを使うかを決める。最初からあるツールで、［ツール］から書き換えられる文はこの欄だけ</td></tr>
+<tr><td><code>_params(...)</code>、<code>_text(...)</code>、<code>_int(...)</code></td><td>JSON Schema を作る小さな関数。<code>_params</code> は <code>{"type": "object", "properties": …, "required": …}</code> の形を返す</td></tr>
+<tr><td><code>["path"]</code></td><td>省けない引数（<code>required</code>）。<code>start_line</code> と <code>end_line</code> は省ける</td></tr>
+<tr><td><code>load_builtin(root)</code></td><td><code>workspace/tools/builtin.json</code> を読む。［ツール］で変えたところだけが書いてある</td></tr>
+<tr><td><code>map(in_lang, DECLARATIONS)</code></td><td>画面の言語が英語なら、説明を英語（<code>DECLARATIONS_EN</code>）に替える</td></tr>
+<tr><td><code>change.get("enabled") is not False</code></td><td>オフにしたツールは <code>out</code> に入らない。モデルに届かないので、モデルにとっては無いのと同じ（基本編 STEP 4）</td></tr>
+<tr><td><code>custom_declaration(...)</code></td><td>［ツール］で作ったコマンドのツールの定義。引数はどれも文字で、どれも省けない</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>定義を渡し、ツール呼び出しを受け取る</h2>
+<p><strong>定義の一覧は、ステップごとに <code>call_model()</code> の <code>tools</code> として送られ、返事からはツール呼び出しの部分だけを取り出します。</strong><code>run_agent()</code> の <code>call(system, history, tools, model)</code>（コード編1）が呼んでいるのが、この関数です。</p>
+<pre data-file="rudinex/brain.py"><code>def call_model(system: list[dict], history: list[dict], tools: list[dict], model: str | None = None) -&gt; dict:
+    ...
+    config = types.GenerateContentConfig(
+        ...
+        tools=[
+            types.Tool(
+                function_declarations=[
+                    types.FunctionDeclaration(name=t["name"], description=t["description"], parameters_json_schema=t["parameters"])
+                    for t in tools
+                ]
+            )
+        ] if tools else None,  # Do not send an empty list to a sub-agent with no tools at all
+        ...
+        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+    )
+    ...
+    tool_calls = [
+        {"name": p.function_call.name, "args": dict(p.function_call.args or {}), "id": p.function_call.id}
+        for p in parts
+        if p.function_call
+    ]</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>部分</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>types.FunctionDeclaration(...)</code></td><td>Rudinex の定義の name、description、parameters を、Gemini の SDK の形に移す。中身は変えない</td></tr>
+<tr><td><code>] if tools else None</code></td><td>ツールが1つもないときは、tools の欄ごと送らない</td></tr>
+<tr><td><code>automatic_function_calling=...(disable=True)</code></td><td>SDK には、ツールを自動で動かす機能がある。Rudinex はこれを切り、<code>agent.py</code> の <code>for</code> 文で自分で動かす</td></tr>
+<tr><td><code>p.function_call</code></td><td>返事の部品のうち、ツール呼び出しの部分。名前（<code>name</code>）、引数（<code>args</code>）、印（<code>id</code>）を取り出す</td></tr>
+</tbody>
+</table>
+</div>
+<p>OpenAI のモデルのときは、<code>rudinex/brain_openai.py</code> の <code>call_openai()</code> が、同じ定義に <code>"type": "function"</code> を足して送ります。返す形は同じなので、<code>run_agent()</code> はどちらの会社のモデルかを気にしません。</p>
+
+<h2>ツールを動かす（edit_file の例）</h2>
+<p><strong><code>run_tool()</code> は、ツールの名前で関数を選び、モデルが渡した引数をそのまま関数の引数にします（<code>func(env, **args)</code>）。</strong>最初からあるツールは <code>_TOOLS</code> の表（関数の名前がツールの名前）から選び、なければ［ツール］で作ったコマンドのツールを探します。関数の中で例外が起きても止めずに、「エラー: …」の文にして返します。そのあと <code>redact()</code> でキーを伏せ、［設定］の「ツールの結果の長さ」（はじめは 10,000 文字）で切ります。</p>
+<p>呼ばれる関数の例として、<code>edit_file()</code> の置き換えを抜き出します。</p>
+<pre data-file="rudinex/tools.py"><code>def edit_file(env: ToolEnv, path: str, old_text: str, new_text: str) -&gt; str:
+    """Find old_text in the file in exactly one place and replace it with new_text."""
+    ...
+    target = _writable(env, path)
+    ...
+    try:
+        old = _read_raw(target)
+    ...
+    first = old.find(old_text)
+    if first == -1:
+        return t("エラー: old_text が見つかりません。read_file で今の中身を確かめて、空白や改行も同じに書いてください。",
+                 "Error: old_text was not found. Check the current content with read_file and match spaces and line breaks exactly.")
+    if old.find(old_text, first + 1) != -1:  # count() does not count overlapping matches ("}\n}" counts twice in three lines of "}"), so search with find
+        ...
+    content = old.replace(old_text, new_text, 1)
+    ...
+    diff = make_diff(path, old, content)
+    risky = _write_danger(env, path, target, new_text)
+    if env.settings.get("confirm_write", True) or risky:  # A dangerous write asks even if confirmation is turned off
+        if not env.ask("write_file", {"path": path, "diff": diff, "new_file": False, "tool": "edit_file", "danger": risky}):
+            return t("ユーザーが書き込みを拒否しました。", "The user declined the write.")
+    ...
+    _write_raw(target, content)</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>部分</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>_writable(env, path)</code></td><td>書いてよい場所かを確かめる。作業フォルダの外、秘密のファイル、<code>workspace/tools/</code> なら、ここで止まる（<a href="04-guardrails.html">コード編4</a>）</td></tr>
+<tr><td><code>old.find(old_text)</code></td><td>今の中身（<code>old</code>）から <code>old_text</code> を探す。なければエラーの文を返す。モデルはそれを読んで、read_file で読み直す</td></tr>
+<tr><td><code>old.find(old_text, first + 1)</code></td><td>1か所目より後ろを、もう一度探す。2か所目があれば、どこを直すか決まらないので書かない</td></tr>
+<tr><td><code>old.replace(old_text, new_text, 1)</code></td><td>1か所だけ置き換える</td></tr>
+<tr><td><code>make_diff(...)</code></td><td>承認のカードの「変更を見る」に出す差分を作る</td></tr>
+<tr><td><code>env.ask("write_file", ...)</code></td><td>人の承認を待つ。拒否なら「ユーザーが書き込みを拒否しました。」がツールの結果になる</td></tr>
+<tr><td><code>or risky</code></td><td>危ない書き込み先なら、［設定］で書き込みの確認を外していても聞く</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>コマンドのツール</h2>
+<p><strong>［ツール］で作ったツールは、テンプレートの <code>{path}</code> のような語を AI が渡した値に置き換えて、シェルを通さずに動かします。</strong>保存すると <code>workspace/tools/count-lines.json</code> のようなファイルができ、<code>rudinex/parts.py</code> の <code>load_custom_tools()</code> が読みます。テンプレートの決まりは <code>check_template()</code> が確かめます（<code>{path}</code> は前後をスペースで区切った1つの語にする、最初の語の動かすプログラムには使えない、など）。</p>
+<p>動かすのは <code>run_custom_tool()</code> です。<code>shell=False</code> で動かすので、値に <code>; rm -rf .</code> が入っていても、1つの引数として渡るだけです。値が <code>-</code> か <code>@</code> で始まるときは、オプションとして読まれないように断ります。承認のカードには、置き換えたあとのコマンドが毎回出ます。</p>
+
+<h2>よくある勘違い</h2>
+<ul>
+  <li><strong>「ツールの定義は、最初に1回送れば足りる」</strong>：<code>call()</code> には、ステップごとに <code>tools</code> を渡します。モデルは、前に送られた定義を覚えていません（基本編レッスン3）。</li>
+  <li><strong>「モデルが Python の関数を呼んでいる」</strong>：モデルが返すのは、名前と引数だけです。<code>run_tool()</code> が名前で関数を選び、<code>func(env, **args)</code> で呼びます。定義と関数で引数の名前がそろっているのはこのためで、ちがう名前の引数が届くと <code>TypeError</code> になり、「エラー: 引数が正しくありません（…）」が返ります。</li>
+  <li><strong>「オフにしたツールは、<code>run_tool()</code> が止めている」</strong>：オフのツールは <code>declarations()</code> の時点で一覧から外れ、モデルに届きません。それでも呼ばれたときは、<code>run_agent()</code> の <code>given</code> の確かめで止まります（コード編1）。</li>
+  <li><strong>「コマンドのツールなら、AI が好きなコマンドを打てる」</strong>：動くのは、テンプレートに書いたプログラムだけです。AI が決められるのは、<code>{path}</code> のような語に入る値だけです。</li>
+</ul>
+
+<h2>改造してみよう</h2>
+<ul>
+  <li><strong>ツールを増やす</strong>：コマンドで済むツールは、画面の［ツール］で作れます。Python で書きたいツールは、<code>DECLARATIONS</code> に定義を足し、同じ名前の関数を書いて、<code>_TOOLS</code> の並びにも足します。<code>tests/test_tools.py</code> の <code>test_declarations_order</code> がツールの名前の並びを見ているので、そこも直します。</li>
+  <li><strong>edit_file で全部を置き換えられるようにする</strong>：引数 <code>replace_all</code> を足し、<code>old.find(old_text, first + 1)</code> の確かめを、<code>replace_all</code> のときだけ飛ばします。定義の説明の「ちょうど1か所に当たるようにする」も、合わせて書き直します。</li>
+</ul>
+<p>改造したら、<code>uv run --offline pytest -q tests/test_tools.py</code> でテストを動かし、壊していないかを確かめます。ツールの定義の文を変えると、<code>tests/test_prompts_lang.py</code> の <code>test_ja_texts_unchanged</code> も落ちます。AI に送る文が、本物の AI で測った文から変わったことを知らせるテストです。</p>
+
+<nav class="pager">
+  <a rel="prev" href="01-agent-loop.html">← 前へ：コード編 1 エージェントループ</a>
+  <a href="../02-tools.html">基本編：2 ツール</a>
+  <a rel="next" class="next" href="03-context.html">次へ：コード編 3 コンテキスト →</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

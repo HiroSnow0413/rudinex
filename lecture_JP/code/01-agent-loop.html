@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>コード編1 エージェントループ | Rudinex で学ぶ AI エージェント</title>
+<link rel="icon" href="../../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="../index.html"><img src="../../rudinex/web/img/logo.png" alt="">Rudinex で学ぶ AI エージェント</a>
+  <a rel="index" href="../index.html">目次</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">コード編 1（上級者向け）</p>
+<h1>エージェントループのコード</h1>
+
+<p class="lead"><strong>基本編のレッスン1で見たループは、<code>rudinex/agent.py</code> の <code>run_agent()</code> という1つの関数です。</strong>中心は <code>for</code> 文が1つと、ツール呼び出しがあるかどうかの <code>if</code> 文が1つです。先に<a href="../01-agent-loop.html">基本編のレッスン1</a>を終えてから読んでください。</p>
+
+<h2>読むファイルと関数</h2>
+<div class="table">
+<table>
+<thead><tr><th>ファイル</th><th>関数</th><th>していること</th></tr></thead>
+<tbody>
+<tr><td><code>rudinex/agent.py</code></td><td><code>run_agent()</code></td><td>1つの指示を受け取り、ループを回して、最終回答を返す</td></tr>
+<tr><td><code>rudinex/brain.py</code></td><td><code>call_model()</code></td><td>モデルを1回呼ぶ。返事は <code>text</code>（文）と <code>tool_calls</code>（ツール呼び出し）の2つに分けて返す</td></tr>
+<tr><td><code>rudinex/tools.py</code></td><td><code>run_tool()</code></td><td>ツールを1つ動かし、結果を文字列で返す。失敗しても例外にせず「エラー: …」の文を返す</td></tr>
+<tr><td><code>rudinex/limits.py</code></td><td><code>LIMITS</code> の表</td><td>ステップの上限（<code>max_steps</code>、はじめは 10）など、［設定］で変えられる数の範囲</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>ループの骨組み</h2>
+<p><strong>1周が1ステップです。毎周、モデルを1回呼び、返事にツール呼び出しがなければ <code>return</code> で抜けます。</strong>間の細かい処理を <code>...</code> で省くと、次の形です。</p>
+<pre data-file="rudinex/agent.py"><code>    for step in range(1, max_steps + 1):
+        if stop.is_set():
+            say("stopped")
+            return ""
+        say("step", step=step, max_steps=max_steps)
+        ...
+            reply = call(system, history, tools, model)
+        ...
+        history.append({"role": "assistant", "text": reply["text"], "tool_calls": reply["tool_calls"], "raw": reply["raw"]})
+        ...
+        if not reply["tool_calls"]:
+            ...
+            say("done", text=reply["text"])
+            return reply["text"]
+        ...
+    say("limit", max_steps=max_steps)</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>部分</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>for step in range(1, max_steps + 1)</code></td><td>ステップを 1 から上限まで数える。部屋の床の札「Step 2 / 10」は、この <code>step</code> と <code>max_steps</code></td></tr>
+<tr><td><code>stop.is_set()</code></td><td>画面の［停止］が押されていたら、次のステップに進まずに抜ける</td></tr>
+<tr><td><code>say("step", ...)</code></td><td>画面に知らせる。<code>say</code> は、部屋を動かすための知らせ（イベント）を送る関数</td></tr>
+<tr><td><code>call(system, history, tools, model)</code></td><td>モデルを呼ぶ。システムプロンプト、ここまでの会話の全部、ツールの定義、モデルの名前を毎回まるごと渡す（基本編レッスン3）</td></tr>
+<tr><td><code>history.append({"role": "assistant", ...})</code></td><td>モデルの返事を会話に足す。ツール呼び出しも、会話の一部として残す</td></tr>
+<tr><td><code>if not reply["tool_calls"]:</code></td><td>ツール呼び出しがない＝文だけの返事。それを最終回答として <code>return</code> し、ループを抜ける</td></tr>
+<tr><td><code>say("limit", ...)</code></td><td><code>for</code> が最後まで回った＝上限に達した。チャットに「ステップの上限（N 回）に達したので止めました」と出る</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>ツールを動かして、結果を足す</h2>
+<p><strong>返事にツール呼び出しがあれば、1つずつ動かし、結果を <code>role</code> が <code>"tool"</code> の行として会話に足します。</strong>次の周の <code>call()</code> で、この結果がモデルに届きます。</p>
+<pre data-file="rudinex/agent.py"><code>            for c in reply["tool_calls"]:
+                ...
+                if c["name"] not in given:  # Do not run a tool that was not given (the AI sometimes calls a tool that is not in the descriptions)
+                ...
+                else:
+                    result = run_tool(c["name"], c["args"], env)
+                result = _guard(result, c["name"], say=say, approvals=approvals, settings=settings)  # Guard: check before handing it to the AI
+                ...
+                history.append({"role": "tool", "name": c["name"], "result": result, "id": c.get("id")})</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>部分</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>for c in reply["tool_calls"]</code></td><td>1回の返事に、ツール呼び出しが2つ以上入っていることもある。全部を順に動かす</td></tr>
+<tr><td><code>c["name"] not in given</code></td><td>渡していないツールを呼ばれたら、動かさずにエラーの文を結果にする（基本編レッスン2）</td></tr>
+<tr><td><code>run_tool(c["name"], c["args"], env)</code></td><td>ツールを動かすのは、モデルではなくこの行。<code>env</code> には作業フォルダや承認の聞き方が入っている</td></tr>
+<tr><td><code>_guard(result, ...)</code></td><td>結果をモデルに渡す前に、柵がキーを伏せ、仕込まれた指示を探す（基本編レッスン4）</td></tr>
+<tr><td><code>"id": c.get("id")</code></td><td>どの呼び出しへの結果かを示す印。API は、呼び出しと結果の数と印がそろっていないと、次の呼び出しを断る</td></tr>
+</tbody>
+</table>
+</div>
+<p>コメント（<code>#</code> から後ろ）は英語で書いてあります。Rudinex のソースコードの決まりです。</p>
+
+<h2>よくある勘違い</h2>
+<ul>
+  <li><strong>「モデルがファイルを書いている」</strong>：モデルが返すのは、<code>tool_calls</code> という「こうしたい」というデータだけです。ファイルに書くのは <code>run_tool()</code> の中の Rudinex のコードです。</li>
+  <li><strong>「1つの指示で、モデルを1回呼ぶ」</strong>：1ステップで1回呼びます。お天気アプリのような作業では、1つの指示で 5〜10 回呼ぶこともあり、そのたびに料金がかかります。</li>
+  <li><strong>「2回目からは、新しいところだけを送っている」</strong>：<code>call()</code> には毎回 <code>history</code> の全部を渡します。会話が長くなるほど1回の料金が上がるのは、このためです（基本編レッスン5のコンパクトは、ここを短くする仕組みです）。</li>
+  <li><strong>「ツールの結果は、そのままモデルに届く」</strong>：<code>_guard()</code> を通ってから <code>history</code> に入ります。</li>
+</ul>
+
+<h2>改造してみよう</h2>
+<ul>
+  <li><strong>上限の範囲を変える</strong>：［設定］で選べるステップ数の範囲（1〜100）は、<code>rudinex/limits.py</code> の <code>"max_steps"</code> の行で決めています。</li>
+  <li><strong>同じことのくり返しを止める</strong>：モデルが同じツールを同じ引数で3回続けて呼んだら、ループを止めて人に知らせる。<code>for c in reply["tool_calls"]</code> の前で、<code>history</code> の直前の呼び出しと比べるところから始めます。</li>
+</ul>
+<p>改造したら、<code>uv run --offline pytest -q tests/test_agent.py</code> でテストを動かし、壊していないかを確かめます。</p>
+
+<nav class="pager">
+  <a href="../01-agent-loop.html">基本編：1 エージェントループ</a>
+  <a rel="next" class="next" href="02-tools.html">次へ：コード編 2 ツール →</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>コード編7 スキル | Rudinex で学ぶ AI エージェント</title>
+<link rel="icon" href="../../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="../index.html"><img src="../../rudinex/web/img/logo.png" alt="">Rudinex で学ぶ AI エージェント</a>
+  <a rel="index" href="../index.html">目次</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">コード編 7（上級者向け）</p>
+<h1>スキルのコード</h1>
+
+<p class="lead"><strong>基本編のレッスン7で見た段階的開示は、3つの関数の分担です。</strong><code>rudinex/parts.py</code> の <code>load_skills()</code> が <code>skills/</code> フォルダを読み、<code>rudinex/brain.py</code> の <code>build_system_prompt()</code> が名前と説明の1行ずつをシステムプロンプトに入れます。本文は、AI が <code>use_skill</code> ツールを呼んだときだけ、<code>rudinex/tools.py</code> の <code>use_skill()</code> がツールの結果として返します。先に<a href="../07-skills.html">基本編のレッスン7</a>を終えてから読んでください。</p>
+
+<h2>読むファイルと関数</h2>
+<div class="table">
+<table>
+<thead><tr><th>ファイル</th><th>関数</th><th>していること</th></tr></thead>
+<tbody>
+<tr><td><code>rudinex/parts.py</code></td><td><code>load_skills()</code></td><td><code>skills/</code> の中を読み、<code>{名前: 中身}</code> を名前の順に返す</td></tr>
+<tr><td><code>rudinex/parts.py</code></td><td><code>_read_skill()</code></td><td><code>SKILL.md</code> を1つ読み、frontmatter（<code>name</code>、<code>description</code>、<code>metadata</code> の下の <code>icon</code>）と本文に分ける</td></tr>
+<tr><td><code>rudinex/parts.py</code></td><td><code>split_frontmatter()</code></td><td>先頭の <code>---</code> と <code>---</code> で囲んだ部分を読む。PyYAML は使わず、<code>name</code> と <code>description</code> と <code>metadata</code> の下の <code>キー: 値</code> だけを読む</td></tr>
+<tr><td><code>rudinex/brain.py</code></td><td><code>build_system_prompt()</code></td><td>スキルの一覧（1つにつき1行）を作り、システムプロンプトに入れる</td></tr>
+<tr><td><code>rudinex/tools.py</code></td><td><code>use_skill()</code></td><td>本文（または、スキルのフォルダの資料）を返し、画面に <code>skill_loaded</code> を知らせる</td></tr>
+<tr><td><code>rudinex/agent.py</code></td><td><code>history_messages()</code></td><td><code>use_skill</code> の結果を「読み込んだスキル」として数える。会話の部分なので、コンパクトで要約される</td></tr>
+</tbody>
+</table>
+</div>
+<p>サンプルの <code>plan</code> の <code>SKILL.md</code> は、先頭が <code>name: plan</code>、<code>description: "新しいアプリや機能を作り始める前に使う。…"</code>、<code>metadata:</code> の下に <code>icon: scroll</code> で、そのあとに本文が続きます。</p>
+
+<h2>SKILL.md を読む</h2>
+<p><strong><code>load_skills()</code> は、<code>SKILL.md</code> が入っているフォルダを1つのスキルとして読みます。</strong>名前には、フォルダの名前を使います。</p>
+<pre data-file="rudinex/parts.py"><code>def _read_skill(root: Path, file: Path, folder: Path | None) -&gt; dict:
+    text = read_part(root, file)
+    ...
+    meta, raw, body = ({"description": t(*NOT_READ)}, [], t(*NOT_READ)) if outside else split_frontmatter(text)
+    metadata = meta.get("metadata", {})
+    icon = metadata.get("icon", "")
+    return {
+        # In the folder form, the name is the folder's name (by the Agent Skills rule, it is the same as name)
+        "name": folder.name if folder else meta.get("name") or file.stem,
+        "description": meta.get("description", ""),
+        "body": body,
+        "icon": icon if valid_name(icon) else "",  # The screen builds the icon's location from it, so anything not shaped like a name is not used
+        "files": _files(folder) if folder and not outside else [],
+        ...
+    }
+
+
+def load_skills(root: Path) -&gt; dict[str, dict]:
+    """Read the skills in root/skills/ and return {name: content} in name order."""
+    ...
+    for path in sorted(folder.iterdir()):
+        ...
+        if path.is_dir() and (path / "SKILL.md").is_file():
+            skills[path.name] = _read_skill(root, path / "SKILL.md", path)  # Even if an old-form skill with the same name exists, this one is used
+        ...
+    return dict(sorted(skills.items()))</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>部分</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>read_part(root, file)</code></td><td>中身を読む。<code>workspace</code> の外を指すリンクや、秘密のファイルの名前なら読まずに <code>None</code> を返す。借りてきたスキルから、キーのファイルが AI に届かないようにする柵</td></tr>
+<tr><td><code>split_frontmatter(text)</code></td><td><code>meta</code>（<code>name</code>、<code>description</code>、<code>metadata</code>）と、<code>body</code>（本文）に分ける</td></tr>
+<tr><td><code>"name": folder.name</code></td><td>名前はフォルダの名前。Agent Skills の決まりでは、<code>name</code> とフォルダの名前は同じにする</td></tr>
+<tr><td><code>valid_name(icon)</code></td><td>アイコンも名前の形（英小文字、数字、ハイフン）のときだけ使う。画面は、この名前から画像の場所を作る</td></tr>
+<tr><td><code>_files(folder)</code></td><td><code>SKILL.md</code> のほかに、フォルダにある資料のファイルの一覧</td></tr>
+<tr><td><code>sorted(folder.iterdir())</code></td><td><code>skills/</code> の中を名前の順に見る。<code>SKILL.md</code> のないフォルダは、スキルではない</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>一覧の1行を作る</h2>
+<p><strong>システムプロンプトに入るのは、スキルごとの <code>- 名前: 説明</code> の1行だけです。</strong><code>skill['body']</code>（本文）は、ここでは使いません。</p>
+<pre data-file="rudinex/brain.py"><code>SKILLS_HEAD = "使えるスキル（必要になったら use_skill で本文を読み込むこと）:\n"
+...
+    skills = load_skills(workspace) if with_skills else {}
+    if skills:
+        lines = [f"- {name}: {skill['description']}" for name, skill in skills.items()]
+        text = t(SKILLS_HEAD, SKILLS_HEAD_EN) + "\n".join(lines)
+        sections.append({"kind": "skills_index", "label": t("スキルの一覧", "Skill list"), "text": text})</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>部分</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>SKILLS_HEAD</code></td><td>一覧の前に付ける1行。本棚を押すと出る「使えるスキル（…）:」は、この文</td></tr>
+<tr><td><code>with_skills</code></td><td><code>use_skill</code> ツールを渡すときだけ真。読めないスキルの一覧は入れない</td></tr>
+<tr><td><code>f"- {name}: {skill['description']}"</code></td><td>1つのスキルが1行になる。スキルを1つ足すと、コンテキストはこの1行の分だけ厚くなる</td></tr>
+<tr><td><code>"kind": "skills_index"</code></td><td>資料の束の内訳の「スキルの一覧」。会話の部分ではないので、コンパクトしない</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>本文を読み込む</h2>
+<p><strong>本文がコンテキストに入るのは、AI が <code>use_skill</code> のツール呼び出しを返したときだけです。</strong><code>use_skill()</code> は本文を文字列で返し、<code>run_agent()</code> がそれをツールの結果として会話に足します（コード編1）。</p>
+<pre data-file="rudinex/tools.py"><code>def use_skill(env: ToolEnv, name: str, file: str = "") -&gt; str:
+    skills = load_skills(env.rules or env.workspace)
+    if name not in skills:
+        return t(f"エラー: {name} というスキルはありません。あるのは: {', '.join(skills) or 'なし'}",
+                 f"Error: there is no skill named {name}. Available: {', '.join(skills) or 'none'}")
+    ...
+    if file:
+        ...
+            target = _open_path(skill["dir"], file)
+        ...
+    else:
+        text = skill["body"]
+        if skill["files"]:
+            text += t("\n\n（このスキルのフォルダにある資料。use_skill の file で読めます）\n",
+                      "\n\n(Files in this skill's folder. Read them with file in use_skill.)\n") + "\n".join(skill["files"])
+    env.emit("skill_loaded", {"agent": env.agent, "name": name, "file": file, "chars": len(text), "icon": skill["icon"]})
+    return text</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>部分</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>load_skills(...)</code></td><td>呼ばれるたびに、フォルダから読み直す。編集画面で保存した本文は、次の <code>use_skill</code> から効く</td></tr>
+<tr><td><code>name not in skills</code></td><td>無い名前なら、あるスキルの名前を並べたエラーの文を返す。AI はそれを読んで、名前を直して呼び直せる</td></tr>
+<tr><td><code>_open_path(skill["dir"], file)</code></td><td>資料を読むときは、そのスキルのフォルダの中だけ。作業フォルダの柵と同じ仕組みで、外には出さない</td></tr>
+<tr><td><code>text = skill["body"]</code></td><td>本文。資料があれば、最後にファイルの一覧を足す。AI はその一覧を見て、<code>file</code> で資料を読める</td></tr>
+<tr><td><code>env.emit("skill_loaded", ...)</code></td><td>画面に知らせる。本棚から机へアイコンが飛び、チャットに「スキル「plan」を読み込みました（〇〇 文字がコンテキストに増えます）」と出る。<code>chars</code> がその文字数</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>よくある勘違い</h2>
+<ul>
+  <li><strong>「スキルの本文は、システムプロンプトに入っている」</strong>：システムプロンプトに入るのは、一覧の1行だけです。本文はツールの結果として会話に入ります。だから、コンパクトで要約され、［会話をリセット］で消えます。</li>
+  <li><strong>「Rudinex が、頼みごとに合うスキルを選んでいる」</strong>：Rudinex のコードに、説明と頼みごとを比べるところはありません。一覧の1行を読んだモデルが、<code>use_skill</code> のツール呼び出しを返したときだけ読み込みます。説明の書き方が大事なのは、このためです。</li>
+  <li><strong>「SKILL.md の name を書き換えれば、名前が変わる」</strong>：フォルダの形のスキルでは、名前は <code>folder.name</code>（フォルダの名前）です。名前を変えるときは、フォルダの名前も変えます。</li>
+  <li><strong>「一覧は、起動したときに1回だけ作る」</strong>：<code>build_system_prompt()</code> は指示のたびに呼ばれ、そのたびに <code>load_skills()</code> でフォルダを読み直します。足したスキルは、次の指示から一覧に出ます。</li>
+</ul>
+
+<h2>改造してみよう</h2>
+<ul>
+  <li><strong>どの作業フォルダでも使えるスキルを置く</strong>：<code>load_skills()</code> が見るのは <code>workspace/skills/</code> だけです。ホームフォルダの下にもう1つ置き場所を作り、そこも読むようにします（Claude Code の個人用のスキルの形）。<code>read_part()</code> の、リンクの先や秘密のファイルを読まない確かめも、同じようにかけます。</li>
+  <li><strong>一覧に載せないスキルを作る</strong>：<code>metadata</code> の下に <code>hidden: true</code> のような値を書いたスキルを、一覧の行から外します。<code>_read_skill()</code> で <code>metadata</code> から読み、<code>build_system_prompt()</code> の <code>lines</code> を作る行で外します。人が「haiku を使って」と名前を言ったときだけ、AI が読み込むスキルになります。</li>
+</ul>
+<p>改造したら、<code>uv run --offline pytest -q tests/test_parts.py tests/test_tools.py</code> でテストを動かし、壊していないかを確かめます。</p>
+
+<nav class="pager">
+  <a rel="prev" href="06-memory.html">← 前へ：コード編 6 メモリ</a>
+  <a href="../07-skills.html">基本編：7 スキル</a>
+  <a rel="next" class="next" href="08-subagents.html">次へ：コード編 8 サブエージェント →</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

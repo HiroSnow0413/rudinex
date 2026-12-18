@@ -63,8 +63,31 @@
     <p>全部の部品がどうつながっているか</p></li>
 </ol>
 
-<h2>コード編（上級者向け）</h2>
-<p>基本編の同じ番号の部品を、Rudinex のソースコード（Python）で確かめます。基本編を終えてから読むことをすすめます。（準備中）</p>
+<h2 id="code">コード編（上級者向け）</h2>
+<p>基本編の同じ番号の部品を、Rudinex のソースコード（Python）で確かめます。基本編を終えてから読むことをすすめます。</p>
+<ol class="lessons">
+  <li><span class="num">1</span><a href="code/01-agent-loop.html">エージェントループ</a>
+    <p>agent.py の run_agent()：for 文1つのループ</p></li>
+  <li><span class="num">2</span><a href="code/02-tools.html">ツール</a>
+    <p>tools.py の DECLARATIONS と run_tool()、brain.py の call_model()</p></li>
+  <li><span class="num">3</span><a href="code/03-context.html">コンテキスト</a>
+    <p>brain.py の build_system_prompt() と、資料の束の内訳を数える context_breakdown()</p></li>
+  <li><span class="num">4</span><a href="code/04-guardrails.html">ガードレール</a>
+    <p>tools.py の場所の確かめ、safety.py の承認と見張りの表、agent.py の _guard()</p></li>
+  <li><span class="num">5</span><a href="code/05-compact.html">コンパクト</a>
+    <p>agent.py の compact() と、いつ呼ぶか</p></li>
+  <li><span class="num">6</span><a href="code/06-memory.html">メモリ</a>
+    <p>memory.py の for_prompt() と edit()、外での書き換えに気付く仕組み</p></li>
+  <li><span class="num">7</span><a href="code/07-skills.html">スキル</a>
+    <p>parts.py の load_skills() と tools.py の use_skill()</p></li>
+  <li><span class="num">8</span><a href="code/08-subagents.html">サブエージェント</a>
+    <p>agent.py の _delegate()：同じ run_agent() を空の会話で呼ぶ</p></li>
+  <li><span class="num">9</span><a href="code/09-mcp.html">MCP</a>
+    <p>mcp.py と mcp_servers.py、サンプルのサーバー mcp_sample.py</p></li>
+  <li><span class="num">10</span><a href="code/10-todo.html">計画（TODO.md）</a>
+    <p>基本ルールの1行と、todo.py の read()</p></li>
+  <li><span class="num">11</span><span class="soon">検品（Evaluator、準備中）</span></li>
+</ol>
 
 <h2>ほかの言語</h2>
 <p>英語版は準備中です。Rudinex 本体の使い方は <a href="https://github.com/HiroSnow0413/rudinex/blob/main/README.ja.md">README</a> にあります。</p>
