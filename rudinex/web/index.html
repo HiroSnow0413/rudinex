@@ -793,7 +793,7 @@ const PARTS = {
   },
   memory: {
     get title() { return T("Memory（メモリ）", "Memory"); },
-    get desc() { return T("会話が終わっても覚えておきたいことを書いておくメモです。会話の始めに、毎回 AI に送ります（AI は前の会話を覚えていません。覚えているように見えるのは、ここに書いて、次のシステムプロンプトに入れているからです）。AI が書くときは、毎回あなたが承認します。", "Notes for things to remember after the conversation ends. It is sent to the AI at the start of every conversation (the AI does not remember earlier conversations; it only seems to because they are written here and put into the next system prompt). You approve every time the AI writes to it."); },
+    get desc() { return T("会話が終わっても覚えておきたいことを書いておくメモです。指示を送るたびに、システムプロンプトに入れて AI に送ります（AI は前の会話を覚えていません。覚えているように見えるのは、ここに書いて、次のシステムプロンプトに入れているからです）。AI が書くときは、毎回あなたが承認します。", "Notes for things to remember after the conversation ends. It is put into the system prompt and sent to the AI with every request (the AI does not remember earlier conversations; it only seems to because they are written here and put into the next system prompt). You approve every time the AI writes to it."); },
     get hint() { return T("改造のヒント：会話が終わったら、AI に会話を読ませてメモリの候補を作り、あなたが選んで足す仕組みにしてみよう（Codex や Gemini CLI の Auto Memory の形。agent.py と memory.py）。", "Idea for changing it: when a conversation ends, have the AI read it and suggest memory items, and add the ones you choose (like Auto Memory in Codex and Gemini CLI; agent.py and memory.py)."); },
     spots: [[78.1, 79.2, 8.9, 16.5]], tag: [82.5, 78.6],
   },
