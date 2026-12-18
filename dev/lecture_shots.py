@@ -82,7 +82,9 @@ class Shoot:
         brain.call_model = Script(self.replies)
         with mock.patch.object(tempfile, "TemporaryDirectory", Workspace):
             self.r = Room(self.browser, self.name, width=self.width)
-        os.environ["RUDINEX_LANG"] = "en" if EN else "ja"
+        os.environ["RUDINEX_LANG"] = self.r.session.settings["lang"] = "en" if EN else "ja"  # the server read "ja" from Room when it started
+        if EN:
+            self.r.use_locale("en-US")
         # Show the API key method, as learners use it. The model is the script above, so this key is never sent anywhere
         os.environ["GOOGLE_GENAI_USE_VERTEXAI"] = "false"
         os.environ["GEMINI_API_KEY"] = "lecture-shots-not-a-real-key"
@@ -95,7 +97,7 @@ class Shoot:
         samples = ROOT / "rudinex" / "samples" / ("en" if EN else "ja")
         for part in ("skills", "agents"):
             shutil.copytree(samples / part, self.folder / part)
-        rules = subprocess.run(["git", "show", "HEAD:workspace/AGENTS.md"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+        rules = subprocess.run(["git", "show", f"HEAD:rudinex/samples/{'en' if EN else 'ja'}/AGENTS.md"], cwd=ROOT, capture_output=True, text=True, check=True).stdout  # ja is the same as workspace/AGENTS.md
         (self.folder / "AGENTS.md").write_text(rules, encoding="utf-8")
 
     def __exit__(self, *exc):

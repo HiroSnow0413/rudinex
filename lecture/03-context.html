@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lesson 3 Context | Learn AI Agents with Rudinex</title>
+<link rel="icon" href="../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="index.html"><img src="../rudinex/web/img/logo.png" alt="">Learn AI Agents with Rudinex</a>
+  <a rel="index" href="index.html">Contents</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">Lesson 3</p>
+<h1>Context</h1>
+
+<p class="lead"><strong>The model remembers nothing from the last time it was called. So at every step, Rudinex sends everything together: the rules, the tool definitions, the conversation so far and the tool results. All of what is sent is called the context.</strong> </p>
+
+<div class="term">
+<h3>What is context?</h3>
+<p><strong>The context is everything that is sent to the model in one call.</strong> In everyday English, context means the situation around something that helps you understand it.</p>
+<p>Imagine asking a helper to continue a job, but the helper knows nothing about what happened before, every time. To let them continue, you have to hand over the rules, the list of tools they can use and everything said so far, all together, every time. In the Rudinex room, what you hand over is drawn as a stack of papers on the desk.</p>
+<p>In STEP 3 of lesson 1, the later steps sent more tokens. The tool definitions and tool results you saw in lesson 2 are also in the context.</p>
+</div>
+
+<h2>What is in the context</h2>
+<p><strong>The context has a part that is the same every time and a part that grows as the conversation goes on.</strong> </p>
+<p>The center of the part that is the same every time is the system prompt. The <strong>system prompt</strong> is the basic instructions for the AI, placed before the conversation. In Rudinex, it is the base rules that Rudinex puts in from the start, plus the contents of <code>workspace/AGENTS.md</code>. AGENTS.md is a rules file that a person writes for the AI to follow.</p>
+<div class="table">
+<table>
+  <tr><th>What is sent</th><th>Name in the breakdown of the stack</th><th>When it changes</th></tr>
+  <tr><td>System prompt</td><td>Base rules, AGENTS.md</td><td>Usually the same. If you rewrite AGENTS.md, it changes from the next request</td></tr>
+  <tr><td>Tool definitions</td><td>Tool definitions</td><td>Usually the same. If you change them with [Tools], they change from the next request</td></tr>
+  <tr><td>Conversation</td><td>Request from the person, AI reply</td><td>Grows each time you send a request and each time the AI replies</td></tr>
+  <tr><td>Tool results</td><td>Tool result</td><td>Grows each time a tool is used</td></tr>
+</table>
+</div>
+<p>"AI reply" also includes the tool calls the AI returned earlier. When you press the stack, you also see things that are not in the table (Skill list, Sub-agent list, Memory and so on). Later lessons cover each of them.</p>
+
+<h2>Why everything is sent at every step</h2>
+<p><strong>Each time the model is called, it reads only what is sent at that time, and replies.</strong> It does not remember what it read or did in the step before. If Rudinex did not send the conversation and the tool results, the model would not even know about the file it just wrote.</p>
+<p>So as the steps go on, the context gets longer, and one step costs more. This is because the cost of input is the number of tokens sent (the units the AI reads text in; see lesson 0) times the price for that model. Input that reuses what was sent before is cached and is cheaper. The "Cached" column in the table that appears when you press the robot at the desk shows that number.</p>
+<p>Every model has a limit on how many tokens it can read at one time. This is called the context window. When the stack gets too thick, the conversation is summarized to make it thinner. This is compact, in lesson 5.</p>
+
+<h2>See it in the room</h2>
+<p><strong>The stack of papers on the desk is the context.</strong> The picture of the stack changes in 4 stages, by the number of tokens last sent to the model. While the AI is reading (while the model is being called), the stack glows.</p>
+<div class="poses">
+  <figure><img src="../rudinex/web/img/room/papers_1.png" alt="A thin stack of papers"><figcaption>Under 4,000 tokens</figcaption></figure>
+  <figure><img src="../rudinex/web/img/room/papers_2.png" alt="A slightly thicker stack of papers"><figcaption>Under 12,000 tokens</figcaption></figure>
+  <figure><img src="../rudinex/web/img/room/papers_3.png" alt="A thick stack of papers"><figcaption>Under 30,000 tokens</figcaption></figure>
+  <figure><img src="../rudinex/web/img/room/papers_4.png" alt="A very thick stack of papers"><figcaption>30,000 tokens or more</figcaption></figure>
+</div>
+<p>When you press the stack, the panel shows these things.</p>
+<ul>
+  <li>At the top, the number of tokens last sent to the model.</li>
+  <li>A colored bar, and under it the names in the breakdown with their token counts. Put the mouse on a name to see a short description (for "Tool definitions", it is "Tool definitions given to the model").</li>
+  <li>"What is being sent to the AI": the texts that were sent, each one folded, in a list. The number in parentheses in each heading is the number of characters. Open one to read the whole text.</li>
+</ul>
+<p>The token counts in the breakdown are estimates from the share of characters. Only the total is the real number the API returned.</p>
+<figure><img src="img/03-context.png" alt="The Context panel for the stack: the total tokens, the colored bar of the breakdown with its legend, and under it the list &quot;What is being sent to the AI&quot;" loading="lazy">
+<figcaption>The panel you see when you press the stack of papers. The numbers in the photo are examples.</figcaption></figure>
+<p><strong>The notice on the wall (Rules) is the rules part of the system prompt.</strong> Press it to see the base rules and the contents of AGENTS.md (after you send your first request). The small sign on the desk (Prompt) is the last request you sent. Press it to see that text.</p>
+<figure><img src="img/03-rules.png" alt="The Rules (notice) panel: the full base rules at the top, and the contents of AGENTS.md below" loading="lazy">
+<figcaption>The panel you see when you press the notice on the wall. The base rules are at the top, and AGENTS.md is below.</figcaption></figure>
+
+<h2>Try it</h2>
+
+<div class="step">
+<h3>STEP 1  Watch the stack get thicker</h3>
+<p class="why">You see that the amount sent to the model grows with every step.</p>
+<p>In "Work folder", choose "+ New folder…" and make <code>weather3</code>. Send "Make a weather app", and answer the approvals while you watch the stack on the desk. As the Step on the label of the arrow on the floor goes up, the picture of the stack changes to thicker ones.</p>
+<p>When it is done, press the arrow on the floor. The numbers for each step are listed, like "Step 1: input … / output … tokens". Look at how the number of input tokens changed from step to step.</p>
+</div>
+
+<div class="step">
+<h3>STEP 2  Press the stack and read what was sent</h3>
+<p class="why">You learn what is sent to the model besides the one sentence you wrote.</p>
+<p>Press the stack. Which color takes up the most of the bar?</p>
+<p>In "What is being sent to the AI", open "Base rules" and read the rules Rudinex gives the AI every time. Next, open "Tool definitions". The definitions of all the tools are joined together, written the same way as "What the AI receives" in lesson 2 (JSON; see lesson 2).</p>
+<p>Last, find "Request from the person". It is "Make a weather app", which you wrote. Compare its number of characters with the whole.</p>
+</div>
+
+<div class="step">
+<h3>STEP 3  Change the model and compare</h3>
+<p class="why">You check that, for the same job, the number of tokens used and the cost change with the model.</p>
+<p>In "Model" at the top of the screen, choose a model different from STEP 1. If you run Rudinex with only a Gemini API key, compare gemini-3.8-flash and gemini-3.5-flash-lite. Make a new folder <code>weather4</code> and send the same "Make a weather app".</p>
+<p>When it is done, press the robot at the desk. "Total per request" lists the tokens and cost of the request from STEP 1 and of this request. In the table below, you can compare them step by step.</p>
+</div>
+
+<div class="step">
+<h3>STEP 4  Write a rule in AGENTS.md</h3>
+<p class="why">You check that a rule in the system prompt changes how the AI acts.</p>
+<p>Press <span class="button">Open</span> above the chat to open the work folder. In the <code>workspace</code> folder one level up, open <code>AGENTS.md</code> with TextEdit (Notepad on Windows) (how to open it is in <a href="00-setup.html#open-files">lesson 0</a>). Add the next line at the very bottom, and save.</p>
+<p><code>- At the end of each reply, write one thing to try next.</code></p>
+<p>Rudinex reads AGENTS.md again every time you send a request, so you do not need to restart it. In <code>weather4</code>, send "To change the colors of the screen, what should I edit?" and look at the end of the reply. Press the notice on the wall: the line you added is in AGENTS.md.</p>
+<p>When you are done, delete the line you added and save. This is because the AGENTS.md in workspace goes into the conversation of every folder in workspace. Edit AGENTS.md yourself; do not ask the AI to do it. If the AI tries to rewrite AGENTS.md, the guardrails (the guard) either stop it or show the reason and always ask you (lesson 4).</p>
+</div>
+
+<h2>In other agents</h2>
+<p><strong>Other agents also have rules files.</strong> Claude Code reads <code>CLAUDE.md</code>, Codex reads <code>AGENTS.md</code>, and Gemini CLI reads <code>GEMINI.md</code>. They put it in the context and pass it to the model. Rudinex's AGENTS.md has the same name as Codex's.</p>
+<p>There are also ways to see what is in the context. In Claude Code, type <code>/context</code> to see the breakdown of the current context and its token counts. It is the same kind of information as when you press the stack in Rudinex.</p>
+
+<h2>Check your understanding</h2>
+<p>1. A request took 10 steps. How many times were the contents of AGENTS.md sent to the model?</p>
+<details class="answer"><summary>Answer</summary>
+<p>10 times. At every step, Rudinex sends the whole context, including the system prompt.</p>
+</details>
+<p>2. Within the same request, why do later steps have more input tokens?</p>
+<details class="answer"><summary>Answer</summary>
+<p>Because the AI replies from earlier steps (including tool calls) and the tool results pile up in the conversation. The system prompt and the tool definitions are the same length every time.</p>
+</details>
+<p>3. The model remembers nothing, but when you ask "What files did you make earlier?" in <code>weather3</code>, the AI can answer. Why?</p>
+<details class="answer"><summary>Answer</summary>
+<p>Because Rudinex puts the conversation so far in the same work folder (requests from the person, AI replies, tool results) into the context and sends it every time. When you change the work folder, the conversation also switches, so in another folder the AI does not know about it until it reads the files.</p>
+</details>
+
+<div class="more">
+<h3>One step further</h3>
+<p>Press <span class="button">Tools</span> at the top of the screen and turn off one tool you do not use (for example, delegate). Send a short request in the same folder, and see how much the token count of "Tool definitions" in the breakdown of the stack went down. When delegate is off, the "Sub-agent list" in the system prompt is not sent either. When you are done, turn it back on.</p>
+</div>
+
+<p class="code-link">Want to see the code? In <a href="code/03-context.html">code lesson 3</a>, you read how the system prompt and the context are put together, in the Rudinex source code.</p>
+
+<nav class="pager">
+  <a rel="prev" href="02-tools.html">← Previous: 2 Tools</a>
+  <a class="next" rel="next" href="04-guardrails.html">Next: 4 Guardrails →</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

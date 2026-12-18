@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Code lesson 3 Context | Learn AI Agents with Rudinex</title>
+<link rel="icon" href="../../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="../index.html"><img src="../../rudinex/web/img/logo.png" alt="">Learn AI Agents with Rudinex</a>
+  <a rel="index" href="../index.html">Contents</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">Code lesson 3 (advanced)</p>
+<h1>Context in code</h1>
+
+<p class="lead"><strong>The context you saw in basic lesson 3 is three things that <code>run_agent()</code> passes to <code>call()</code> at every step: <code>system</code>, <code>history</code> and <code>tools</code>.</strong> The system prompt (<code>system</code>) is built by <code>build_system_prompt()</code> in <code>rudinex/brain.py</code>. The breakdown of the stack is made by <code>context_breakdown()</code> in <code>rudinex/agent.py</code>. Finish <a href="../03-context.html">basic lesson 3</a> before you read this.</p>
+
+<h2>Files and functions to read</h2>
+<div class="table">
+<table>
+<thead><tr><th>File</th><th>Function</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>rudinex/brain.py</code></td><td><code>build_system_prompt()</code></td><td>Returns the base rules, AGENTS.md, the memory, the skill list and the sub-agent list, still split into parts</td></tr>
+<tr><td><code>rudinex/brain.py</code></td><td><code>section()</code></td><td>Makes one part of the system prompt. It hides keys and turns invisible characters into marks before the text goes in</td></tr>
+<tr><td><code>rudinex/parts.py</code></td><td><code>read_part()</code></td><td>Reads AGENTS.md. It does not read a link that points outside the workspace, or a secret file</td></tr>
+<tr><td><code>rudinex/agent.py</code></td><td><code>run_agent()</code></td><td>Builds the system prompt and the tool definitions once, at the start of a request. The conversation (<code>history</code>) grows at every step</td></tr>
+<tr><td><code>rudinex/brain.py</code></td><td><code>call_model()</code></td><td>Joins the parts of the system prompt into one text and sends it in a field separate from the conversation</td></tr>
+<tr><td><code>rudinex/agent.py</code></td><td><code>context_breakdown()</code></td><td>Splits what was sent by kind, and shares out the input token count by each kind's share of the characters</td></tr>
+<tr><td><code>rudinex/agent.py</code></td><td><code>KIND_LABELS</code></td><td>A table of kinds and the names shown in the breakdown of the stack (<code>"rules"</code> is "Base rules", <code>"tools"</code> is "Tool definitions", and so on)</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>Build the system prompt</h2>
+<p><strong><code>build_system_prompt()</code> does not return the system prompt as one text. It returns a list of parts (sections).</strong> Each part has a kind (<code>kind</code>) and a name (<code>label</code>), so the stack on the screen can show the breakdown.</p>
+<pre data-file="rudinex/brain.py"><code>def build_system_prompt(workspace: Path, folder: str = "", with_agents: bool = False, with_skills: bool = True,
+    ...
+    rules = t(BASE_RULES, BASE_RULES_EN).format(os=t(OS_NAMES, OS_NAMES_EN).get(platform.system(), platform.system()), answer=t(*ANSWER_LINE))
+    ...
+    sections = [{"kind": "rules", "label": t("基本ルール", "Base rules"), "text": rules}]
+    agents_md = workspace / "AGENTS.md"
+    if project:
+        ...
+    elif agents_md.is_file():
+        text = read_part(workspace, agents_md)
+        sections.append({"kind": "agents_md", "label": "AGENTS.md", "text": t(*NOT_READ) if text is None else text})
+    if memory:  # After AGENTS.md (rules a person wrote). Placed below the base rules
+        ...
+    skills = load_skills(workspace) if with_skills else {}
+    if skills:
+        ...
+    return [section(**s) for s in sections]
+
+
+def section(kind: str, label: str, text: str) -&gt; dict:
+    ...
+    return {"kind": kind, "label": label, "text": redact(reveal(text)[0])[0]}</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>Part</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>BASE_RULES</code></td><td>The text of the base rules, near the top of the same file. In English, Rudinex sends <code>BASE_RULES_EN</code> (it begins "You are Rudinex, an AI agent that builds apps together with people who are learning programming."). The OS name and the line about the answer language ("Answer in English, briefly and clearly.") are filled in before use</td></tr>
+<tr><td><code>"kind": "rules"</code></td><td>The kind of the part. The breakdown of the stack is split by this <code>kind</code></td></tr>
+<tr><td><code>workspace / "AGENTS.md"</code></td><td>The AGENTS.md directly under the workspace. It is read here for every request, so if you change it, the change takes effect from the next request</td></tr>
+<tr><td><code>if project:</code></td><td>For a local project, the workspace's AGENTS.md is not put in. Only the project's own AGENTS.md goes in, and only if the person decided the AI should follow it</td></tr>
+<tr><td><code>read_part(...)</code></td><td>For a link that points outside, or a secret file, it returns <code>None</code> without reading. Then the text "(not read: it is a link to outside the workspace, or has the name of a secret file)" goes in instead</td></tr>
+<tr><td><code>if memory:</code>, <code>if skills:</code></td><td>The memory and the skill list (and the sub-agent list after them) are added only when they exist</td></tr>
+<tr><td><code>section(**s)</code></td><td>Every part goes in only after keys are hidden (<code>redact</code>) and invisible characters are turned into marks (<code>reveal</code>). AGENTS.md and skills are texts a person brought in, so they go through the guardrails here too</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>Build once at the start of a request, send all of it at every step</h2>
+<p><strong><code>run_agent()</code> builds the system prompt and the tool definitions only once, at the start of a request. Inside the loop, it sends the same ones at every step.</strong> Only <code>history</code> grows from step to step.</p>
+<pre data-file="rudinex/agent.py"><code>    every = declarations(rules)  # Tool definitions with the [Tools] settings on the screen applied
+    ...
+    system = brain.build_system_prompt(rules, folder=folder, with_agents=agent == "main" and "delegate" in given,
+                                       with_skills="use_skill" in given, with_edit="edit_file" in given,
+                                       ...
+    history.append({"role": "user", "text": instruction})
+    ...
+    for step in range(1, max_steps + 1):
+        ...
+            reply = call(system, history, tools, model)
+        ...
+        say("context", **context_breakdown(system, tools, history, reply["usage"]["input"]))
+        ...
+        history.append({"role": "assistant", "text": reply["text"], "tool_calls": reply["tool_calls"], "raw": reply["raw"]})</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>Part</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>declarations(rules)</code></td><td>The list of tool definitions (<a href="02-tools.html">code lesson 2</a>). The [Tools] settings are read here, so if you change them, the change takes effect from the next request</td></tr>
+<tr><td><code>"delegate" in given</code></td><td>The sub-agent list goes in only when delegate is given. If you turn delegate off, the list is not sent either ("One step further" in the basic lesson)</td></tr>
+<tr><td><code>with_edit="edit_file" in given</code></td><td>Only when edit_file is given, one line about how to use it is added to the base rules</td></tr>
+<tr><td><code>history.append({"role": "user", ...})</code></td><td>Adds the person's request to the conversation. <code>history</code> also holds the earlier requests in the same work folder</td></tr>
+<tr><td><code>call(system, history, tools, model)</code></td><td>Sends all three at every step. Within one request, <code>system</code> and <code>tools</code> are the same every time</td></tr>
+<tr><td><code>say("context", ...)</code></td><td>Right after sending, tells the screen the breakdown of the stack. <code>reply["usage"]["input"]</code> is the input token count the API returned</td></tr>
+<tr><td><code>history.append({"role": "assistant", ...})</code></td><td>Adds the AI's reply. The tool results are added after it (code lesson 1), so it grows at every step</td></tr>
+</tbody>
+</table>
+</div>
+<p><code>call_model()</code> joins the parts of <code>system</code> with <code>"\n\n"</code> into one text, and sends it in a field separate from the conversation (<code>system_instruction</code> for Gemini, <code>instructions</code> for OpenAI). The tool definitions are also sent in a separate field (<code>tools</code>).</p>
+
+<h2>Count the breakdown of the stack</h2>
+<p><strong><code>context_breakdown()</code> splits what was sent into character counts by kind, and shares out the input token count the API returned by those shares.</strong> This is why the breakdown is an estimate and only the total is the real number.</p>
+<pre data-file="rudinex/agent.py"><code>def context_breakdown(system: list[dict], tools: list[dict], history: list[dict], input_tokens: int) -&gt; dict:
+    ...
+    messages = [{"kind": s["kind"], "label": s["label"], "text": s["text"]} for s in system]
+    outside = [t for t in tools if t["name"].startswith("mcp__")]  # Show separately how much thicker the context gets when an outside server is connected
+    messages.append({"kind": "tools", "label": kind_label("tools"), "text": json.dumps([t for t in tools if t not in outside], ensure_ascii=False)})
+    ...
+    messages += history_messages(history)
+
+    chars: dict[str, int] = {}
+    for m in messages:
+        chars[m["kind"]] = chars.get(m["kind"], 0) + len(m["text"])
+    total_chars = sum(chars.values()) or 1
+    tokens = {kind: input_tokens * n // total_chars for kind, n in chars.items()}
+    biggest = max(tokens, key=lambda k: chars[k])
+    tokens[biggest] += input_tokens - sum(tokens.values())  # Add the remainder to the biggest part so the total matches the real number
+    sections = [{"kind": k, "label": kind_label(k), "tokens": tokens[k]} for k in chars]
+    return {"sections": sections, "total": input_tokens, "messages": messages}</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>Part</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>for s in system</code></td><td>Lists the parts of the system prompt as they are</td></tr>
+<tr><td><code>json.dumps(...)</code></td><td>Turns the tool definitions into JSON text and counts the characters. The definitions of MCP tools get a separate kind (<code>"mcp_tools"</code>)</td></tr>
+<tr><td><code>history_messages(history)</code></td><td>Splits the conversation into the person's requests, the AI's replies, the tool results and so on. A tool call in the AI's reply becomes text in the form "→ read_file({…})"</td></tr>
+<tr><td><code>input_tokens * n // total_chars</code></td><td>Shares out the token count by each kind's share of the characters. The number of characters per token is different for Japanese, English and JSON, so this is an estimate</td></tr>
+<tr><td><code>tokens[biggest] += ...</code></td><td>Adds the remainder of the division to the biggest kind, so the total of the breakdown matches the API's number</td></tr>
+<tr><td><code>kind_label(k)</code></td><td>Looks up the name to show in the breakdown in the <code>KIND_LABELS</code> table</td></tr>
+<tr><td><code>"messages": messages</code></td><td>The texts listed under "What is being sent to the AI" in the description panel of the stack. Open one to read the full text</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>Common misunderstandings</h2>
+<ul>
+  <li><strong>"The system prompt is sent as the first message of the conversation."</strong> It is not in <code>history</code>. <code>call_model()</code> sends it in a field separate from the conversation. This is also why compact (basic lesson 5) shrinks only the conversation part.</li>
+  <li><strong>"The tool definitions are not counted as input tokens."</strong> Even in a separate field, they count as input tokens. This is why <code>context_breakdown()</code> shows "Tool definitions" in the breakdown.</li>
+  <li><strong>"AGENTS.md is read only once, at startup."</strong> <code>build_system_prompt()</code> is called inside <code>run_agent()</code>, so it is read again for every request. But if you change it in the middle of a loop, <code>system</code> is not rebuilt, so the old contents stay until that loop ends.</li>
+  <li><strong>"The API counted the tokens in the breakdown."</strong> The API returns only the total. The breakdown is that total, split by the share of characters.</li>
+</ul>
+
+<h2>Try modifying it</h2>
+<ul>
+  <li><strong>Read CLAUDE.md too</strong>: Add CLAUDE.md where <code>build_system_prompt()</code> handles AGENTS.md. A CLAUDE.md read with a tool gets a guardrail note (<code>RULES_FILES</code> and <code>_foreign_rules()</code> in <code>rudinex/tools.py</code>), so change that part as well.</li>
+  <li><strong>Add a kind to the breakdown</strong>: Move the lines about how to use tools (<code>EDIT_RULE</code> and <code>EDIT_RULE_EN</code>, and so on) out of the base rules into a separate part, and show it in the breakdown of the stack. Add one part to <code>sections</code>, and add its name (a Japanese and English pair) to <code>KIND_LABELS</code>. If a <code>kind</code> is not in the table, <code>kind_label()</code> stops with a <code>KeyError</code>.</li>
+</ul>
+<p>After you modify it, run the tests with <code>uv run --offline pytest -q tests/test_brain.py tests/test_agent.py</code> to check that nothing is broken. If you change the Japanese text of the system prompt, <code>test_ja_texts_unchanged</code> in <code>tests/test_prompts_lang.py</code> also fails. This test tells you that the text sent to the AI is no longer the text that was measured with real AIs. It checks only the Japanese text. For the English text, <code>test_en_texts_have_no_japanese</code> in the same file checks that no Japanese is left in it.</p>
+
+<nav class="pager">
+  <a rel="prev" href="02-tools.html">← Previous: Code lesson 2 Tools</a>
+  <a href="../03-context.html">Basic lesson: 3 Context</a>
+  <a rel="next" class="next" href="04-guardrails.html">Next: Code lesson 4 Guardrails →</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lesson 0 Setup | Learn AI Agents with Rudinex</title>
+<link rel="icon" href="../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="index.html"><img src="../rudinex/web/img/logo.png" alt="">Learn AI Agents with Rudinex</a>
+  <a rel="index" href="index.html">Contents</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">Lesson 0</p>
+<h1>Setup</h1>
+
+<p class="lead"><strong>Run Rudinex on your own PC and get a one-sentence reply from the AI.</strong> When you get this far, you can do every exercise in the lessons that follow.</p>
+
+<h2>What you need</h2>
+<ul>
+  <li>A Mac or Windows PC, and the internet</li>
+  <li>A Google account (you use it to make a Gemini API key)</li>
+</ul>
+<p>Rudinex also runs on OpenAI models (a ChatGPT monthly plan or an OpenAI API key). How to connect them is in the <a href="https://github.com/HiroSnow0413/rudinex/blob/main/README.md#3-make-the-settings-file">README</a>. This course uses a Gemini API key.</p>
+
+<div class="term">
+<h3>What is an API key?</h3>
+<p><strong>An API key is a key that lets a program use an AI company's service.</strong> API is short for Application Programming Interface. It is the window that programs use to talk to each other. Rudinex calls Google's Gemini with this key.</p>
+<p>Anyone who has the key can call the AI with your account, and you pay for it. Do not show it to other people, and do not upload it to GitHub.</p>
+</div>
+
+<h2>Try it</h2>
+
+<div class="step">
+<h3>STEP 1  Open a terminal, and install git and uv</h3>
+<p class="why">From here on, you do everything in a terminal (a screen where you type commands as text). You use git to download Rudinex, and uv to install Python and the libraries it needs.</p>
+<div class="os">
+<div>
+<h4>Mac</h4>
+<p>Press <kbd>⌘</kbd> + <kbd>Space</kbd> to bring up Spotlight, type "Terminal" and press <kbd>Enter</kbd>. Type the following to check whether git is there.</p>
+<pre><code>git --version</code></pre>
+<p>If no version appears, a screen asks whether to install the "command line developer tools"; press [Install]. Then install uv.</p>
+<pre><code>curl -LsSf https://astral.sh/uv/install.sh | sh</code></pre>
+</div>
+<div>
+<h4>Windows</h4>
+<p>Type "PowerShell" in the Start menu and open "Windows PowerShell". Install git.</p>
+<pre><code>winget install --id Git.Git -e --source winget</code></pre>
+<p>Then install uv.</p>
+<pre><code>powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"</code></pre>
+</div>
+</div>
+<p>When they are installed, close the terminal once and open it again, then type <code>uv --version</code>. If a version appears, it is ready.</p>
+</div>
+
+<div class="step">
+<h3>STEP 2  Download Rudinex, and install the libraries</h3>
+<p class="why">You put the Rudinex program on your PC, and uv gets everything needed to run it (including Python itself).</p>
+<pre><code>git clone https://github.com/HiroSnow0413/rudinex.git
+cd rudinex
+uv sync</code></pre>
+<p>You do not need to install Python yourself. uv installs it during <code>uv sync</code>.</p>
+</div>
+
+<div class="step">
+<h3>STEP 3  Make the settings file</h3>
+<p class="why">Settings such as the API key are kept in a file named <code>.env</code>. This file is not managed by git, so the key is not uploaded to GitHub.</p>
+<div class="os">
+<div><h4>Mac</h4><pre><code>cp .env.example .env</code></pre></div>
+<div><h4>Windows</h4><pre><code>copy .env.example .env</code></pre></div>
+</div>
+</div>
+
+<div class="step">
+<h3>STEP 4  Make a Gemini API key</h3>
+<p class="why">This is the key Rudinex uses to call Gemini.</p>
+<p>Open <a href="https://aistudio.google.com/">Google AI Studio</a>, log in with your Google account, and make an API key. Copy the key. The words on the screen can change, so if you cannot find it, look for "API key" in AI Studio.</p>
+</div>
+
+<div class="step">
+<h3>STEP 5  Start Rudinex, and enter the key</h3>
+<p class="why">You show the room in the browser and give Rudinex the key.</p>
+<pre><code>uv run rudinex</code></pre>
+<p>A browser opens and the room appears. If it does not open, paste the URL shown in the terminal (the one with <code>?token=…</code> in it) into the browser.</p>
+<p>The screen is in English unless your browser's language is Japanese. If it comes up in Japanese, press <span class="button" lang="ja">設定</span> (Settings) at the top of the screen. On the first tab, in the list <span lang="ja">表示の言語</span> (Language), choose the item that starts with "English". The screen, the AI's replies and the samples change to English, and amounts are shown in dollars.</p>
+<p>Press <span class="button">Settings</span> at the top of the screen and open the "Connect to AI" tab. Paste your key into the "Gemini API key" box and press <span class="button">Save and use</span>. The key is saved to <code>.env</code>, and the screen shows only the last 4 characters of the key.</p>
+</div>
+
+<div class="step">
+<h3>STEP 6  Talk to the AI</h3>
+<p class="why">You check that Rudinex is connected to the AI.</p>
+<p>Write "Hello. Reply in one sentence." in the box at the bottom right and press <span class="button">Send</span>. If the AI's reply appears, with a line like "Used for this request: … tokens, Est. $…" below it, you are ready.</p>
+<figure><img src="img/00-room.jpg" alt="The Rudinex screen. On the left is a pixel-art room, and on the right is the chat. The chat shows a one-sentence reply to the hello, and the tokens and estimated cost used" loading="lazy">
+<figcaption>The screen after sending "Hello. Reply in one sentence." The numbers in the photo are examples.</figcaption></figure>
+</div>
+
+<div class="note">
+<p><strong>If you get stuck</strong></p>
+<ul>
+  <li>It says <code>uv: command not found</code>: open the terminal again, then type the command again.</li>
+  <li>It says "Port 8765 is used by another program.": start it with another number, like <code>uv run rudinex --port 8766</code>.</li>
+  <li>To quit: press <kbd>Ctrl</kbd> + <kbd>C</kbd> in the terminal. Next time, type <code>cd rudinex</code> in the terminal to move to the rudinex folder (from the same place as in STEP 2), then type <code>uv run rudinex</code> to start it.</li>
+</ul>
+</div>
+
+<div class="note" id="open-files">
+<p><strong>How to open files yourself</strong></p>
+<p>In some lessons, you open AGENTS.md or TODO.md yourself and edit them.</p>
+<ul>
+  <li>Where: open the <code>rudinex</code> folder in Finder (Mac) or File Explorer (Windows), and go into <code>workspace</code>. Press <span class="button">Open</span> above the chat to open the current work folder. To go up one folder, in Finder hold down the <kbd>⌘</kbd> key and click the window's name; in File Explorer, use the arrow (↑) at the left of the bar at the top.</li>
+  <li>How to open: right-click the file. On a Mac, choose "Open With" → "TextEdit". On Windows, choose "Open with" → "Notepad".</li>
+  <li>On Windows, the extension (the <code>.md</code> part) can be hidden, so the file looks like "AGENTS". In File Explorer, check "File name extensions" under "View" to see it.</li>
+  <li>To make a new file: in TextEdit, choose "Make Plain Text" in the "Format" menu before you save. If it asks whether to use <code>.txt</code> or <code>.md</code>, choose <code>.md</code>. In Notepad, set "Save as type" to "All files" when you save. Check that the name ends with <code>.md</code>.</li>
+</ul>
+</div>
+
+<h2>A quick look around the room</h2>
+<p><strong>Every object in the room is a part of an AI agent. Press one to see an explanation of that part and what is in it now.</strong> The robot at the desk is the model, the toolbox is the tools, the stack of papers on the desk is the context, and the arrow on the floor is the agent loop. You learn them one at a time, starting from lesson 1.</p>
+<p>For now, press the stack of papers. It shows what was sent to the AI for your "Hello" a moment ago, and its token count. You wrote only one sentence, but much more was sent. You read what is in it in lesson 3.</p>
+
+<div class="term">
+<h3>What is a model (LLM)?</h3>
+<p><strong>The model is the core of the AI: it reads text and writes the text that comes next.</strong> It is also called an LLM (large language model). Gemini and GPT are names of models. The model runs on Google's or OpenAI's servers, and Rudinex sends text there and gets the reply back.</p>
+<p>The only thing a model can do by itself is return text. The hands and feet, such as reading files and running commands, are the job of the harness (Rudinex) running on your PC (lessons 1 and 2). In these lessons, "the AI" usually means the model.</p>
+</div>
+
+<div class="term">
+<h3>What is a token?</h3>
+<p><strong>A token is the unit the AI uses to read and write text.</strong> Text is cut into small pieces, and the cost depends on the number of tokens. Both what you send (input) and what comes back (output) are counted. The amounts on the screen are estimates calculated from the official price lists; they are not bills.</p>
+<p>The cost appears below the reply for each request, and the "Total" box at the top of the screen shows the total since Rudinex started. Check the real bill in Google AI Studio. If you are worried, lower the steps per request in "Limits" in [Settings]. The AI is then called fewer times (lesson 1).</p>
+</div>
+
+<h2>In other agents</h2>
+<p>Claude Code, Codex and Gemini CLI also run in a terminal, and you connect them by logging in with an account at the AI company or by giving them an API key. They work the same way as Rudinex: the harness runs on your PC, and the model runs on the company's servers.</p>
+
+<h2>Check your understanding</h2>
+<p>1. Why must you not show your API key to other people or upload it to GitHub?</p>
+<details class="answer"><summary>Answer</summary>
+<p>Because anyone who has the key can call the AI with your account, and you pay for it. Rudinex keeps the key in <code>.env</code>, and <code>.env</code> is not managed by git, so it is not uploaded to GitHub.</p>
+</details>
+<p>2. You only sent "Hello", so why is the token count shown in the stack of papers large?</p>
+<details class="answer"><summary>Answer</summary>
+<p>Because besides your one sentence, the base rules for the AI (the system prompt) and the list of tools it can use are sent together every time. You look at this in detail in lesson 3.</p>
+</details>
+
+<div class="more">
+<h3>One step further</h3>
+<p>Choose another Gemini model in "Model" at the top of the screen, and send the same "Hello". Compare the tokens and cost below the replies. You can see that the price differs from model to model.</p>
+</div>
+
+<nav class="pager">
+  <a class="next" rel="next" href="01-agent-loop.html">Next: 1 Agent loop →</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

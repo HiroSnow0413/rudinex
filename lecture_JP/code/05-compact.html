@@ -57,7 +57,7 @@
 </tbody>
 </table>
 </div>
-<p>［今すぐコンパクト］を押したときは、<code>Session.start_compact()</code> が <code>_compact(auto=False)</code> を呼びます。AI が動いている間（<code>self.running</code> が真）は、呼ばずに断ります。</p>
+<p>［今すぐコンパクト］を押したときは、<code>Session.start_compact()</code> が別のスレッドで <code>_run_compact()</code> を動かし、そこから <code>_compact(auto=False)</code> を呼びます。AI が動いている間（<code>self.running</code> が真）は、呼ばずに断ります。</p>
 
 <h2>要約1つに入れ替える</h2>
 <p><strong><code>compact()</code> は、ツールを渡さずに AI を1回呼び、返ってきた要約で <code>history</code> を置き換えます。</strong>システムプロンプトやツールの定義は、ここでは触りません。会話の部分だけが入れ替わります。</p>

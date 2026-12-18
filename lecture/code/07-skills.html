@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Code lesson 7 Skills | Learn AI Agents with Rudinex</title>
+<link rel="icon" href="../../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="../index.html"><img src="../../rudinex/web/img/logo.png" alt="">Learn AI Agents with Rudinex</a>
+  <a rel="index" href="../index.html">Contents</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">Code lesson 7 (advanced)</p>
+<h1>Skills in code</h1>
+
+<p class="lead"><strong>The progressive disclosure you saw in basic lesson 7 is three functions that share the work.</strong> <code>load_skills()</code> in <code>rudinex/parts.py</code> reads the <code>skills/</code> folder, and <code>build_system_prompt()</code> in <code>rudinex/brain.py</code> puts one line per skill (name and description) into the system prompt. The body is returned only when the AI calls the <code>use_skill</code> tool: then <code>use_skill()</code> in <code>rudinex/tools.py</code> returns it as the tool result. Finish <a href="../07-skills.html">basic lesson 7</a> before you read this page.</p>
+
+<h2>Files and functions to read</h2>
+<div class="table">
+<table>
+<thead><tr><th>File</th><th>Function</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>rudinex/parts.py</code></td><td><code>load_skills()</code></td><td>Reads what is in <code>skills/</code> and returns <code>{name: content}</code> in name order</td></tr>
+<tr><td><code>rudinex/parts.py</code></td><td><code>_read_skill()</code></td><td>Reads one <code>SKILL.md</code> and splits it into the frontmatter (<code>name</code>, <code>description</code>, and <code>icon</code> under <code>metadata</code>) and the body</td></tr>
+<tr><td><code>rudinex/parts.py</code></td><td><code>split_frontmatter()</code></td><td>Reads the part between the first <code>---</code> and the next <code>---</code>. It does not use PyYAML. It reads only <code>name</code>, <code>description</code>, and the <code>key: value</code> lines under <code>metadata</code></td></tr>
+<tr><td><code>rudinex/brain.py</code></td><td><code>build_system_prompt()</code></td><td>Makes the skill list (one line per skill) and puts it into the system prompt</td></tr>
+<tr><td><code>rudinex/tools.py</code></td><td><code>use_skill()</code></td><td>Returns the body (or a file in the skill's folder) and tells the screen <code>skill_loaded</code></td></tr>
+<tr><td><code>rudinex/agent.py</code></td><td><code>history_messages()</code></td><td>Counts the result of <code>use_skill</code> as a "Loaded skill". It is part of the conversation, so compact summarizes it</td></tr>
+</tbody>
+</table>
+</div>
+<p>The sample <code>plan</code> <code>SKILL.md</code> starts with <code>name: plan</code>, <code>description: "Use before starting to build a new app or feature. …"</code>, and <code>icon: scroll</code> under <code>metadata:</code>. The body comes after that.</p>
+
+<h2>Reading SKILL.md</h2>
+<p><strong><code>load_skills()</code> reads each folder that has a <code>SKILL.md</code> as one skill.</strong> The skill's name is the folder's name.</p>
+<pre data-file="rudinex/parts.py"><code>def _read_skill(root: Path, file: Path, folder: Path | None) -&gt; dict:
+    text = read_part(root, file)
+    ...
+    meta, raw, body = ({"description": t(*NOT_READ)}, [], t(*NOT_READ)) if outside else split_frontmatter(text)
+    metadata = meta.get("metadata", {})
+    icon = metadata.get("icon", "")
+    return {
+        # In the folder form, the name is the folder's name (by the Agent Skills rule, it is the same as name)
+        "name": folder.name if folder else meta.get("name") or file.stem,
+        "description": meta.get("description", ""),
+        "body": body,
+        "icon": icon if valid_name(icon) else "",  # The screen builds the icon's location from it, so anything not shaped like a name is not used
+        "files": _files(folder) if folder and not outside else [],
+        ...
+    }
+
+
+def load_skills(root: Path) -&gt; dict[str, dict]:
+    """Read the skills in root/skills/ and return {name: content} in name order."""
+    ...
+    for path in sorted(folder.iterdir()):
+        ...
+        if path.is_dir() and (path / "SKILL.md").is_file():
+            skills[path.name] = _read_skill(root, path / "SKILL.md", path)  # Even if an old-form skill with the same name exists, this one is used
+        ...
+    return dict(sorted(skills.items()))</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>Part</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>read_part(root, file)</code></td><td>Reads the contents. If it is a link that points outside <code>workspace</code>, or a file with a secret file's name, it returns <code>None</code> without reading. This guard keeps key files from reaching the AI through a borrowed skill</td></tr>
+<tr><td><code>split_frontmatter(text)</code></td><td>Splits the text into <code>meta</code> (<code>name</code>, <code>description</code>, <code>metadata</code>) and <code>body</code> (the body)</td></tr>
+<tr><td><code>"name": folder.name</code></td><td>The name is the folder's name. The Agent Skills rule says <code>name</code> and the folder's name are the same</td></tr>
+<tr><td><code>valid_name(icon)</code></td><td>The icon is used only when it is shaped like a name (lowercase English letters, digits, hyphens). The screen builds the image's location from this name</td></tr>
+<tr><td><code>_files(folder)</code></td><td>The list of other files in the folder, besides <code>SKILL.md</code></td></tr>
+<tr><td><code>sorted(folder.iterdir())</code></td><td>Looks at what is in <code>skills/</code> in name order. A folder without <code>SKILL.md</code> is not a skill</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>Making one line of the list</h2>
+<p><strong>Only one line per skill, <code>- name: description</code>, goes into the system prompt.</strong> <code>skill['body']</code> (the body) is not used here.</p>
+<pre data-file="rudinex/brain.py"><code>SKILLS_HEAD = "使えるスキル（必要になったら use_skill で本文を読み込むこと）:\n"
+...
+    skills = load_skills(workspace) if with_skills else {}
+    if skills:
+        lines = [f"- {name}: {skill['description']}" for name, skill in skills.items()]
+        text = t(SKILLS_HEAD, SKILLS_HEAD_EN) + "\n".join(lines)
+        sections.append({"kind": "skills_index", "label": t("スキルの一覧", "Skill list"), "text": text})</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>Part</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>SKILLS_HEAD</code></td><td>The line put before the list. In English, Rudinex uses <code>SKILLS_HEAD_EN</code>: "Skills you can use (load the body with use_skill when it is needed):". This is the line you see when you press the bookshelf</td></tr>
+<tr><td><code>with_skills</code></td><td>True only when the <code>use_skill</code> tool is given. A list of skills the AI cannot load is not added</td></tr>
+<tr><td><code>f"- {name}: {skill['description']}"</code></td><td>One skill becomes one line. When you add one skill, the context grows by this one line</td></tr>
+<tr><td><code>"kind": "skills_index"</code></td><td>"Skill list" in the breakdown of the stack. It is not part of the conversation, so compact does not touch it</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>Loading the body</h2>
+<p><strong>The body enters the context only when the AI returns a <code>use_skill</code> tool call.</strong> <code>use_skill()</code> returns the body as a string, and <code>run_agent()</code> adds it to the conversation as the tool result (code lesson 1).</p>
+<pre data-file="rudinex/tools.py"><code>def use_skill(env: ToolEnv, name: str, file: str = "") -&gt; str:
+    skills = load_skills(env.rules or env.workspace)
+    if name not in skills:
+        return t(f"エラー: {name} というスキルはありません。あるのは: {', '.join(skills) or 'なし'}",
+                 f"Error: there is no skill named {name}. Available: {', '.join(skills) or 'none'}")
+    ...
+    if file:
+        ...
+            target = _open_path(skill["dir"], file)
+        ...
+    else:
+        text = skill["body"]
+        if skill["files"]:
+            text += t("\n\n（このスキルのフォルダにある資料。use_skill の file で読めます）\n",
+                      "\n\n(Files in this skill's folder. Read them with file in use_skill.)\n") + "\n".join(skill["files"])
+    env.emit("skill_loaded", {"agent": env.agent, "name": name, "file": file, "chars": len(text), "icon": skill["icon"]})
+    return text</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>Part</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>load_skills(...)</code></td><td>Reads the folder again on every call. A body you saved in the editor works from the next <code>use_skill</code></td></tr>
+<tr><td><code>name not in skills</code></td><td>If there is no skill with that name, it returns an error that lists the names of the skills that exist. The AI reads it, fixes the name, and can call again</td></tr>
+<tr><td><code>_open_path(skill["dir"], file)</code></td><td>A file is read only from inside that skill's folder. It is the same mechanism as the work folder's guardrails, so nothing outside is read</td></tr>
+<tr><td><code>text = skill["body"]</code></td><td>The body. If there are files, the list of files is added at the end. The AI sees that list and can read a file with <code>file</code></td></tr>
+<tr><td><code>env.emit("skill_loaded", ...)</code></td><td>Tells the screen. An icon flies from the bookshelf to the desk, and the chat shows "Loaded the skill "plan" (… characters are added to the context)". <code>chars</code> is that number of characters</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>Common misunderstandings</h2>
+<ul>
+  <li><strong>"The skill's body is in the system prompt."</strong> Only the one line of the list is in the system prompt. The body enters the conversation as a tool result. That is why compact summarizes it, and [Reset chat] removes it.</li>
+  <li><strong>"Rudinex chooses the skill that fits the request."</strong> No part of the Rudinex code compares the descriptions with the request. A skill is loaded only when the model reads the one line of the list and returns a <code>use_skill</code> tool call. This is why the way you write the description matters.</li>
+  <li><strong>"If I change name in SKILL.md, the name changes."</strong> For a skill in the folder form, the name is <code>folder.name</code> (the folder's name). To change the name, also change the folder's name.</li>
+  <li><strong>"The list is made only once, at startup."</strong> <code>build_system_prompt()</code> is called for every instruction, and each time <code>load_skills()</code> reads the folder again. A skill you add appears in the list from the next instruction.</li>
+</ul>
+
+<h2>Try modifying it</h2>
+<ul>
+  <li><strong>Add skills that work in every work folder</strong>: <code>load_skills()</code> looks only at <code>workspace/skills/</code>. Make one more place under your home folder, and read that place too (the form of Claude Code's personal skills). Apply the same checks as <code>read_part()</code> there as well: do not read the target of a link or a secret file.</li>
+  <li><strong>Make a skill that is not in the list</strong>: take a skill that has a value such as <code>hidden: true</code> under <code>metadata</code>, and leave it out of the list lines. Read it from <code>metadata</code> in <code>_read_skill()</code>, and leave it out in the line of <code>build_system_prompt()</code> that makes <code>lines</code>. The AI then loads that skill only when a person says its name, for example "use haiku".</li>
+</ul>
+<p>After you modify it, run the tests with <code>uv run --offline pytest -q tests/test_parts.py tests/test_tools.py</code> and check that nothing is broken.</p>
+
+<nav class="pager">
+  <a rel="prev" href="06-memory.html">← Previous: Code lesson 6 Memory</a>
+  <a href="../07-skills.html">Basic lesson: 7 Skills</a>
+  <a rel="next" class="next" href="08-subagents.html">Next: Code lesson 8 Sub-agents →</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

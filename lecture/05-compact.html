@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lesson 5 Compact | Learn AI Agents with Rudinex</title>
+<link rel="icon" href="../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="index.html"><img src="../rudinex/web/img/logo.png" alt="">Learn AI Agents with Rudinex</a>
+  <a rel="index" href="index.html">Contents</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">Lesson 5</p>
+<h1>Compact</h1>
+
+<p class="lead"><strong>To compact is to have the AI summarize the conversation so far, and to use that one-page summary in place of the conversation, so that the context gets thinner.</strong> In exchange for being thinner, it forgets the details. You see what stays and what is lost.</p>
+
+<div class="term">
+<h3>What is compact?</h3>
+<p><strong>To compact something is to make it smaller by packing it together. In AI agents, summarizing a long conversation to pack it down is called compact (or compacting).</strong> Claude Code and Codex use the same word.</p>
+<p>Think of class notes. You rewrite notes that have grown to dozens of pages into one page with only the main points. To the next class, you take only that one page.</p>
+<p>As you saw in lesson 3, the AI does not actually remember the conversation. Every time, the whole conversation is put into the context and sent again. So if you rewrite what is sent, what the AI "remembers" changes too.</p>
+</div>
+
+<h2>Why make it thinner</h2>
+<p><strong>The context gets thicker with every step.</strong> This is because the AI replies, tool calls and tool results are added to the conversation, and the whole thing is sent at the next step (lesson 3). A thick context causes 2 problems.</p>
+<ul>
+  <li><strong>The cost goes up.</strong> The cost depends on the number of tokens sent. Even for the same one step, the longer the conversation, the more it costs.</li>
+  <li><strong>The model misses things.</strong> There is a limit to how much the model can read at one time. This is called the context window. It is known that even before that limit, in a very long context, the model more easily misses what is written in the middle.</li>
+</ul>
+
+<h2>What happens when you compact</h2>
+<p><strong>Rudinex has the same AI summarize the conversation so far, and replaces the conversation part with that one-page summary.</strong> What gets replaced is the requests from the person, the AI replies, the tool results, the loaded skills and any earlier summary.</p>
+<p><strong>The base rules, AGENTS.md, the skill list and the tool definitions are not compacted.</strong> They do not grow as the conversation goes on, and the same thing is sent every time. Summarizing them would not make them thinner; it would only break the exact words of the rules.</p>
+<p>When it makes the summary, Rudinex gives the AI the "summary rules", and has it keep what was asked, what was decided, the files that were made and what to do next. Details like the contents of files it read are lost, so when they are needed again, the AI reads them again.</p>
+<p><strong>Making a summary is also one call to the AI, so it costs money.</strong> In the cost table that appears when you press the robot at the desk, it is a row like "Request 3 · Summary".</p>
+
+<h2>When to compact</h2>
+<p><strong>It happens automatically, or when you press a button.</strong> </p>
+<ul>
+  <li><strong>Automatically</strong>: when the conversation part goes over 40,000 tokens, Rudinex compacts before sending the next request. This number is called the threshold. You can change the threshold from 10,000 to 1,000,000 with "Tokens before the conversation is compacted (conversation part)" in the "Limits" tab of [Settings].</li>
+  <li><strong>By hand</strong>: press <span class="button">Compact now</span> in the panel that appears when you press the stack of papers. You cannot press it while the AI is working.</li>
+</ul>
+<p>Both happen only between requests. Rudinex does not compact in the middle of one request (between its steps).</p>
+
+<h2>See it in the room</h2>
+<p><strong>The stack of papers on the desk is the context.</strong> You saw the stages of the stack's thickness in lesson 3.</p>
+<p>When compacting starts, the stack glows and a speech bubble says "Summarizing the stack". When it is done, it says "Compacted the stack", and the picture changes to a thin stack.</p>
+<p>The chat shows a dividing line, "Above this line, the AI receives only the summary", and a label like "Compacted the conversation (about 9,799 → about 2,445 tokens)". Open "See the summary the AI made" on the label to read the whole summary. The messages above the line stay on the screen so that you can look back at them, but they do not reach the AI.</p>
+<figure><img src="img/05-before.jpg" alt="The room after the AI read three files and answered. The stack of papers on the desk is thick, and the panel below shows 9,799 tokens" loading="lazy">
+<figcaption>Before compacting. The AI read three sets of meeting notes, so the stack is thick.</figcaption></figure>
+<figure><img src="img/05-after.jpg" alt="The room after compacting. The stack is thin, and the chat shows the dividing line and the label &quot;Compacted the conversation (about 9,799 → about 2,445 tokens)&quot;" loading="lazy">
+<figcaption>After pressing <span class="button">Compact now</span>. The stack is thin, and the chat shows the dividing line and the label. The numbers in the photo are examples.</figcaption></figure>
+
+<h2>Try it</h2>
+
+<div class="step">
+<h3>STEP 1  Make the stack thick</h3>
+<p class="why">You look at the thickness and the breakdown before compacting, so that you can compare them later.</p>
+<p>In "Work folder" above the chat, choose "+ New folder…" and make a folder named <code>compact</code>. Send "Make a weather app", and allow the writes to go on. When it is done, ask for one or two changes, such as "Make the background a little blue".</p>
+<p>Press the stack of papers. Look at the total number of tokens at the top and the colored bar of the breakdown. "Tool result" and "AI reply" should take up most of the bar.</p>
+</div>
+
+<div class="step">
+<h3>STEP 2  Compact now</h3>
+<p class="why">You see what compacting replaces and what stays as it is.</p>
+<p>Press <span class="button">Compact now</span> in the panel of the stack. The stack glows while the summary is made, and then changes to a thin stack. With the label in the chat, compare the number of tokens before and after compacting.</p>
+<p>Press the stack again and look at the breakdown. The conversation part has become one "Conversation summary", and "Base rules" and "Tool definitions" are still there at the same size as before. The words "(estimate; it becomes the real number at the next send)" next to the total mean that nothing has been sent to the AI yet, so the number is an estimate from the number of characters.</p>
+<p>Open "See the summary the AI made" on the label in the chat and read the summary. Are the names of the files that were made still there? Are the contents of the files (the code itself) still there?</p>
+</div>
+
+<div class="step">
+<h3>STEP 3  Ask whether it remembers</h3>
+<p class="why">You check that the AI can answer about what stayed in the summary, but must read the files again to know what was lost.</p>
+<p>Send "What files did you make earlier?". This stayed in the summary, so the AI should answer without reading the files.</p>
+<p>Next, ask about a detail, such as "What did the title in index.html say?". If it is not in the summary, the AI reads the file again with read_file before it answers. See whether a line with a gear (a line where a tool was used) appears in the chat.</p>
+</div>
+
+<div class="step">
+<h3>STEP 4  See automatic compacting and its cost</h3>
+<p class="why">You check that when the conversation goes over the threshold, Rudinex compacts automatically before the request, and that the summary also costs money.</p>
+<p>Press <span class="button">Settings</span> at the top of the screen, and in the "Limits" tab, set "Tokens before the conversation is compacted (conversation part)" to <code>10000</code> (it is saved when you leave the field). Then send two or three requests that add features to the app.</p>
+<p>When the conversation part goes over 10,000 tokens, the chat shows "The conversation part went over 10,000 tokens, so it was compacted before sending the request." when you send the next request. Press the robot at the desk, find the "Summary" row in the cost table, and compare its cost with the rows of ordinary steps.</p>
+<p>When you are done, press <span class="button">Reset to defaults</span> to set it back to 40,000.</p>
+</div>
+
+<h2>In other agents</h2>
+<p>Claude Code has the command <code>/compact</code>, and you can also write after it what to keep. When the context gets close to its limit, it also compacts automatically. <code>/clear</code>, which deletes the conversation and starts over, is like [Reset chat] in Rudinex.</p>
+<p>Codex also has <code>/compact</code>. In Gemini CLI, <code>/compress</code> does the same thing.</p>
+<p>The Rudinex threshold (40,000 tokens) is set much smaller than the model's limit. It is a number chosen to keep the cost down, while still showing the tallest stack in the room (30,000 tokens or more) before it gets thinner.</p>
+
+<h2>Check your understanding</h2>
+<p>1. After compacting, the earlier messages are still in the chat. Can the AI read them?</p>
+<details class="answer"><summary>Answer</summary>
+<p>No. What is above the dividing line is only kept on the screen so that you can look back at it. What reaches the AI is the one-page summary and the messages after it.</p>
+</details>
+<p>2. Why are the tool definitions not compacted?</p>
+<details class="answer"><summary>Answer</summary>
+<p>Because the tool definitions do not grow as the conversation goes on, and the same thing is sent every time. Summarizing them would not make them thinner, and if the words were rewritten, the AI might not read the tool names and the shape of the arguments correctly.</p>
+</details>
+<p>3. If you lower the threshold to 10,000 tokens, what gets better, and what problems does it cause?</p>
+<details class="answer"><summary>Answer</summary>
+<p>The context stays thin, so one step costs less. On the other hand, Rudinex compacts more often, each summary costs money, and the AI forgets details more easily.</p>
+</details>
+
+<div class="more">
+<h3>One step further</h3>
+<p>Try giving only the summary to a cheaper model. Before you press <span class="button">Compact now</span>, choose a cheaper model (such as gemini-3.5-flash-lite) in "Model" at the top of the screen. Compacting makes the summary with the model chosen at that time. When it is done, look at the cost of the "Summary" row in the robot's cost table, read the summary, and check whether it is enough to continue the work. After you check, set the model back.</p>
+</div>
+
+<p class="code-link">Want to see the code? In <a href="code/05-compact.html">code lesson 5</a>, you read how compacting replaces the conversation with a one-page summary, and the summary rules, in the Rudinex source code.</p>
+
+<nav class="pager">
+  <a rel="prev" href="04-guardrails.html">← Previous: 4 Guardrails</a>
+  <a class="next" rel="next" href="06-memory.html">Next: 6 Memory →</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

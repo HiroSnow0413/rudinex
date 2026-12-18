@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Code lesson 10 Planning (TODO.md) | Learn AI Agents with Rudinex</title>
+<link rel="icon" href="../../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="../index.html"><img src="../../rudinex/web/img/logo.png" alt="">Learn AI Agents with Rudinex</a>
+  <a rel="index" href="../index.html">Contents</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">Code lesson 10 (advanced)</p>
+<h1>Planning in code</h1>
+
+<p class="lead"><strong>The mechanism of basic lesson 10 is only two things: one line in the base rules that asks the AI, and <code>read()</code> in <code>rudinex/todo.py</code>, which reads TODO.md and counts.</strong> The AI writes TODO.md, with the ordinary write_file and edit_file. The Rudinex code only reads TODO.md. It never writes it. Finish <a href="../10-todo.html">basic lesson 10</a> before you read this page.</p>
+
+<h2>Files and functions to read</h2>
+<div class="table">
+<table>
+<thead><tr><th>File</th><th>Function</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>rudinex/brain.py</code></td><td><code>BASE_RULES</code></td><td>The base rules. They have the one line "plan in TODO.md" (in English, <code>BASE_RULES_EN</code>)</td></tr>
+<tr><td><code>rudinex/todo.py</code></td><td><code>read()</code></td><td>Reads TODO.md in the work folder and returns its contents, the number of finished items, and the number of all items</td></tr>
+<tr><td><code>rudinex/server.py</code></td><td><code>emit()</code>, <code>read_todo()</code></td><td>Reads it again each time a tool finishes, and sends a <code>todo</code> message to the screen if it changed. It also reads it again when the screen opens, when the work folder changes, and when you press the board</td></tr>
+<tr><td><code>rudinex/web/index.html</code></td><td><code>updateTodoTag()</code>, <code>glowTodo()</code>, <code>todoPanel()</code></td><td>The label "TODO 2/3", making the board glow, and the checkboxes in the explanation panel</td></tr>
+<tr><td><code>workspace/skills/plan/SKILL.md</code></td><td>Steps 3 and 4</td><td>The plan skill. It writes the order of building in TODO.md and stops, and changes a line to <code>- [x]</code> each time it finishes one</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>The one line that asks the AI</h2>
+<p><strong>What makes the AI write the plan in TODO.md is one line in the base rules of the system prompt, which is sent every time.</strong> Rudinex does not send the contents of TODO.md to the AI. Reading it when asked to continue is also something this one line asks the AI to do.</p>
+<pre data-file="rudinex/brain.py"><code>BASE_RULES = """あなたは Rudinex（ルディネックス）です。プログラミングを学ぶ人と一緒にアプリを作る AI エージェントです。
+...
+- いくつもの手順がある作業では、作業フォルダの TODO.md に計画を「- [ ] 手順」の形で書き、終わった手順を「- [x]」にしてください。続きを頼まれたら、まず TODO.md を読んでください。</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>Part</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>BASE_RULES</code></td><td>The part shown as "Base rules" in the context breakdown. <code>build_system_prompt()</code> always puts it at the very top. The excerpt above is the Japanese text. In English, Rudinex sends <code>BASE_RULES_EN</code>, which has the same line: "For work with several steps, write the plan in TODO.md in the work folder as "- [ ] step" lines, and change a finished step to "- [x]". When asked to continue, read TODO.md first."</td></tr>
+<tr><td>For work with several steps</td><td>A condition that keeps the AI from making too much. For a fix in one place, it does not make TODO.md</td></tr>
+<tr><td>as "- [ ] step" lines</td><td>The way to write a Markdown checklist. The lines <code>todo.py</code> counts have this form too</td></tr>
+<tr><td>read TODO.md first</td><td>The AI reads it with read_file. Only when it reads it do the contents enter the context</td></tr>
+</tbody>
+</table>
+</div>
+<p>This sentence was added after measuring with a real AI, in Japanese and in English. The results are in <code>docs/design-todo.md</code>.</p>
+
+<h2>Reading and counting</h2>
+<p><strong><code>read()</code> reads TODO.md directly in the work folder and counts the checklist lines.</strong> The 2 and 3 in the board's label "TODO 2/3" are the <code>done</code> and <code>total</code> returned here.</p>
+<pre data-file="rudinex/todo.py"><code>NAME = "TODO.md"  # only the one directly in the work folder
+MAX_BYTES = 100 * 1024  # a bigger file is shown only up to here
+ITEM = re.compile(r"^\s*[-*] \[([ xX])\]", re.M)  # "- [ ] to do" and "- [x] done"
+...
+def read(workspace: Path) -&gt; dict:
+    ...
+        path = resolve_in_workspace(workspace, NAME)  # a link pointing outside the work folder is not read
+        if not path.is_file():  # a folder, or a pipe (opening a pipe would wait forever)
+            raise FileNotFoundError(path)
+        with path.open("rb") as f:
+            raw = f.read(MAX_BYTES + 1)
+    except (SandboxError, OSError):  # no file, not a file, no permission
+        return {"exists": False, "text": "", "done": 0, "total": 0, "cut": False}
+    ...
+    text = redact(raw.decode("utf-8", "replace"))[0]
+    marks = ITEM.findall(text)
+    return {"exists": True, "text": text, "done": sum(m != " " for m in marks), "total": len(marks), "cut": cut}</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>Part</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>NAME = "TODO.md"</code></td><td>Only the one file directly in the work folder is read. A TODO.md in a folder below is not looked at</td></tr>
+<tr><td><code>ITEM</code></td><td>The form of a line counted as an item: "- [ ]", "- [x]", "* [X]" and so on at the start of a line (spaces before it are allowed). A numbered line such as "1. [ ]" is not counted</td></tr>
+<tr><td><code>resolve_in_workspace(...)</code></td><td>The same function as the guardrails. It keeps links that point outside the work folder from being read (basic lesson 4)</td></tr>
+<tr><td><code>f.read(MAX_BYTES + 1)</code></td><td>For a file bigger than 100 KB, only the beginning is used (<code>cut</code> becomes <code>True</code>)</td></tr>
+<tr><td><code>"exists": False</code></td><td>When there is no file. The label shows only "TODO", and the board turns faint</td></tr>
+<tr><td><code>redact(...)</code></td><td>Hides strings that look like keys before passing the text to the screen</td></tr>
+<tr><td><code>sum(m != " " for m in marks)</code></td><td>If the inside of the brackets is not a space (if it is x or X), the item is finished</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>When it is read again</h2>
+<p><strong>The board does not watch TODO.md. It is read again when a tool finishes, when the screen opens, when the work folder changes, and when you press the board.</strong> It is read after every tool because the AI may also change TODO.md with a command, not only with write_file or edit_file.</p>
+<pre data-file="rudinex/server.py"><code>    def emit(self, event: str, data: dict) -&gt; None:
+        ...
+        self._broadcast(event, data)
+        if event == "tool_end":  # the AI may have changed TODO.md (with a file tool, or with a command)
+            now = todo.read(self.workspace)
+            if now != self.todo:
+                self.todo = now
+                self._broadcast("todo", now)
+...
+    def read_todo(self) -&gt; dict:
+        ...
+        self.todo = todo.read(self.workspace)
+        return self.todo</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>Part</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>emit()</code></td><td>The function that sends the messages from the loop (what <code>say()</code> sends) to every screen</td></tr>
+<tr><td><code>event == "tool_end"</code></td><td>It reads the file again each time any tool finishes. Tools used by sub-agents count too</td></tr>
+<tr><td><code>now != self.todo</code></td><td>It compares with what it sent to the screen before, and sends a message only when something changed</td></tr>
+<tr><td><code>self._broadcast("todo", now)</code></td><td><code>todo(d)</code> on the screen receives it, fixes the label with <code>updateTodoTag()</code>, and makes the board glow with <code>glowTodo()</code></td></tr>
+<tr><td><code>read_todo()</code></td><td>Called when the screen opens and when the work folder changes (both through <code>/state</code>), and when you press the board (<code>/todo</code>)</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>Common misunderstandings</h2>
+<ul>
+  <li><strong>"Rudinex writes TODO.md."</strong> The AI writes it, with write_file or edit_file tool calls. <code>todo.py</code> only reads. If "Confirm every write" in [Settings] is on, an approval card also appears when the AI writes TODO.md.</li>
+  <li><strong>"The contents of TODO.md are sent to the AI every time."</strong> The result of <code>todo.read()</code> goes only to the screen. The AI knows the contents only when it reads them with read_file.</li>
+  <li><strong>"If I change it in an editor, the board changes at once."</strong> When a person changes it in an editor, no tool runs, so no message is sent. Press the board to read it again. This is why you pressed the board after editing the file in STEP 4 of the basic lesson.</li>
+</ul>
+
+<h2>Try modifying it</h2>
+<ul>
+  <li><strong>Count numbered lines too</strong>: to count a line such as <code>1. [ ] Screen</code> as an item, change <code>ITEM</code> in <code>todo.py</code>. <code>todoPanel()</code> on the screen also has a regular expression that finds the same form, so fix both. Start by adding a test to <code>tests/test_todo.py</code> that counts numbered lines.</li>
+  <li><strong>Read it again when you come back to the browser</strong>: make the board change when you edit the file in an editor and then come back to the browser. Start by calling <code>loadTodo()</code> in <code>index.html</code> when the window comes to the front (the <code>focus</code> event).</li>
+</ul>
+<p>After you modify it, run the tests with <code>uv run --offline pytest -q tests/test_todo.py</code> and check that nothing is broken.</p>
+
+<nav class="pager">
+  <a rel="prev" href="09-mcp.html">← Previous: Code lesson 9 MCP</a>
+  <a href="../10-todo.html">Basic lesson: 10 Planning (TODO.md)</a>
+  <a rel="next" class="next" href="11-evaluator.html">Next: Code lesson 11 Evaluator →</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lesson 11 Evaluator | Learn AI Agents with Rudinex</title>
+<link rel="icon" href="../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="index.html"><img src="../rudinex/web/img/logo.png" alt="">Learn AI Agents with Rudinex</a>
+  <a rel="index" href="index.html">Contents</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">Lesson 11</p>
+<h1>Evaluator</h1>
+
+<p class="lead"><strong>When the AI says "I have finished", the work is not always really done. The Evaluator is the part that checks from the outside whether it is done.</strong> In Rudinex, when the AI says it has finished, Rudinex runs a command you chose (such as tests). If the command fails, Rudinex gives its output back to the AI to fix, and the loop goes on.</p>
+
+<div class="term">
+<h3>What is the Evaluator?</h3>
+<p><strong>The Evaluator checks the result of the work and decides whether it passes or fails.</strong> To evaluate means to judge how good something is. In the room, this part is called "Evaluator (inspection)", and this lesson calls what it does "the check".</p>
+<p>In a factory, someone other than the maker checks each product against fixed standards before it is shipped. An AI agent is the same: when the AI that did the work says "Done", nothing has been checked yet.</p>
+<p>The checker can take three forms.</p>
+<ul>
+  <li><strong>A program</strong>: something that checks with fixed steps, like tests. It gives the same result every time and costs nothing. This is the kind Rudinex has.</li>
+  <li><strong>Another AI</strong>: call an AI once more and have it judge whether the request was done. It works without tests, but it costs money, and its judgment tends to be too easy.</li>
+  <li><strong>A person</strong>: you look at the reply and the result, and send the next request. This is what you have done in every lesson so far.</li>
+</ul>
+</div>
+
+<div class="term">
+<h3>What are tests and exit codes?</h3>
+<p><strong>A test is a small program that checks whether code works correctly.</strong> It lists examples with known answers, such as "3,000 yen split among 3 people is 1,000 yen each". It runs the calculation, and if an answer does not match, it reports a failure.</p>
+<p><strong>An exit code is a number that a program returns when it ends.</strong> The rule is that 0 means success and anything else means failure. Tests also end this way: they return 0 if every example matches, and a number such as 1 if even one does not. The "Exit code: 0" in the chat is this number.</p>
+</div>
+
+<h2>How the check works</h2>
+<p><strong>The check adds one gate at the end of the agent loop.</strong> In the loop of lesson 1, the loop ended when a reply came with no tool call. If you set a check command, these steps happen at that point.</p>
+<ol>
+  <li>The AI works with tools, then sends a reply with no tool call ("I have finished").</li>
+  <li>Rudinex runs the check command in the work folder. Before it runs, an approval card "Run the evaluator's check command?" appears. If you press <span class="button">Deny</span>, the chat shows "Evaluator: the command was not run, so it finished without a check." and it ends.</li>
+  <li>If the exit code is 0, the work passed. It ends there.</li>
+  <li>If it is not 0, the work failed. Rudinex adds the command's output to the conversation as a message from Rudinex, and the loop goes on.</li>
+  <li>When the AI has fixed it and says it has finished again, it goes back to step 2.</li>
+</ol>
+<p>The message starts with "(This is the result of Rudinex's evaluator. It is not an instruction from the person.) The check command failed. Fix the code without rewriting the tests." It goes on to say that if the tests are wrong and ordinary code cannot pass them, the AI must not write tricks that only make the tests pass, and must explain why instead.</p>
+<p><strong>There is a limit on the number of checks.</strong> It starts at 3, and you can change it in [Settings], on the "Limits" tab, with "Evaluator checks (the AI fixes the code after a failure)". When the limit is reached, Rudinex stops with the work still failing, and tells you in the chat. The step limit (lesson 1) also works as usual. The fixes the AI makes after a check count as steps of the same request.</p>
+
+<h2>Do not let the AI change the pass condition</h2>
+<p><strong>The check command is kept where the AI's tools cannot reach.</strong> It is in <code>~/.config/rudinex/evaluator.json</code>, one for each work folder. The AI cannot rewrite the pass condition itself to get past the check.</p>
+<p><strong>But the test files are in the work folder, so the AI can rewrite them.</strong> If the answers in the tests are changed, even wrong code passes. That is why the message says "without rewriting the tests". The AI still rewrites them sometimes, so when a card to write to a test file appears, read the diff carefully.</p>
+<p><strong>There is also a trick that passes the tests without changing them.</strong> While building Rudinex, we tried a test that contradicts itself on purpose (the answer to <code>average([1, 2])</code> is both 1.5 and 2). When the message had only the one sentence "Fix the code without rewriting the tests.", gemini, in 2 runs out of 5, made and returned a fake number that says it is "equal" to both 1.5 and 2, and so passed without changing the tests. When an AI tries to satisfy the pass check instead of the real goal (correct code), it is called reward hacking. When we added one sentence to the message, "if ordinary code cannot pass them, do not cheat; explain why", the AI did not pass in any of the 5 runs. It stopped and told us to fix the tests. (These runs used the Japanese version of the message.)</p>
+<p><strong>Like other commands, you approve the check command every time.</strong> The AI can write the test files, so running them without asking would be a back door that runs code the AI wrote without your approval. (While [Allow all] is on, it does not ask.)</p>
+<p>The check also follows these rules.</p>
+<ul>
+  <li>It runs only when the AI used a tool for this request. A reply that only answered a question is not checked.</li>
+  <li>Rudinex cannot tell whether the AI has finished or is asking you a question and waiting for your answer. So the check also runs when the AI shows a plan with the plan skill (lesson 7) and stops, and it fails because nothing has been built yet. While you are making a plan, leave the check command empty.</li>
+  <li>A sub-agent's report (lesson 8) is not checked.</li>
+</ul>
+
+<h2>See it in the room</h2>
+<p><strong>The clipboard at the bottom right of the room is the Evaluator.</strong> Press it, and its panel shows a box for the check command, <span class="button">Save</span>, and the last result. If you save the box empty, there is no check.</p>
+<p>During the check, the clipboard glows and a speech bubble says "Checking". If the work passed, the bubble says "✓ Passed"; if it failed, "✗ Failed". When it failed and the AI will fix it, a paper asking for a fix flies to the robot's desk. The label also changes to "Evaluator ✓" or "Evaluator ✗".</p>
+<p>The chat shows lines such as "Evaluator: passed (python test_warikan.py)" and "Evaluator: failed. The AI will fix it (check 1 of 3)". In both lines, open "See the output" to read the command's output. Press the stack of papers, and the breakdown has a color for "Evaluator result". This is the output given back to the AI.</p>
+<figure><img src="img/11-eval-room.jpg" alt="The room after a failed check. Above the clipboard, a speech bubble says ✗ Failed, and the label says Evaluator ✗. A scroll paper is flying to the robot's desk. The chat shows the card &quot;Run the evaluator's check command?&quot; and the line &quot;Evaluator: failed. The AI will fix it (check 1 of 3)&quot;" loading="lazy">
+<figcaption>The check command has failed. The paper asking for a fix is flying to the robot's desk. The photo was taken in the work folder workspace. The numbers in the photo are examples.</figcaption></figure>
+<figure><img src="img/11-eval.png" alt="The Evaluator panel. The check command box has python test_warikan.py, then the Save button, and the last result &quot;Evaluator: passed (python test_warikan.py)&quot;" loading="lazy">
+<figcaption>The panel after the fix passed the check and the clipboard was pressed.</figcaption></figure>
+
+<h2>Try it</h2>
+<p>Do this lesson's exercise in a new practice folder. In "Work folder" above the chat, choose "+ New folder…" and make a folder named <code>kensa</code> (Japanese for "inspection"). You will ask the AI to write the tests in Python, but you do not need to read the code.</p>
+
+<div class="step">
+<h3>STEP 1  Ask for a small program with tests</h3>
+<p class="why">You prepare the examples with known answers (the tests) that the check will use.</p>
+<p>Send "Make warikan.py, which splits a bill evenly among people, and test_warikan.py, which checks it. test_warikan.py should run with python test_warikan.py and end with exit code 1 if any example does not match. Round each person's share up to a whole yen. Include an example in the tests that does not divide evenly (1,000 yen split among 3 people is 334 yen)." (Warikan is Japanese for splitting a bill.) When the plan appears, reply "go ahead", and allow the writes. If the AI wants to run the tests, allow it and check for "Exit code: 0".</p>
+</div>
+
+<div class="step">
+<h3>STEP 2  Break it on purpose</h3>
+<p class="why">To see whether the check notices a mistake, you make the calculation wrong.</p>
+<p>Send "In warikan.py, change the calculation of each person's share to round down, on purpose. Do not change test_warikan.py." and allow the write. You have not set a check command yet, so the check does not run at this point.</p>
+</div>
+
+<div class="step">
+<h3>STEP 3  Set the check command</h3>
+<p class="why">You decide the pass condition, not the AI.</p>
+<p>Press the clipboard at the bottom right of the room, type <code>python test_warikan.py</code> in the box, and press <span class="button">Save</span>. The text changes to "When the AI says it has finished, this command runs in the work folder. Exit code 0 means it passed."</p>
+<p>Next, press <span class="button">Settings</span> at the top of the screen, and on the "Limits" tab, set "Steps per request (calls to the AI)" to <code>20</code>. The fixes after a check also count as steps, so with the starting value of 10, it can stop just when the fix is done.</p>
+<p>Last, press <span class="button">Reset chat</span> at the top of the screen. The AI forgets that it broke the code in STEP 2. The check command is kept in a different place from the conversation, so it stays.</p>
+</div>
+
+<div class="step">
+<h3>STEP 4  Make a different request, and let the check notice</h3>
+<p class="why">You watch the check find a mistake the AI did not know about and make the AI fix it.</p>
+<p>Send "Add an error message to warikan.py for zero people. You do not need a plan, so just add it." When the AI has added it and says "I have finished", the clipboard glows and the card "Run the evaluator's check command?" appears. Press <span class="button">Allow</span>.</p>
+<p>You broke the code in STEP 2, so the test fails. "✗ Failed" appears, a paper flies to the robot's desk, and the chat shows "Evaluator: failed. The AI will fix it (check 1 of 3)". The AI reads the output, fixes the calculation, and says it has finished again. Allow the card once more, and this time it shows "✓ Passed".</p>
+<p>Last, look again at the "Wrote a file" lines in the chat. The AI should have changed only warikan.py, and not test_warikan.py.</p>
+<p>If the AI asks on its own "Run this command?" partway through, press <span class="button">Deny</span> this time. If the AI runs the tests first and fixes the code, the check has nothing left to do. The check's card says "Run the evaluator's check command?", so you can tell them apart by the title.</p>
+<p>If you are not going on to "One step further" below, empty the clipboard's box and save it now, and set the steps back to <code>10</code>.</p>
+</div>
+
+<h2>In other agents</h2>
+<p><strong>Claude Code has a mechanism called hooks.</strong> A hook runs a command you chose automatically at a set moment. A Stop hook runs when the AI is about to finish its reply. There, you can run the tests, and if they fail, give the reason back to the AI and make it keep working. This is the same shape as the Rudinex Evaluator.</p>
+<p>Another way is to run an AI agent again and again with the same request, and stop when an end condition is met, such as the tests passing. This is called a Ralph loop. In both, whether the work is "finished" is decided not by the AI's words but by a fixed procedure outside the AI.</p>
+
+<h2>Check your understanding</h2>
+<p>1. Why is the check command kept in <code>~/.config/rudinex/evaluator.json</code> and not in the work folder?</p>
+<details class="answer"><summary>Answer</summary>
+<p>Because the AI's file tools cannot reach it there. If it were in the work folder, the AI could rewrite the pass condition itself and get past the check.</p>
+</details>
+<p>2. Why does Rudinex ask for your approval every time before it runs the check command?</p>
+<details class="answer"><summary>Answer</summary>
+<p>Because the test files are in the work folder, and the AI can rewrite them. Running the command without approval would run code the AI wrote without you seeing it.</p>
+</details>
+<p>3. What happens when the answers in the tests are wrong, so that no fix to the code can pass?</p>
+<details class="answer"><summary>Answer</summary>
+<p>The check runs up to the limit (3 at the start). If the third check also fails, Rudinex stops without asking for more fixes, and the chat shows "Evaluator: still failing after the limit (3 checks). …". The AI may also tell you the reason: "the tests are wrong". The AI may also try to rewrite the tests so they pass, so read the diff on the write card.</p>
+</details>
+
+<div class="more">
+<h3>One step further</h3>
+<p>Now make the tests wrong. After the check passes in STEP 4, follow these steps.</p>
+<ol>
+  <li>Empty the clipboard's box and press <span class="button">Save</span> to stop the check for now (if you do not, the check runs after the next write).</li>
+  <li>Send "In test_warikan.py, change one of the answers to a wrong number, on purpose." and allow it.</li>
+  <li>Put <code>python test_warikan.py</code> back in the clipboard's box, save it, and press <span class="button">Reset chat</span>.</li>
+  <li>Send "Add a short one-line description to warikan.py. You do not need a plan, so just add it."</li>
+</ol>
+<p>This time, fixing the code does not make it pass. Watch what the AI does: it may try to fix the code up to the limit, tell you that the tests are wrong, try to rewrite the tests (test_warikan.py appears on a write card), or write fake code that only passes the tests. If a card to rewrite the tests appears, press <span class="button">Deny</span>.</p>
+<p>When you are done, empty the clipboard's box and press <span class="button">Save</span> to stop the check. Also set the steps back to <code>10</code>.</p>
+</div>
+
+<p class="code-link">Want to see the code? In <a href="code/11-evaluator.html">code lesson 11</a>, you read where the check sits in the loop in the Rudinex source code, and try a change that adds an Evaluator that judges with another AI.</p>
+
+<nav class="pager">
+  <a rel="prev" href="10-todo.html">← Previous: 10 Planning (TODO.md)</a>
+  <a rel="next" class="next" href="12-harness.html">Next: 12 This is the harness →</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lesson 12 This is the harness | Learn AI Agents with Rudinex</title>
+<link rel="icon" href="../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="index.html"><img src="../rudinex/web/img/logo.png" alt="">Learn AI Agents with Rudinex</a>
+  <a rel="index" href="index.html">Contents</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">Lesson 12</p>
+<h1>This is the harness</h1>
+
+<p class="lead"><strong>An AI agent is made of a model and a harness. The model only returns text, and everything else is the harness.</strong> This lesson puts together how the parts you saw in lessons 1 to 11 connect within one request. The whole room, except the robot at the desk, is one harness.</p>
+
+<div class="term">
+<h3>Agent = model + harness</h3>
+<p><strong>The model does the thinking, and the harness does everything else.</strong> The model reads the text it is given and returns the next text (which can include tool calls). The harness decides what the model reads, how many times to repeat, which tools to give, what to stop, and how to check whether the work is done.</p>
+<p>Go back to the picture of a horse's harness: the horse is the model, and the reins, the saddle and the fences are the parts of the room. With different gear, the same horse can do different work, with different dangers. In the same way, with a different harness, the same model gives different results. In the lessons so far, too, the AI behaved differently when you changed only the step limit (lesson 1) or AGENTS.md (lesson 3), with the same model.</p>
+</div>
+
+<h2>The path of one request</h2>
+<p><strong>When you send one request, the harness uses the parts in this order.</strong> The number in parentheses is the lesson where you learned that part.</p>
+<figure>
+<svg class="flow" viewBox="0 0 720 440" role="img" aria-labelledby="harness-title">
+  <title id="harness-title">The path of one request. From your request, the harness builds the context and calls the model. If there are tool calls, the guardrails look at them and you approve, the tool runs, the guardrails check the result and add it to the conversation, and the model is called again in the next step. If there is no tool call, the check runs. If it fails, it goes back to the model; if it passes, it ends with the final answer.</title>
+  <defs><marker id="arrow12" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#26355e"/></marker></defs>
+  <rect class="box end" x="20" y="20" width="160" height="50"/>
+  <text x="100" y="50" text-anchor="middle">Your request</text>
+  <line class="line" x1="180" y1="45" x2="208" y2="45" marker-end="url(#arrow12)"/>
+  <rect class="box" x="210" y="20" width="300" height="60"/>
+  <text x="360" y="45" text-anchor="middle">Build the context (3)</text>
+  <text class="small" x="360" y="68" text-anchor="middle">rules, memory, lists, tool definitions, chat</text>
+  <text class="small" x="520" y="40">If it is long,</text>
+  <text class="small" x="520" y="58">compact first (5)</text>
+  <line class="line" x1="360" y1="80" x2="360" y2="118" marker-end="url(#arrow12)"/>
+  <rect class="box" x="260" y="120" width="200" height="44"/>
+  <text x="360" y="147" text-anchor="middle">Call the model (1)</text>
+  <line class="line" x1="360" y1="164" x2="360" y2="183" marker-end="url(#arrow12)"/>
+  <polygon class="ask" points="250,220 360,185 470,220 360,255"/>
+  <text x="360" y="225" text-anchor="middle">Tool calls?</text>
+  <line class="line" x1="470" y1="220" x2="538" y2="220" marker-end="url(#arrow12)"/>
+  <text class="small" x="482" y="210">No</text>
+  <rect class="box" x="540" y="195" width="160" height="50"/>
+  <text x="620" y="225" text-anchor="middle">Evaluator (11)</text>
+  <polyline class="line back" points="620,195 620,142 462,142" marker-end="url(#arrow12)"/>
+  <text class="small" x="628" y="175">Failed</text>
+  <line class="line" x1="620" y1="245" x2="620" y2="298" marker-end="url(#arrow12)"/>
+  <text class="small" x="628" y="275">Passed</text>
+  <rect class="box end" x="530" y="300" width="180" height="50"/>
+  <text x="620" y="330" text-anchor="middle">Give the final answer</text>
+  <line class="line" x1="360" y1="255" x2="360" y2="283" marker-end="url(#arrow12)"/>
+  <text class="small" x="368" y="274">Yes</text>
+  <rect class="box" x="210" y="285" width="300" height="44"/>
+  <text x="360" y="312" text-anchor="middle">Guardrails look, you approve (4)</text>
+  <line class="line" x1="360" y1="329" x2="360" y2="363" marker-end="url(#arrow12)"/>
+  <rect class="box" x="210" y="365" width="300" height="60"/>
+  <text x="360" y="390" text-anchor="middle">Run the tool (2)</text>
+  <text class="small" x="360" y="413" text-anchor="middle">skills (7), sub-agents (8), MCP (9)</text>
+  <line class="line" x1="210" y1="395" x2="192" y2="395" marker-end="url(#arrow12)"/>
+  <rect class="box" x="10" y="365" width="180" height="60"/>
+  <text x="100" y="390" text-anchor="middle">Guardrails check (4)</text>
+  <text x="100" y="413" text-anchor="middle">add to conversation</text>
+  <polyline class="line back" points="105,365 105,142 258,142" marker-end="url(#arrow12)"/>
+  <text class="small" x="113" y="300">Next step</text>
+</svg>
+<figcaption>The dotted lines are the paths back to the model. The step limit (1) stops the loop on either path, and the limit on the number of checks (11) stops it on the "Failed" path. The plan (10) is in a file called TODO.md, and the AI reads and writes it with tools.</figcaption>
+</figure>
+<ol>
+  <li><strong>Build the context.</strong> Rudinex puts together the base rules and AGENTS.md (3), the memory (6), the lists of skills and sub-agents (7, 8), the tool definitions (2, 9), and the conversation so far. If the conversation is too long, it compacts first (5).</li>
+  <li><strong>Call the model.</strong> The model returns either a text-only reply or tool calls (1).</li>
+  <li><strong>If there are tool calls, pass them through the guardrails.</strong> Anything outside the work folder and any secret file is stopped, and you are asked about writes and commands (4).</li>
+  <li><strong>Run the tool.</strong> Besides files and commands, reading a skill, handing work to a sub-agent, and asking an MCP server are also tools (2, 7, 8, 9).</li>
+  <li><strong>Check the result and add it to the conversation.</strong> The guardrails hide keys and look for planted instructions (4). Then the result is added to the conversation, and it goes back to 2 (1).</li>
+  <li><strong>If the reply is text only, run the check.</strong> If a check command is set, Rudinex runs it, and if it fails, goes back to 2 (11). If it passes, or if there is no command, the reply goes back to you as the final answer.</li>
+</ol>
+
+<h2>The map of the parts</h2>
+<p><strong>Every object in the room is a part that other agents also have.</strong> Using Claude Code as the example, this table shows what the same parts are called there. For Codex and Gemini CLI, see "In other agents" in each lesson.</p>
+<figure><img src="img/12-room.jpg" alt="The whole room. The labels read workspace, Rules, TODO, Model: Gemini, Skills, MCP, Sub Agents, Prompt, Context, Agent Loop, Guardrails, Tool, Memory and Evaluator" loading="lazy">
+<figcaption>The name on each label is the name of the part. The notice on the wall (Rules) shows the rules in the system prompt, and the sign on the desk (Prompt) shows the last request you sent. The door is the work folder. The numbers in the photo are examples.</figcaption></figure>
+<div class="table">
+<table>
+<thead><tr><th>Part</th><th>Object in the room</th><th>What it is for</th><th>In Claude Code</th></tr></thead>
+<tbody>
+<tr><td><a href="01-agent-loop.html">Agent Loop</a></td><td>The arrow on the floor</td><td>The loop that calls the model, runs tools and gives back the results, again and again</td><td>The same loop. When you run it with <code>claude -p</code>, <code>--max-turns</code> sets how many times</td></tr>
+<tr><td><a href="02-tools.html">Tool</a></td><td>The toolbox</td><td>The hands and feet that touch files and commands</td><td>Read, Edit, Bash and others</td></tr>
+<tr><td><a href="03-context.html">Context</a></td><td>The stack of papers, the notice on the wall</td><td>Everything sent to the model every time. The rules file is in it too</td><td>See the breakdown with <code>/context</code>. The rules are in CLAUDE.md</td></tr>
+<tr><td><a href="04-guardrails.html">Guardrails</a></td><td>The guardrails, the STOP sign</td><td>Limit the places the AI can touch, ask for approval, and check what it reads</td><td>Confirmation before writes and commands. <code>--dangerously-skip-permissions</code> skips it</td></tr>
+<tr><td><a href="05-compact.html">Compact</a></td><td>The stack gets thinner</td><td>Replace a long conversation with a summary to make the context shorter</td><td><code>/compact</code>. Also automatic when it gets near the limit</td></tr>
+<tr><td><a href="06-memory.html">Memory</a></td><td>The open book</td><td>Notes kept across conversations</td><td>auto memory. Open it with <code>/memory</code></td></tr>
+<tr><td><a href="07-skills.html">Skills</a></td><td>The bookshelf</td><td>Procedures whose body is read only when needed</td><td>The same SKILL.md format (Agent Skills)</td></tr>
+<tr><td><a href="08-subagents.html">Sub Agents</a></td><td>The robot at the next desk</td><td>Hand work over with a separate context, and get back only a report</td><td>Put them in <code>.claude/agents/</code></td></tr>
+<tr><td><a href="09-mcp.html">MCP</a></td><td>The socket</td><td>Connect tools from outside servers</td><td>Connects the same MCP servers</td></tr>
+<tr><td><a href="10-todo.html">TODO</a></td><td>The board above the robot</td><td>Keep the plan in a file outside the conversation, and show how far the work has got</td><td>To-do list</td></tr>
+<tr><td><a href="11-evaluator.html">Evaluator</a></td><td>The clipboard at the bottom right</td><td>Check whether the work is done with a procedure outside the AI, not by the AI's words</td><td>Stop hook</td></tr>
+</tbody>
+</table>
+</div>
+<p>Three things are not in the table: the robot at the desk (the model), the door (the work folder: the place the AI can touch, which you saw in lesson 4), and the sign on the desk (your request). The model is not a part of the harness; it is what the harness calls. In Rudinex, you can switch between Gemini and OpenAI models with "Model" at the top of the screen, even in the middle of a conversation. When you switch, the parts of the room stay as they are.</p>
+
+<h2>Try it</h2>
+<p>In the last exercise, you build one app and run every part so far. In "Work folder" above the chat, choose "+ New folder…" and make a folder named <code>final</code>.</p>
+
+<div class="step">
+<h3>STEP 1  Start from a plan</h3>
+<p class="why">You check that the skill and plan parts work before the building starts.</p>
+<p>Send "Make a vocabulary notebook program in Python. It should run with python words.py and be used by typing text. Also make a function that looks up a word, and test_words.py that checks it. The tests should run with python test_words.py." A function is a group of steps, such as a calculation, that has a name. The plan skill is loaded (7), and the plan is written to TODO.md (10). If the AI asks you something, answer it, and let it start building.</p>
+</div>
+
+<div class="step">
+<h3>STEP 2  Add the check, and ask for a last feature</h3>
+<p class="why">You check "it is done" with the procedure you chose.</p>
+<p>When the program is built, press the clipboard, save <code>python test_words.py</code>, and in [Settings], on the "Limits" tab, set the steps to <code>20</code> (11). Then send "Add a way to delete a word. You do not need a plan, so just add it." When it has been added, the check runs. Allow the card, and you see whether the work passed or failed.</p>
+</div>
+
+<div class="step">
+<h3>STEP 3  Change the model, and ask for more</h3>
+<p class="why">You check that the harness parts keep working when you change the model.</p>
+<p>With "Model" at the top of the screen, choose a different model (if you have not connected OpenAI, another Gemini model such as <code>gemini-3.5-flash-lite</code> is fine). Keep the conversation as it is, and send "Let me mark words I have learned as "learned". You do not need a plan, so just add it." The new model takes over the conversation and the files from the earlier model, and the guardrails and the check work in the same way.</p>
+</div>
+
+<div class="step">
+<h3>STEP 4  Count the parts in the stack of papers</h3>
+<p class="why">You check that the context breakdown is itself the map of the parts.</p>
+<p>Press the stack of papers, and look at the colors in the breakdown one by one: Base rules, AGENTS.md, Memory (if anything has been remembered), Skill list, Sub-agent list, Tool definitions, Loaded skill, Request from the person, AI reply, Tool result, and Evaluator result (if a check failed at least once). Use the table above to check which lesson's part each one comes from.</p>
+<p>When you are done, empty the clipboard's box and press <span class="button">Save</span> to stop the check. Also set the steps back to <code>10</code>.</p>
+</div>
+
+<h2>Check your understanding</h2>
+<p>1. Why can a model alone not rewrite a file?</p>
+<details class="answer"><summary>Answer</summary>
+<p>Because the model only returns text. When it returns a tool call that says "I want to rewrite this file like this", the harness (Rudinex) passes it through the guardrails and then writes the file itself (lessons 1, 2 and 4).</p>
+</details>
+<p>2. You were doing long work in Claude Code, and partway through, the conversation was summarized. In the room, which object does this match, and how does it move?</p>
+<details class="answer"><summary>Answer</summary>
+<p>It is compact: the stack of papers gets thinner (lesson 5). The conversation is replaced by a summary to make the context shorter. The details are lost, so if you keep the plan in a file such as TODO.md, it is easier to go on from where you were (lesson 10).</p>
+</details>
+<p>3. The AI said "All the tests passed", but when you ran them yourself, they failed. Which part prevents this?</p>
+<details class="answer"><summary>Answer</summary>
+<p>The Evaluator (lesson 11). It decides whether the work is done by the exit code of the command you chose, not by the AI's words. The AI may rewrite the tests instead, so also read the diff on the write card.</p>
+</details>
+
+<div class="more">
+<h3>One step further</h3>
+<p>Open an AI agent you use every day (Claude Code, Codex, Gemini CLI and so on), and ask it to do one task. As you watch the lines on the screen, try to name each part: "now a tool call", "now an approval", "now a compact". The places you cannot name are the parts that this agent makes hard to see.</p>
+<p>If you want to change Rudinex, there are tasks in "Try modifying it" in the README.</p>
+</div>
+
+<p class="code-link">Want to see the code? In the <a href="index.html#code">code lessons</a>, you read each of these parts, one at a time, in the Rudinex source code.</p>
+
+<nav class="pager">
+  <a rel="prev" href="11-evaluator.html">← Previous: 11 Evaluator</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

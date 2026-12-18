@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Code lesson 1 Agent loop | Learn AI Agents with Rudinex</title>
+<link rel="icon" href="../../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="../index.html"><img src="../../rudinex/web/img/logo.png" alt="">Learn AI Agents with Rudinex</a>
+  <a rel="index" href="../index.html">Contents</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">Code lesson 1 (advanced)</p>
+<h1>The agent loop in code</h1>
+
+<p class="lead"><strong>The loop you saw in basic lesson 1 is one function: <code>run_agent()</code> in <code>rudinex/agent.py</code>.</strong> At its center are one <code>for</code> statement and one <code>if</code> statement that checks whether there are tool calls. Finish <a href="../01-agent-loop.html">basic lesson 1</a> before you read this.</p>
+
+<h2>Files and functions to read</h2>
+<div class="table">
+<table>
+<thead><tr><th>File</th><th>Function</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>rudinex/agent.py</code></td><td><code>run_agent()</code></td><td>Takes one request, runs the loop, and returns the final answer</td></tr>
+<tr><td><code>rudinex/brain.py</code></td><td><code>call_model()</code></td><td>Calls the model once. Returns the reply split into two: <code>text</code> (the text) and <code>tool_calls</code> (the tool calls)</td></tr>
+<tr><td><code>rudinex/tools.py</code></td><td><code>run_tool()</code></td><td>Runs one tool and returns the result as a string. When it fails, it does not raise an exception; it returns an "Error: …" text</td></tr>
+<tr><td><code>rudinex/limits.py</code></td><td>The <code>LIMITS</code> table</td><td>The ranges of the numbers you can change in [Settings], such as the step limit (<code>max_steps</code>, 10 at the start)</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>The skeleton of the loop</h2>
+<p><strong>One turn of the loop is one step. Each turn calls the model once, and if the reply has no tool calls, <code>return</code> leaves the loop.</strong> With the details in between left out as <code>...</code>, it looks like this.</p>
+<pre data-file="rudinex/agent.py"><code>    for step in range(1, max_steps + 1):
+        if stop.is_set():
+            say("stopped")
+            return ""
+        say("step", step=step, max_steps=max_steps)
+        ...
+            reply = call(system, history, tools, model)
+        ...
+        history.append({"role": "assistant", "text": reply["text"], "tool_calls": reply["tool_calls"], "raw": reply["raw"]})
+        ...
+        if not reply["tool_calls"]:
+            ...
+            say("done", text=reply["text"])
+            return reply["text"]
+        ...
+    say("limit", max_steps=max_steps)</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>Part</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>for step in range(1, max_steps + 1)</code></td><td>Counts the steps from 1 up to the limit. The label on the room floor, "Step 2 / 10", shows this <code>step</code> and <code>max_steps</code></td></tr>
+<tr><td><code>stop.is_set()</code></td><td>If [Stop] on the screen was pressed, the loop ends without going on to the next step</td></tr>
+<tr><td><code>say("step", ...)</code></td><td>Tells the screen. <code>say</code> is the function that sends the messages (events) that move the room</td></tr>
+<tr><td><code>call(system, history, tools, model)</code></td><td>Calls the model. Every time, it passes all of these: the system prompt, the whole conversation so far, the tool definitions, and the model name (basic lesson 3)</td></tr>
+<tr><td><code>history.append({"role": "assistant", ...})</code></td><td>Adds the model's reply to the conversation. The tool calls also stay, as part of the conversation</td></tr>
+<tr><td><code>if not reply["tool_calls"]:</code></td><td>No tool calls = a text-only reply. It is returned with <code>return</code> as the final answer, and the loop ends</td></tr>
+<tr><td><code>say("limit", ...)</code></td><td>The <code>for</code> ran to the end = the limit was reached. The chat shows "Stopped because it reached the step limit (N)."</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>Run the tools and add the results</h2>
+<p><strong>If the reply has tool calls, each one is run, and its result is added to the conversation as a line whose <code>role</code> is <code>"tool"</code>.</strong> In the next turn's <code>call()</code>, this result reaches the model.</p>
+<pre data-file="rudinex/agent.py"><code>            for c in reply["tool_calls"]:
+                ...
+                if c["name"] not in given:  # Do not run a tool that was not given (the AI sometimes calls a tool that is not in the descriptions)
+                ...
+                else:
+                    result = run_tool(c["name"], c["args"], env)
+                result = _guard(result, c["name"], say=say, approvals=approvals, settings=settings)  # Guard: check before handing it to the AI
+                ...
+                history.append({"role": "tool", "name": c["name"], "result": result, "id": c.get("id")})</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>Part</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>for c in reply["tool_calls"]</code></td><td>One reply can contain two or more tool calls. All of them are run in order</td></tr>
+<tr><td><code>c["name"] not in given</code></td><td>If the model calls a tool it was not given, it is not run, and an error text becomes the result (basic lesson 2)</td></tr>
+<tr><td><code>run_tool(c["name"], c["args"], env)</code></td><td>It is this line, not the model, that runs the tool. <code>env</code> holds the work folder and how to ask for approval</td></tr>
+<tr><td><code>_guard(result, ...)</code></td><td>Before the result goes to the model, the guardrails hide keys and look for planted instructions (basic lesson 4)</td></tr>
+<tr><td><code>"id": c.get("id")</code></td><td>A mark that shows which call the result belongs to. The API refuses the next call if the calls and the results do not match in number and marks</td></tr>
+</tbody>
+</table>
+</div>
+<p>The comments (after <code>#</code>) are in English. This is a rule of the Rudinex source code.</p>
+
+<h2>Common misunderstandings</h2>
+<ul>
+  <li><strong>"The model writes the files"</strong>: The model returns only data called <code>tool_calls</code>, which says "I want to do this". What writes to the file is Rudinex's code inside <code>run_tool()</code>.</li>
+  <li><strong>"One request calls the model once"</strong>: It calls the model once per step. For work such as the weather app, one request can call it 5 to 10 times, and each call costs money.</li>
+  <li><strong>"From the second call on, only the new part is sent"</strong>: <code>call()</code> gets the whole <code>history</code> every time. That is why each call costs more as the conversation gets longer (compact in basic lesson 5 is the mechanism that makes this shorter).</li>
+  <li><strong>"Tool results reach the model as they are"</strong>: They go into <code>history</code> only after passing through <code>_guard()</code>.</li>
+</ul>
+
+<h2>Try modifying it</h2>
+<ul>
+  <li><strong>Change the range of the limit</strong>: The range of steps you can choose in [Settings] (1 to 100) is set in the <code>"max_steps"</code> line of <code>rudinex/limits.py</code>.</li>
+  <li><strong>Stop the same thing from repeating</strong>: If the model calls the same tool with the same arguments 3 times in a row, stop the loop and tell the person. Start by comparing the calls with the previous call in <code>history</code>, before <code>for c in reply["tool_calls"]</code>.</li>
+</ul>
+<p>After you change it, run the tests with <code>uv run --offline pytest -q tests/test_agent.py</code> to check that nothing is broken.</p>
+
+<nav class="pager">
+  <a href="../01-agent-loop.html">Basic lesson: 1 Agent loop</a>
+  <a rel="next" class="next" href="02-tools.html">Next: Code lesson 2 Tools →</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

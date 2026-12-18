@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lesson 10 Planning (TODO.md) | Learn AI Agents with Rudinex</title>
+<link rel="icon" href="../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="index.html"><img src="../rudinex/web/img/logo.png" alt="">Learn AI Agents with Rudinex</a>
+  <a rel="index" href="index.html">Contents</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">Lesson 10</p>
+<h1>Planning (TODO.md)</h1>
+
+<p class="lead"><strong>For work with several steps, the AI writes the plan in a file called <code>TODO.md</code> and checks off each step when it is done.</strong> The chat scrolls away as the work goes on, but the file stays. Both you and the AI can see how far the work has got at any time.</p>
+
+<div class="term">
+<h3>What is TODO.md?</h3>
+<p><strong><code>TODO.md</code> is a checklist file with one thing to do on each line.</strong> A step not done yet is written <code>- [ ] step</code>, and a finished step is written <code>- [x] step</code>. This is a Markdown checklist, and places such as GitHub show it as checkboxes.</p>
+<p>It is like checking off the steps of a recipe with a pencil as you finish them. Even if you stop halfway, the checks show you where to start again.</p>
+<p>When the conversation was compacted in Lesson 5, it was summarized and the details were lost. If you reset the chat, everything is lost. If the plan is in a file outside the conversation, it stays after both.</p>
+</div>
+
+<h2>How the AI is asked to write a plan</h2>
+<p><strong>In the base rules (the system prompt) sent every time, Rudinex asks the AI to write the plan in TODO.md.</strong> This is the text it really sends:</p>
+<blockquote class="note"><p>For work with several steps, write the plan in TODO.md in the work folder as "- [ ] step" lines, and change a finished step to "- [x]". When asked to continue, read TODO.md first.</p></blockquote>
+<p>Because it says "For work with several steps", the AI does not make TODO.md for a small fix in one place. Making too many would only make a mess.</p>
+<p>The plan skill (Lesson 7) also says to write the order of building in TODO.md, show the plan in the chat, and stop. When you reply, the AI starts building, and changes each step to <code>- [x]</code> as it finishes it.</p>
+<p>Rudinex does not send the contents of TODO.md to the AI every time. The AI reads it with read_file when it decides it needs to. Only what it reads goes into the context.</p>
+
+<h2>See it in the room</h2>
+<p><strong>The board on the wall above the robot's head is TODO.md.</strong> Its label shows the number of finished items and the total, like "TODO 2/3". When there is no TODO.md, the label shows only "TODO" and the board is faded. When TODO.md changes, the board lights up.</p>
+<figure><img src="img/10-todo-room.jpg" alt="The room screen. The board above the robot's head is glowing, and its label shows TODO 1/3. The chat shows approval cards for creating index.html and for rewriting TODO.md" loading="lazy">
+<figcaption>The AI has finished the first step, checked it off in TODO.md, and is thinking about the next step. TODO.md changed, so the board is glowing. The numbers in the photo are examples.</figcaption></figure>
+<p>When you press the board, the panel shows the contents as checkboxes. Press <span class="button">Open</span> to open the place of TODO.md in Finder (File Explorer on Windows).</p>
+<figure><img src="img/10-todo.png" alt="The TODO panel. The three steps of the notes app are shown as checkboxes, and the first one is checked. Below them it says 1 / 3 done" loading="lazy">
+<figcaption>The screen after pressing the board and then <span class="button">Enlarge</span>.</figcaption></figure>
+
+<h2>Try it</h2>
+
+<div class="step">
+<h3>STEP 1  Look at the board when there is no TODO.md</h3>
+<p class="why">You learn which file in the work folder the board is looking at.</p>
+<p>In "Work folder", choose "+ New folder…" and make a folder named <code>memo</code>. When you press the board, it says "There is no TODO.md in the work folder yet. There are two ways to make one." and shows two ways: asking the AI, and writing it yourself.</p>
+</div>
+
+<div class="step">
+<h3>STEP 2  Have the AI write a plan</h3>
+<p class="why">You see the plan appear both in the chat and in the file.</p>
+<p>Send "Make a notes app". The plan skill is loaded, and the AI tries to write TODO.md. On the approval card, "See the changes" lets you read the plan it is about to write. When you press <span class="button">Allow</span>, the plan appears in the chat and the AI stops there. The label on the board changes to something like "TODO 0/3".</p>
+<p>If plan is not loaded and the AI starts building without showing a plan, press <span class="button">Stop</span> at the top of the screen and send "Make a plan first, then build it".</p>
+</div>
+
+<div class="step">
+<h3>STEP 3  Follow the progress on the board</h3>
+<p class="why">You check that you can see the progress without reading the chat.</p>
+<p>Send "Go ahead". Each time the AI makes a file, an item in TODO.md changes to <code>- [x]</code> and the number on the label goes up. Try to follow the progress by looking only at the board, without scrolling back up the chat.</p>
+</div>
+
+<div class="step">
+<h3>STEP 4  Clear the conversation, then continue</h3>
+<p class="why">You see that the work can go on after the conversation is gone, because the plan is outside the conversation.</p>
+<p>Press <span class="button">Open</span> on the board to open the place of TODO.md. Open the file in TextEdit (Notepad on Windows; see <a href="00-setup.html#open-files">how to open it</a>), add the line <code>- [ ] Make the text bigger</code> at the end, and save. When you press the board, it reads the file again and shows something like "3 / 4 done".</p>
+<p>Press <span class="button">Reset chat</span> at the top of the screen to clear the conversation. Then send "Continue". The AI first reads TODO.md, and starts on the step that is left, "Make the text bigger".</p>
+</div>
+
+<h2>In other agents</h2>
+<p>Claude Code turns the steps of a long task into a To-do list on the screen, and checks off each step when it is done. Codex also shows its plan for the work as a list of steps. Both are ways to show the plan apart from the flow of the conversation.</p>
+<p>Many people who give long tasks to AI have it write the plan and progress in a file (<code>TODO.md</code>, <code>PLAN.md</code> and so on). Even after the conversation is compacted, or when they ask to continue on another day, the AI can start from the same place by reading the file.</p>
+
+<h2>Check your understanding</h2>
+<p>1. Why is the plan written not only in the chat but also in a file called TODO.md?</p>
+<details class="answer"><summary>Answer</summary>
+<p>Because the chat scrolls away as the work goes on, and the conversation can be summarized by compacting or cleared by a reset. The file stays, so you can see the progress at any time, and the AI can read it again when asked to continue.</p>
+</details>
+<p>2. Does Rudinex send the contents of TODO.md to the AI every time?</p>
+<details class="answer"><summary>Answer</summary>
+<p>No. The base rules only ask the AI, "When asked to continue, read TODO.md first." The contents go into the context only when the AI reads the file with read_file.</p>
+</details>
+<p>3. When you ask "Make the button blue", does the AI make TODO.md?</p>
+<details class="answer"><summary>Answer</summary>
+<p>Usually not, because the base rules say "For work with several steps". Writing a plan even for a fix in one place makes a mess of files and uses extra tokens.</p>
+</details>
+
+<div class="more">
+<h3>One step further</h3>
+<p>In a new folder, write TODO.md yourself before you ask the AI. For example, under "# Flashcard app", write five steps you want built as <code>- [ ]</code> lines, and send "Build it in the order of TODO.md". See whether the AI checks off the steps in the same way, even when a person wrote the plan.</p>
+</div>
+
+<p class="code-link">Want to see the code? In <a href="code/10-todo.html">code lesson 10</a>, you read the part of Rudinex's source code that reads TODO.md again and shows it on the board.</p>
+
+<nav class="pager">
+  <a rel="prev" href="09-mcp.html">← Previous: 9 MCP</a>
+  <a rel="next" class="next" href="11-evaluator.html">Next: 11 Evaluator →</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

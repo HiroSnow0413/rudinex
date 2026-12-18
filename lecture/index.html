@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Learn AI Agents with Rudinex</title>
+<link rel="icon" href="../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="index.html"><img src="../rudinex/web/img/logo.png" alt="">Learn AI Agents with Rudinex</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">Contents</p>
+<h1>Learn AI Agents with Rudinex</h1>
+
+<p class="lead"><strong>An AI agent is a model (LLM) with parts connected to it. In this course, you learn those parts one at a time, while you run them.</strong> </p>
+
+<p>AI agents such as Claude Code, Codex and Gemini CLI read files, write code and run commands. They are useful, but you cannot see what happens inside them. Rudinex is an AI agent for learning that shows that inside on the screen as the "Harness Room". When you give it a request, the robot thinks, takes tools out of the toolbox, and the stack of papers grows thicker.</p>
+
+<div class="term">
+<h3>What is a harness?</h3>
+<p><strong>Everything around the model that runs the repeat, hands it tools and stops dangerous actions is called the harness.</strong> A harness is the set of straps and gear that people put on a horse. Even a strong horse cannot plow a field without a harness. A model is the same: it can only return text. Only with a harness does it become an "agent" that writes files and runs tests.</p>
+<p>Every object in the Rudinex room is a part of the harness. In the last lesson, lesson 12, you put together how all the parts connect.</p>
+</div>
+
+<h2>How to use this course</h2>
+<ul>
+  <li>Go through the lessons in order, starting from lesson 0. Each lesson needs only what you learned in the lessons before it.</li>
+  <li>You can finish the course even if you cannot read Python. For people who want to check how things work in the code, there are separate "code lessons" for advanced learners.</li>
+  <li>"Try it" in each lesson is an exercise where you run Rudinex to see things for yourself. It calls the AI, so it costs a little money (lesson 0 explains how to read the cost).</li>
+</ul>
+
+<h2>Basic lessons</h2>
+<ol class="lessons">
+  <li><span class="num">0</span><a href="00-setup.html">Setup</a>
+    <p>Run Rudinex on your own PC and get a reply from the AI</p></li>
+  <li><span class="num">1</span><a href="01-agent-loop.html">Agent loop</a>
+    <p>The repeat of think → use a tool → look at the result. When it stops</p></li>
+  <li><span class="num">2</span><a href="02-tools.html">Tools</a>
+    <p>The model cannot touch files by itself. Tool calls and approval</p></li>
+  <li><span class="num">3</span><a href="03-context.html">Context</a>
+    <p>Everything that is sent to the AI every time. Tokens and cost</p></li>
+  <li><span class="num">4</span><a href="04-guardrails.html">Guardrails</a>
+    <p>Keep the AI inside the work folder, do not let it read secrets, and notice planted instructions</p></li>
+  <li><span class="num">5</span><a href="05-compact.html">Compact</a>
+    <p>Summarize a thick context to make it thin. What stays and what is lost</p></li>
+  <li><span class="num">6</span><a href="06-memory.html">Memory</a>
+    <p>What is remembered after the conversation ends</p></li>
+  <li><span class="num">7</span><a href="07-skills.html">Skills</a>
+    <p>Load the steps for a task only when they are needed</p></li>
+  <li><span class="num">8</span><a href="08-subagents.html">Sub-agents</a>
+    <p>Someone to hand work to. It works with a clean context and returns only a report</p></li>
+  <li><span class="num">9</span><a href="09-mcp.html">MCP</a>
+    <p>Connect tools made by other people to the AI</p></li>
+  <li><span class="num">10</span><a href="10-todo.html">Planning (TODO.md)</a>
+    <p>Make the plan for long work visible, apart from the chat</p></li>
+  <li><span class="num">11</span><a href="11-evaluator.html">Evaluator</a>
+    <p>Check with tests, and have the AI fix it until it passes</p></li>
+  <li><span class="num">12</span><a href="12-harness.html">This is the harness</a>
+    <p>How all the parts connect</p></li>
+</ol>
+
+<h2 id="code">Code lessons (advanced)</h2>
+<p>Check the part with the same number as in the basic lessons, in the Rudinex source code (Python). We recommend that you read them after you finish the basic lessons.</p>
+<ol class="lessons">
+  <li><span class="num">1</span><a href="code/01-agent-loop.html">Agent loop</a>
+    <p>run_agent() in agent.py: a loop made of one for statement</p></li>
+  <li><span class="num">2</span><a href="code/02-tools.html">Tools</a>
+    <p>DECLARATIONS and run_tool() in tools.py, and call_model() in brain.py</p></li>
+  <li><span class="num">3</span><a href="code/03-context.html">Context</a>
+    <p>build_system_prompt() in brain.py, and context_breakdown(), which counts the breakdown of the stack</p></li>
+  <li><span class="num">4</span><a href="code/04-guardrails.html">Guardrails</a>
+    <p>The path checks in tools.py, the approval and the guard's tables in safety.py, and _guard() in agent.py</p></li>
+  <li><span class="num">5</span><a href="code/05-compact.html">Compact</a>
+    <p>compact() in agent.py, and when it is called</p></li>
+  <li><span class="num">6</span><a href="code/06-memory.html">Memory</a>
+    <p>for_prompt() and edit() in memory.py, and how it notices changes made outside Rudinex</p></li>
+  <li><span class="num">7</span><a href="code/07-skills.html">Skills</a>
+    <p>load_skills() in parts.py and use_skill() in tools.py</p></li>
+  <li><span class="num">8</span><a href="code/08-subagents.html">Sub-agents</a>
+    <p>_delegate() in agent.py: it calls the same run_agent() with an empty conversation</p></li>
+  <li><span class="num">9</span><a href="code/09-mcp.html">MCP</a>
+    <p>mcp.py and mcp_servers.py, and the sample server mcp_sample.py</p></li>
+  <li><span class="num">10</span><a href="code/10-todo.html">Planning (TODO.md)</a>
+    <p>One line of the base rules, and read() in todo.py</p></li>
+  <li><span class="num">11</span><a href="code/11-evaluator.html">Evaluator</a>
+    <p>The branch in run_agent() in agent.py, and check() in evaluator.py</p></li>
+</ol>
+
+<h2>Other languages</h2>
+<p><a href="../lecture_JP/index.html" lang="ja">日本語版</a> (Japanese). How to use Rudinex itself is in the <a href="https://github.com/HiroSnow0413/rudinex/blob/main/README.md">README</a>.</p>
+</div>
+</main>
+</body>
+</html>

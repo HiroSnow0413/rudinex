@@ -8,7 +8,7 @@ AI エージェントの中身を見ながら使える、教育用の AI コー�
 
 （画面は表示の例です。数値はデモ用のものです）
 
-**教材**：Rudinex を動かしながら、AI エージェントの部品を1つずつ学ぶレッスンがあります。→ [Rudinex で学ぶ AI エージェント](https://hirosnow0413.github.io/rudinex/lecture_JP/)（Python が読めなくても進められます）
+**教材**：Rudinex を動かしながら、AI エージェントの部品を1つずつ学ぶレッスンがあります。→ [Rudinex で学ぶ AI エージェント](https://hirosnow0413.github.io/rudinex/lecture_JP/)（Python が読めなくても進められます。英語版：[Learn AI Agents with Rudinex](https://hirosnow0413.github.io/rudinex/lecture/)）
 
 ## Rudinex とは
 

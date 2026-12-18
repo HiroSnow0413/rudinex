@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Code lesson 6 Memory | Learn AI Agents with Rudinex</title>
+<link rel="icon" href="../../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="../index.html"><img src="../../rudinex/web/img/logo.png" alt="">Learn AI Agents with Rudinex</a>
+  <a rel="index" href="../index.html">Contents</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">Code lesson 6 (advanced)</p>
+<h1>Memory in code</h1>
+
+<p class="lead"><strong>In the memory you saw in basic lesson 6, <code>for_prompt()</code> in <code>rudinex/memory.py</code> reads it, and <code>edit()</code> writes it.</strong> Rudinex does the reading: <code>run_agent()</code> calls it for every request. The AI does the writing: the <code>memory</code> tool leads to <code>edit()</code>. Finish <a href="../06-memory.html">basic lesson 6</a> before you read this.</p>
+
+<h2>Files and functions to read</h2>
+<div class="table">
+<table>
+<thead><tr><th>File</th><th>Function</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>rudinex/memory.py</code></td><td><code>PATH</code>, <code>PLACE</code></td><td>Where it is kept. <code>PATH</code> is the real path under the home folder. <code>PLACE</code> is the form shown on the screen and in error texts (<code>~/.config/rudinex/MEMORY.md</code>, so the user name is not shown)</td></tr>
+<tr><td><code>rudinex/memory.py</code></td><td><code>for_prompt()</code></td><td>Returns the text to put in the system prompt. If the file was changed outside Rudinex, it returns an empty text</td></tr>
+<tr><td><code>rudinex/memory.py</code></td><td><code>edit()</code></td><td>The core of the AI's <code>memory</code> tool. Checks an add, change or remove, waits for the person's approval, then writes</td></tr>
+<tr><td><code>rudinex/memory.py</code></td><td><code>start()</code>, <code>_outside()</code></td><td>Remembers the SHA-256 of the contents it may trust, compares it with the current file, and notices changes made outside</td></tr>
+<tr><td><code>rudinex/tools.py</code></td><td><code>memory()</code></td><td>The AI's tool. It calls <code>edit()</code> only for the main agent</td></tr>
+<tr><td><code>rudinex/agent.py</code></td><td><code>run_agent()</code></td><td>Reads the memory with <code>for_prompt()</code> for every request and passes it to the system prompt</td></tr>
+<tr><td><code>rudinex/brain.py</code></td><td><code>build_system_prompt()</code></td><td>Puts the memory below AGENTS.md, with <code>MEMORY_HEAD</code> in front of it (in English, <code>MEMORY_HEAD_EN</code>: "(This is the memory. The AI wrote it in earlier conversations, and a person approved keeping it. …)")</td></tr>
+<tr><td><code>rudinex/safety.py</code></td><td><code>Approvals.ask()</code></td><td>Asks for approval. If the <code>kind</code> is <code>"memory"</code>, it asks even during [Allow all]</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>Put it in the system prompt</h2>
+<p><strong>The memory is read again from the file for every request, and sent as one part of the system prompt.</strong> Nothing stays inside the model. Rudinex only sends the text of the same file every time.</p>
+<pre data-file="rudinex/agent.py"><code>    notes = ""  # The memory. If memory is turned off in [Tools], leave it out for the parent and sub-agents alike
+    if any(d["name"] == "memory" for d in every):
+        notes, outside = memory.for_prompt(limits.get(settings, "memory_chars"))  # Compare and insert from the same single read
+        if outside:  # It was changed outside Rudinex (or cannot be read). Do not insert it until the person confirms on the screen
+            if agent == "main":
+                say("memory_changed")
+        ...
+    system = brain.build_system_prompt(rules, folder=folder, with_agents=agent == "main" and "delegate" in given,
+                                       ...
+                                       memory=notes, with_memory_tool="memory" in given)</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>Part</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>any(d["name"] == "memory" for d in every)</code></td><td>If <code>memory</code> is turned off in [Tools], the memory is not read and does not go into the system prompt ("One step further" in basic lesson 6)</td></tr>
+<tr><td><code>limits.get(settings, "memory_chars")</code></td><td>The limit on the length that is sent. It starts at 4,000 characters. Anything over it is cut at a line break and not sent</td></tr>
+<tr><td><code>notes, outside = ...</code></td><td>The text to put in, and whether it was changed outside. Both come from the same single read, so the contents cannot be swapped after the comparison</td></tr>
+<tr><td><code>say("memory_changed")</code></td><td>Tells the screen. The book's label in the room gets a "!", and the chat shows "The memory changed outside Rudinex, so it was not sent to the AI."</td></tr>
+<tr><td><code>memory=notes</code></td><td>The text of the memory. <code>build_system_prompt()</code> adds it after AGENTS.md as the "Memory" part. The "Memory" item you can open under "What is being sent to the AI" in the stack is this part</td></tr>
+<tr><td><code>with_memory_tool="memory" in given</code></td><td>Only when the <code>memory</code> tool is given, lines about how to use it (<code>MEMORY_RULE</code>, in English <code>MEMORY_RULE_EN</code>) are added to the base rules, such as "When the person corrects you …, write one entry in the memory with the memory tool, even if you were not asked."</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>Notice changes made outside</h2>
+<p><strong>Rudinex remembers the SHA-256 of the contents it last trusted, and compares it with the current file every time it reads.</strong> SHA-256 is a 64-character value made from the contents of a file. If even one character changes, the value is different.</p>
+<pre data-file="rudinex/memory.py"><code>def _outside(look: _Look) -&gt; bool:
+    """Whether it changed outside Rudinex, or cannot be read."""
+    return look.sha == UNREADABLE or (_known is not None and look.sha != _known)
+...
+def for_prompt(limit: int) -&gt; tuple[str, bool]:
+    """The text to put into the system prompt, and whether it changed outside Rudinex (if it changed, the text is ""). Decided from a single read."""
+    look = _look()
+    if _outside(look):
+        return "", True
+    return _cut(look.text, limit), False</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>Part</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>_known</code></td><td>The SHA-256 of the contents it last trusted. It is replaced when Rudinex writes, when the person saves on the screen, and when the person presses [Use as is]. So that it is not forgotten after a restart, it is also written to a file called <code>MEMORY.sha256</code></td></tr>
+<tr><td><code>look.sha != _known</code></td><td>The current file is different from the trusted contents: it was changed with a command or an editor</td></tr>
+<tr><td><code>return "", True</code></td><td>If it was changed outside, nothing is put in. It stays this way until the person checks it on the screen (<code>accept()</code>)</td></tr>
+<tr><td><code>_cut(look.text, limit)</code></td><td>If it is over the limit, it keeps everything up to the last line that fits and adds "(too long; the rest was not sent)"</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>Wait for approval, then write</h2>
+<p><strong>When the AI calls the <code>memory</code> tool, <code>edit()</code> checks the contents, makes the file as it will be after the write, and then asks the person.</strong> If the person allows it, Rudinex looks once more to check that the file did not change while it was asking, and then writes.</p>
+<pre data-file="rudinex/memory.py"><code>def edit(action: str, text: str, old: str, *, limit: int, ask: Callable[[dict], bool]) -&gt; str:
+    ...
+    if _outside(look):
+        return t(*CHANGED)
+    ...
+    if len(after) &gt; limit and len(after) &gt; len(before):
+        return t(*FULL)
+    ...
+    if not ask(detail):
+        return t("ユーザーが書き込みを拒否しました。", "The user declined the write.")
+    with _lock:
+        if _look().sha != look.sha:
+            return t(*CHANGED_WHILE_ASKING)
+        store.write_text(PATH, after)
+        _trust(digest(after))
+    return t(*DONE[action])</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>Part</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>action</code>, <code>text</code>, <code>old</code></td><td>The arguments the AI passes. <code>action</code> is add, change or remove. <code>text</code> is the one item to write (one line, up to 200 characters). <code>old</code> is the same text as the item to change or remove</td></tr>
+<tr><td><code>return t(*CHANGED)</code></td><td>If it was changed outside, nothing is written. The AI gets back "Ask them to open the memory in the room and check it."</td></tr>
+<tr><td><code>return t(*FULL)</code></td><td>If the write would make it longer than the limit, nothing is written. The AI gets back "remove old items, or merge similar ones with change, before adding."</td></tr>
+<tr><td><code>ask(detail)</code></td><td>Shows the approval card and waits for the person's answer. <code>memory()</code> in <code>tools.py</code> passes <code>env.ask("memory", detail)</code>. <code>Approvals.ask()</code> asks even during [Allow all] when the <code>kind</code> is <code>"memory"</code></td></tr>
+<tr><td><code>_look().sha != look.sha</code></td><td>If the file was changed somewhere else while the person was reading the card, nothing is written</td></tr>
+<tr><td><code>_trust(digest(after))</code></td><td>Remembers the written contents as the contents it may trust. The next time it reads, the file does not count as "changed outside"</td></tr>
+</tbody>
+</table>
+</div>
+<p>Both errors and "Added to the memory." are returned as text. The AI reads that text and decides what to do next (basic lesson 2).</p>
+
+<h2>Common misunderstandings</h2>
+<ul>
+  <li><strong>"The AI reads the memory with a tool."</strong> The <code>memory</code> tool is for writing (add, change, remove). Rudinex does the reading: <code>run_agent()</code> puts it in the system prompt every time.</li>
+  <li><strong>"The model is made to remember it."</strong> Nothing stays in the model. Rudinex only sends the text of <code>MEMORY.md</code> for every request. If you delete the file, the AI knows nothing from the next request on.</li>
+  <li><strong>"Sub-agents do not know the memory."</strong> <code>run_agent()</code> for a sub-agent also calls <code>for_prompt()</code>, so the memory is in its system prompt. A sub-agent cannot write to it because it is not given the <code>memory</code> tool (<code>PARENT_ONLY</code>). <code>memory()</code> in <code>tools.py</code> also refuses if the caller is not the main agent.</li>
+  <li><strong>"The AI can change MEMORY.md with its file tools."</strong> <code>PATH</code> is outside the work folder, so <code>write_file</code> and <code>edit_file</code> cannot reach it. If it is changed with a command, the SHA-256 does not match, so it is treated as a change made outside.</li>
+</ul>
+
+<h2>Try modifying it</h2>
+<ul>
+  <li><strong>Make memory candidates</strong>: When a conversation ends, have the AI read it and make memory candidates. You choose which ones to add (the Auto Memory style of Codex and Gemini CLI). Use the way <code>compact()</code> in <code>agent.py</code> calls the AI once as a model, and add items through <code>edit()</code> in <code>memory.py</code>.</li>
+  <li><strong>Change the length of one item</strong>: The limit of 200 characters per item is <code>ITEM_CHARS</code> in <code>memory.py</code>. The range for the length of the whole memory is set in the <code>"memory_chars"</code> line of <code>rudinex/limits.py</code>.</li>
+</ul>
+<p>After you modify it, run the tests with <code>uv run --offline pytest -q tests/test_memory.py</code> to check that nothing is broken.</p>
+
+<nav class="pager">
+  <a rel="prev" href="05-compact.html">← Previous: Code lesson 5 Compact</a>
+  <a href="../06-memory.html">Basic lesson: 6 Memory</a>
+  <a rel="next" class="next" href="07-skills.html">Next: Code lesson 7 Skills →</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

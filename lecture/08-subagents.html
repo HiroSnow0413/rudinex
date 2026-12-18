@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lesson 8 Sub-agents | Learn AI Agents with Rudinex</title>
+<link rel="icon" href="../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="index.html"><img src="../rudinex/web/img/logo.png" alt="">Learn AI Agents with Rudinex</a>
+  <a rel="index" href="index.html">Contents</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">Lesson 8</p>
+<h1>Sub-agents</h1>
+
+<p class="lead"><strong>A sub-agent is an agent that the main agent hands a job to. It works with a fresh context and returns only its final report to the main agent.</strong> So even if the job needs many files to be read, the main agent's context grows only by the size of the report.</p>
+
+<div class="term">
+<h3>What is a sub-agent?</h3>
+<p><strong>A sub-agent is an AI agent that the main agent calls to do one job only.</strong> The word "sub" means "below" or "second in rank". The agent that hands the job over is called the main agent. The editor screen calls it the parent.</p>
+<p>It is like asking someone to look something up for you. That person reads many documents, but what comes back to you is one page with the conclusion. The pile of documents they read never comes to your desk.</p>
+<p>Handing over a job is also a tool call (Lesson 2). The main agent uses a tool called delegate. It writes the job in task and the name of the sub-agent in agent. The sub-agent starts from the task it receives and runs the same agent loop as the main agent (Lesson 1).</p>
+</div>
+
+<h2>How a job is handed over</h2>
+<p><strong>The sub-agent receives only the text the main agent wrote in task. It cannot see the main agent's conversation.</strong> The definition of delegate also says this in the description of task: "Write all the information it needs here."</p>
+
+<figure>
+<svg class="flow" viewBox="0 0 760 310" role="img" aria-labelledby="sub-title">
+  <title id="sub-title">Diagram of the contexts of the main agent and a sub-agent. The main agent hands a task to the sub-agent with delegate. In the sub-agent's context, the task and the tool results pile up. Only the sub-agent's final reply (the report) comes back to the main agent's context.</title>
+  <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#26355e"/></marker></defs>
+  <text x="180" y="34" text-anchor="middle">Main agent's context</text>
+  <text x="580" y="34" text-anchor="middle">Sub-agent's context</text>
+  <rect class="box" x="20" y="50" width="320" height="34"/>
+  <text x="180" y="72" text-anchor="middle">Base rules, AGENTS.md, etc.</text>
+  <rect class="box" x="20" y="92" width="320" height="34"/>
+  <text x="180" y="114" text-anchor="middle">Skill list and sub-agent list</text>
+  <rect class="box" x="20" y="134" width="320" height="34"/>
+  <text x="180" y="156" text-anchor="middle">Tool definitions</text>
+  <rect class="box" x="20" y="176" width="320" height="34"/>
+  <text x="180" y="198" text-anchor="middle">Conversation (requests, replies, results)</text>
+  <rect class="box end" x="20" y="218" width="320" height="34"/>
+  <text x="180" y="240" text-anchor="middle">Result of delegate (the report)</text>
+  <rect class="box" x="420" y="50" width="320" height="34"/>
+  <text x="580" y="72" text-anchor="middle">Base rules, AGENTS.md, etc.</text>
+  <rect class="box" x="420" y="92" width="320" height="34"/>
+  <text x="580" y="114" text-anchor="middle">Sub-agent instructions</text>
+  <rect class="box" x="420" y="134" width="320" height="34"/>
+  <text x="580" y="156" text-anchor="middle">Tool definitions (only the chosen ones)</text>
+  <rect class="box" x="420" y="176" width="320" height="34"/>
+  <text x="580" y="198" text-anchor="middle">task (the job the main agent wrote)</text>
+  <rect class="box" x="420" y="218" width="320" height="34"/>
+  <text x="580" y="240" text-anchor="middle">Tool results (files read, etc.)</text>
+  <rect class="box end" x="420" y="260" width="320" height="34"/>
+  <text x="580" y="282" text-anchor="middle">Final reply (the report)</text>
+  <line class="line" x1="340" y1="193" x2="418" y2="193" marker-end="url(#arrow)"/>
+  <text class="small" x="380" y="185" text-anchor="middle">task</text>
+  <polyline class="line back" points="420,277 380,277 380,235 342,235" marker-end="url(#arrow)"/>
+  <text class="small" x="380" y="302" text-anchor="middle">report only</text>
+</svg>
+<figcaption>The dotted line is what goes back to the main agent. The files and tool results the sub-agent reads do not enter the main agent's context.</figcaption>
+</figure>
+
+<ol>
+  <li><strong>Hand over the job.</strong> The main agent returns a tool call to delegate. If agent is left out, the job goes to an unnamed sub-agent (with the same model as the main agent).</li>
+  <li><strong>Work with a fresh context.</strong> The sub-agent's conversation starts with only one thing: the task. Its step limit is 5 at first. When it reaches the limit, it returns its reply so far to the main agent with the note "(The step limit was reached, so this is the report so far.)".</li>
+  <li><strong>Return only the report.</strong> The sub-agent's final reply goes into the main agent's conversation as the result of delegate. The main agent reads it and goes on to the next step.</li>
+</ol>
+<p>A sub-agent is not given the delegate and memory tools. It cannot hand the job to another sub-agent, and it cannot write to the memory (it can read the memory).</p>
+<p><strong>Even when you hand a job over, you still pay for what the sub-agent reads. What gets smaller is the main agent's context.</strong> The main agent keeps sending the same context at every step after this. The thinner it is, the cheaper the later steps are. Tokens and cost of sub-agents are counted apart from the main agent. When a request finishes, the "Used for this request" line shows "Of which sub-agents: … tokens".</p>
+
+<h2>Named sub-agents</h2>
+<p><strong>A named sub-agent runs with its own instructions and its chosen tools and model.</strong> In one file, <code>workspace/agents/&lt;name&gt;.md</code>, you write the name, the description, the tools it can use, the model, the icon, and its instructions (its role).</p>
+<p>Usually the main agent reads only one line for each sub-agent: its name and description (in the context breakdown, this is "Sub-agent list"). Just like with skills (Lesson 7), the main agent reads the descriptions and decides who to hand the job to. The full instructions go into the sub-agent's context only when it is given a job.</p>
+<p>The sample checker reads the files of the app you made and points out mistakes. The only tools it can use are list_files, read_file and search_files, so it cannot change files.</p>
+
+<h2>See it in the room</h2>
+<p><strong>The robot at the next desk is the sub-agent. It usually sleeps, and it wakes up and works when a job paper flies to it.</strong> </p>
+<div class="poses">
+  <figure><img src="../rudinex/web/img/room/sub_sleep.png" alt="A robot sleeping at its desk"><figcaption>Sleeping (no job given)</figcaption></figure>
+  <figure><img src="../rudinex/web/img/room/sub_work.png" alt="A robot working at its desk"><figcaption>Working</figcaption></figure>
+</div>
+<figure><img src="img/08-sub-room.jpg" alt="The robot at the next desk is awake and facing its computer. Its bubble says checker: Step 1 / 5. The chat shows a line saying the job was handed to the sub-agent &quot;checker&quot;" loading="lazy">
+<figcaption>A job handed to checker. The robot at the next desk is working. The numbers in the photo are examples.</figcaption></figure>
+<p>When it is given a job, its bubble says "On it". After that, it shows the sub-agent's own step count, like "Step 1 / 5". For a named sub-agent, the bubble has its name and icon ("checker: Step 2 / 5"). When it uses a tool, an icon flies from the toolbox to the sub-agent. When it finishes, the report paper goes back to the desk, the bubble says "Reported", and it sleeps again.</p>
+<p>In the chat, lines with a robot mark show "Handed to the sub-agent "checker": …" and "Report from the sub-agent: …". If you press the word "sub-agent" in the chat, the same explanation opens as when you press the robot at the next desk. When the sub-agent writes a file or runs a command, the approval bubble appears above the robot at the next desk.</p>
+
+<h2>Try it</h2>
+
+<div class="step">
+<h3>STEP 1  Look inside checker, and at what the main agent receives</h3>
+<p class="why">You check that what the main agent reads (one line in the list) is different from what the sub-agent receives (the full instructions).</p>
+<p>Press <span class="button">Sub-agents</span> at the top of the screen and choose checker in the list on the left. Check that only three tools are checked in "Tools it can use", and that "Model" is "Same model as parent".</p>
+<p>Under "What the AI receives", you see "One line in the sub-agent list the parent receives:" and then "- checker: Reads the files of the app you made and points out mistakes and unclear parts. …". Below that, you see the order of the system prompt that checker receives when it is given a job (base rules → AGENTS.md → memory (if any) → the instructions below; if use_skill is checked, the skill list also comes before the instructions), and its tools and model.</p>
+</div>
+
+<div class="step">
+<h3>STEP 2  Make a sub-agent with fewer tools</h3>
+<p class="why">You check that by choosing which tools to give, you decide what a sub-agent can do.</p>
+<p>Press <span class="button">+ New</span>. Enter <code>explainer</code> as the name, and "Reads the files of the app you made and explains, for someone new to it, what each file does. Does not change files." as the description. In "Tools it can use", uncheck the tools and leave only list_files and read_file. In "Instructions (role)", write this:</p>
+<pre><code>You explain the app that was made to someone new to it.
+1. Use list_files to check the files in the work folder.
+2. Read the files with read_file.
+3. For each file, report in one line what it does.
+Do not change files.</code></pre>
+<p>When "Tools: list_files, read_file. Model: Same as parent." appears under "What the AI receives", press <span class="button">Save</span> and close the editor.</p>
+</div>
+
+<div class="step">
+<h3>STEP 3  Watch a job being handed over</h3>
+<p class="why">In the room and the chat, you follow how the main agent reads the descriptions, chooses a sub-agent, writes the task and hands it over.</p>
+<p>In "Work folder", choose <code>weather</code>, which you made in Lesson 1 (a folder with another app is fine too). Send "Have the explainer explain what the files in this folder do".</p>
+<p>The robot at the next desk wakes up, and its bubble shows the name explainer and the step count. In the chat, after "Handed to the sub-agent "explainer":", you see the text the main agent wrote in task. Read how much detail the main agent wrote. When the report comes back, the main agent reads it and writes its reply to you.</p>
+</div>
+
+<div class="step">
+<h3>STEP 4  Compare the two contexts</h3>
+<p class="why">You see with your own eyes that what the sub-agent read is not in the main agent's context.</p>
+<p>Press the robot at the next desk. The panel shows the context the sub-agent last sent to the model. Under "What is being sent to the AI", you find "Instructions for sub-agent explainer", the task the main agent wrote (named "Request from the person"), and the contents of the file it read ("Tool result (read_file)").</p>
+<figure><img src="img/08-sub.png" alt="The sub-agent panel. The breakdown bar shows base rules, AGENTS.md, sub-agent instructions, tool definitions, request from the person, AI reply and tool result. Below are the report and the task handed over" loading="lazy">
+<figcaption>The panel after handing a job to checker and pressing the robot at the next desk. The contents of "Request from the person" are the task the main agent wrote. The numbers in the photo are examples.</figcaption></figure>
+<p>Next, press the stack of papers. This is the main agent's context. "Tool result (delegate)" has only the text of the report, and not the contents of the files explainer read. Compare the total tokens of the two as well.</p>
+</div>
+
+<h2>In other agents</h2>
+<p><strong>Claude Code, Codex and Gemini CLI also have sub-agents.</strong> In all of them, a sub-agent works in its own context and returns the result to the main agent. Named sub-agents are Markdown files in <code>.claude/agents/</code> for Claude Code and in <code>.gemini/agents/</code> for Gemini CLI. For Codex, they are TOML files (TOML is one way of writing settings) in <code>.codex/agents/</code>.</p>
+<p>The file form in Rudinex is the same as Claude Code's sub-agents. If you put a Claude Code file in <code>workspace/agents/</code>, you can use it as it is. Read the tool names as Rudinex tools (Read is read_file, Bash is run_command, and so on). Tools that Rudinex does not have, and models you cannot choose, are not used.</p>
+
+<h2>Check your understanding</h2>
+<p>1. Why does the main agent's context not grow when it hands a job to a sub-agent?</p>
+<details class="answer"><summary>Answer</summary>
+<p>Because only the sub-agent's final reply (the report) goes into the main agent's conversation. The files and tool results the sub-agent reads go only into the sub-agent's context, and are not passed to the main agent.</p>
+</details>
+<p>2. The main agent handed over a job with only "Fix the file from before" in task. What goes wrong?</p>
+<details class="answer"><summary>Answer</summary>
+<p>The sub-agent cannot see the main agent's conversation, so it does not know which file "the file from before" is. The task must include everything needed, such as the file name and what to fix.</p>
+</details>
+<p>3. Why is it good that explainer was not given write_file?</p>
+<details class="answer"><summary>Answer</summary>
+<p>Because a sub-agent whose job is to explain does not need to write files. It cannot use a tool it was not given, so it cannot change a file by mistake while explaining. checker follows the same idea: fixing is the main agent's job.</p>
+</details>
+
+<div class="more">
+<h3>One step further</h3>
+<p>Open explainer with <span class="button">Sub-agents</span>, set "Model" to a model different from the main agent's (for example, <code>gemini-3.5-flash-lite</code>), and save. Send the same request as in STEP 3, and compare the cost in "Of which sub-agents". From the contents of the report, check whether a cheaper model is good enough for a job that only reads and explains.</p>
+</div>
+
+<p class="code-link">Want to see the code? In <a href="code/08-subagents.html">code lesson 8</a>, you read the parts of Rudinex's source code where the main agent hands a job to a sub-agent and where the sub-agent files are read.</p>
+
+<nav class="pager">
+  <a rel="prev" href="07-skills.html">← Previous: 7 Skills</a>
+  <a class="next" rel="next" href="09-mcp.html">Next: 9 MCP →</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

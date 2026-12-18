@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lesson 2 Tools | Learn AI Agents with Rudinex</title>
+<link rel="icon" href="../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="index.html"><img src="../rudinex/web/img/logo.png" alt="">Learn AI Agents with Rudinex</a>
+  <a rel="index" href="index.html">Contents</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">Lesson 2</p>
+<h1>Tools</h1>
+
+<p class="lead"><strong>The model does not touch files by itself. It only replies "I want to use this tool with these arguments", and Rudinex is what really reads and writes the files.</strong> The tools the model can use are decided by the tool definitions that Rudinex gives it.</p>
+
+<div class="term">
+<h3>What is a tool?</h3>
+<p><strong>A tool is a function the AI uses to read and write files, run commands and so on.</strong> In everyday English, a tool is something you hold in your hand to do work, like a hammer.</p>
+<p>Think of someone teaching cooking over the phone. The teacher cannot reach the kitchen, so they ask, "Take two eggs out of the fridge." The person in the kitchen takes out the eggs and answers, "Done. One was broken." The model is the teacher on the other end of the phone, and Rudinex is the person in the kitchen.</p>
+<p>The reply the model returns, "I want to use this tool with these arguments", is called a <strong>tool call</strong>. API documents also call it function calling. <strong>Arguments</strong> are the values given to a tool. For a tool that reads a file, the argument is the location of the file to read.</p>
+<p>In this lesson, you look in detail at the part of the loop diagram in lesson 1 labeled "② Rudinex runs the tool".</p>
+</div>
+
+<h2>One round trip of a tool call</h2>
+<p><strong>The model returns only the tool's name and the arguments. Running the tool and returning the result to the model is Rudinex's job.</strong> </p>
+
+<figure>
+<svg class="flow" viewBox="0 0 650 220" role="img" aria-labelledby="call-title">
+  <title id="call-title">A diagram of a tool call. The model returns to Rudinex the tool call "read_file, with path index.html". Rudinex reads the file and returns its contents to the model as the tool result.</title>
+  <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#26355e"/></marker></defs>
+  <text x="205" y="38" text-anchor="middle">① Tool call</text>
+  <text class="small" x="205" y="60" text-anchor="middle">read_file (path: index.html)</text>
+  <text x="445" y="38" text-anchor="middle">② Run it</text>
+  <rect class="box end" x="10" y="80" width="150" height="60"/>
+  <text x="85" y="115" text-anchor="middle">Model</text>
+  <rect class="box" x="250" y="80" width="150" height="60"/>
+  <text x="325" y="115" text-anchor="middle">Rudinex</text>
+  <rect class="box end" x="490" y="80" width="150" height="60"/>
+  <text x="565" y="115" text-anchor="middle">Work folder</text>
+  <line class="line" x1="160" y1="95" x2="248" y2="95" marker-end="url(#arrow)"/>
+  <line class="line" x1="400" y1="95" x2="488" y2="95" marker-end="url(#arrow)"/>
+  <line class="line back" x1="490" y1="125" x2="402" y2="125" marker-end="url(#arrow)"/>
+  <line class="line back" x1="250" y1="125" x2="162" y2="125" marker-end="url(#arrow)"/>
+  <text x="205" y="175" text-anchor="middle">③ Tool result</text>
+  <text class="small" x="205" y="197" text-anchor="middle">File contents or command output</text>
+</svg>
+<figcaption>The model does only ①. Rudinex does ② and ③. When ③ comes back, Rudinex calls the model again in the next step.</figcaption>
+</figure>
+
+<p>The result is returned as text even when something goes wrong. For example, if the file it tried to read does not exist, the model gets text that starts with "Error: …". The model reads it and thinks of the next move, such as looking for another file.</p>
+
+<h2>Tool definitions</h2>
+<p><strong>Which tools the model can use is decided by the tool definitions.</strong> A tool definition gives a tool's name, description and arguments. Rudinex sends the definitions to the model with the conversation at every step.</p>
+<p>The model reads the descriptions and decides which tool to use. A tool that is not in the definitions does not exist for the model. If the model calls a tool that was not given to it, Rudinex does not run it, and returns "Error: … is not one of the tools given, so it cannot be used." as the result.</p>
+<p>Rudinex has 9 tools from the start. The 6 that handle files and commands (list_files, search_files, read_file, edit_file, write_file, run_command) are shown in "See it in the room" below. Later lessons cover the other 3 (memory in lesson 6, use_skill in lesson 7, delegate in lesson 8).</p>
+
+<h2>Approving writes and commands</h2>
+<p><strong>The tools that write files and the tool that runs commands wait for your approval before they run.</strong> The tools that only read (list_files, search_files, read_file) run without asking.</p>
+<p>When the AI tries to write a file, the robot raises its hand, and a "Rewrite this file?" card ("Create this file?" for a new file) appears in the speech bubble above its head and in the chat. Open "See the changes" to read which lines change and how (the diff). After reading it, press <span class="button">Allow</span> or <span class="button">Deny</span>. For a command, the card says "Run this command?" and shows the command to run.</p>
+<figure><img src="img/02-diff.png" alt="The &quot;Rewrite this file?&quot; card. A diff of app.js with one red line and one green line. Below it are the Allow, Deny and Allow all buttons" loading="lazy">
+<figcaption>The card with "See the changes" open (an example that rewrites one line of app.js). Red is a line that is removed, and green is a line that is added.</figcaption></figure>
+<p>If you deny it, the text "The user declined the write." goes back to the model as the tool result. Lesson 4 looks in detail at how approval works and what it still cannot prevent.</p>
+
+<h2>See it in the room</h2>
+<p><strong>When the AI uses a tool, the lid of the toolbox opens, and the icon of that tool flies to the robot's hand.</strong> The speech bubble above the robot's head shows the tool's name.</p>
+<div class="poses">
+  <figure><img src="../rudinex/web/img/room/toolbox_closed.png" alt="A toolbox with the lid closed"><figcaption>Normally</figcaption></figure>
+  <figure><img src="../rudinex/web/img/room/toolbox_open.png" alt="A toolbox with the lid open"><figcaption>Using a tool</figcaption></figure>
+</div>
+<p>The icon that flies tells you which tool it is.</p>
+<div class="poses">
+  <figure><img src="../rudinex/web/img/icons/folder.png" alt="A folder"><figcaption>list_files<br>See a list of files</figcaption></figure>
+  <figure><img src="../rudinex/web/img/icons/magnifier.png" alt="A magnifying glass"><figcaption>search_files<br>Search inside files</figcaption></figure>
+  <figure><img src="../rudinex/web/img/icons/scroll.png" alt="A scroll"><figcaption>read_file<br>Read a file</figcaption></figure>
+  <figure><img src="../rudinex/web/img/icons/scissors.png" alt="Scissors"><figcaption>edit_file<br>Rewrite part of a file</figcaption></figure>
+  <figure><img src="../rudinex/web/img/icons/pencil.png" alt="A pencil"><figcaption>write_file<br>Write a whole file</figcaption></figure>
+  <figure><img src="../rudinex/web/img/icons/terminal.png" alt="A terminal screen"><figcaption>run_command<br>Run a command</figcaption></figure>
+</div>
+<p>The chat shows lines with a gear mark, like "Use a tool: read_file (index.html)". Press the toolbox, and the panel shows the <span class="button">Edit tools</span> button, the tool limits (such as the length of a result), and the record of tools used, newest first. Open a record to read the tool result that Rudinex returned to the model.</p>
+<figure><img src="img/02-tool-room.jpg" alt="The room right after asking for a list of files. The lid of the toolbox is open, the robot holds a wrench, and a folder icon is flying near the desk. The label at the top says list_files" loading="lazy">
+<figcaption>Right after asking "Read the files in this folder and …". The list_files icon (a folder) flies from the toolbox to the robot. The numbers in the photo are examples.</figcaption></figure>
+<figure><img src="img/02-toolbox.png" alt="The toolbox panel. The Edit tools button, the list of tool limits, and at the bottom the record of tools used (read_file and list_files)" loading="lazy">
+<figcaption>The panel after pressing the toolbox. At the very bottom is the record of tools used in this conversation.</figcaption></figure>
+
+<h2>Try it</h2>
+
+<div class="step">
+<h3>STEP 1  Look at a tool call</h3>
+<p class="why">You check that the model returns only the tool's name and arguments, and that Rudinex is what returns the result.</p>
+<p>In "Work folder" above the chat, choose <code>weather</code>, which you made in lesson 1. Send "Read the files in this folder and tell me in one sentence what the app is".</p>
+<p>The AI usually first looks at the list of files with list_files (the folder), then reads files with read_file (the scroll). Follow the gear lines in the chat to see which tools it used and which files it read.</p>
+<p>When it is done, press the toolbox. The record lists lines like <code>read_file({"path":"index.html"})</code>. This is what is inside a tool call, and <code>path</code> is the argument. The part inside <code>{ }</code> is JSON, a fixed way of writing data that lists "name: value" pairs. Open a line to see the file contents that Rudinex returned to the model.</p>
+</div>
+
+<div class="step">
+<h3>STEP 2  Have one place fixed</h3>
+<p class="why">You watch edit_file, which rewrites only part of a file, and the flow of approving a write.</p>
+<p>In the same <code>weather</code>, send "Change the heading on the screen to 'Today's weather'". The AI uses edit_file (before that, it may read the current contents again with read_file). The scissors icon flies, and the chat shows a line like "Use a tool: edit_file (part of index.html)".</p>
+<p>When the robot raises its hand, open "See the changes" on the card. Red lines are removed, and green lines are added. Check that only one line changes, then press <span class="button">Allow</span>.</p>
+<p>When the write is done, the chat shows "Wrote a file: …" and <span class="button">Open</span>. Press <span class="button">Open</span> to show the app in the browser, and check that the heading changed.</p>
+<p>Sometimes the AI rewrites the whole file with write_file (the pencil). If it does, compare how much bigger the diff gets.</p>
+</div>
+
+<div class="step">
+<h3>STEP 3  Choose what part to read</h3>
+<p class="why">You see that reading only what is needed makes the tool result shorter. Tool results pile up in what is sent to the model every time after this (lesson 3).</p>
+<p>From the list_files result in STEP 1, choose one <code>.js</code> or <code>.html</code> file that looks longer than 50 lines. Here we use <code>app.js</code>.</p>
+<p>Send "Read only lines 1-50 of app.js and tell me what it does". The chat shows "Use a tool: read_file (app.js lines 1–50)". When a range is chosen, the end of the result has a line like "lines 1 to 50 of 120".</p>
+<p>Then send "Read all of app.js and tell me what it does".</p>
+<p>When it is done, press the stack of papers on the desk, and compare the two "Tool result (read_file)" items under "What is being sent to the AI". The "(… characters)" at the end of each heading is the length of that result.</p>
+</div>
+
+<div class="step">
+<h3>STEP 4  Turn run_command off</h3>
+<p class="why">You check that the tools the AI can use are decided by the tool definitions it is given.</p>
+<p>Press <span class="button">Tools</span> at the top of the screen. Choose run_command in the list on the left, uncheck "Give to the AI" and press <span class="button">Save</span>. The name in the list becomes "run_command (off)", and under "What the AI receives" it says "It is off, so the AI does not receive this definition (it cannot use this tool)." Press <span class="button">Close</span> to close it.</p>
+<p>Make <code>sum</code> with "+ New folder…", and send "Make a Python file that adds up the numbers from 1 to 100, run it and tell me the answer". The AI can write the file, but it cannot run it. Read what it says in its reply.</p>
+<p>Next, check "Give to the AI" for run_command again and save, then ask for the same thing in a new folder <code>sum2</code>. This time, a "Run this command?" card should appear.</p>
+<p>Turning tools on and off is kept in <code>workspace/tools/builtin.json</code>, and it does not go back when you restart. At the end, check that run_command is on.</p>
+</div>
+
+<h2>In other agents</h2>
+<p><strong>Claude Code, Codex and Gemini CLI also run on tool calls.</strong> The APIs of OpenAI, Google and Anthropic all have a way to give tool definitions and receive tool calls, called function calling or tool use.</p>
+<p>Tool names differ from agent to agent. Claude Code's Read, Edit and Bash match Rudinex's read_file, edit_file and run_command. Rudinex's edit_file has the same form as Claude Code's Edit: "replace this text with this text". Gemini CLI has tools named read_file, write_file and run_shell_command.</p>
+<p>All three also have a way to ask a person before writing a file or running a command. How much they ask can be changed in the settings.</p>
+
+<h2>Check your understanding</h2>
+<p>1. The model replied "I want to use read_file, with path index.html". Who actually reads the file?</p>
+<details class="answer"><summary>Answer</summary>
+<p>Rudinex. The model only returned a tool call. Rudinex reads the file and returns its contents to the model as the tool result.</p>
+</details>
+<p>2. Why can the AI no longer use commands when you turn run_command off in [Tools]?</p>
+<details class="answer"><summary>Answer</summary>
+<p>Because the definition of run_command no longer reaches the model, so the model does not know the tool exists. If the model still calls run_command, Rudinex does not run it and returns an error saying it "is not one of the tools given, so it cannot be used".</p>
+</details>
+<p>3. To fix just one line, why is edit_file better than write_file?</p>
+<details class="answer"><summary>Answer</summary>
+<p>write_file writes the whole file again, so the AI's reply gets long and costs more, and it may also get unrelated lines wrong. edit_file writes only the part that changes, so the reply is short, and the diff at approval is small and easy to read.</p>
+</details>
+
+<div class="more">
+<h3>One step further</h3>
+<p>Make a tool yourself. Press <span class="button">Tools</span> at the top of the screen, press <span class="button">+ New</span>, and write the following.</p>
+<ul>
+  <li>Name: <code>count-lines</code></li>
+  <li>Description: Counts the lines in a file.</li>
+  <li>Arguments: <code>path: the file to count</code></li>
+  <li>Command template: <code>wc -l {path}</code></li>
+</ul>
+<p>As you write, what is under "What the AI receives" changes. This is the tool definition that reaches the model. After you press <span class="button">Save</span>, send "How many lines does index.html have?" in <code>weather</code>. If the AI chooses count-lines, the "Run this command?" card shows the tool's name and the command with <code>{path}</code> replaced by the value the AI passed.</p>
+<p>Windows has no <code>wc</code>, so the AI gets "Error: the program wc was not found." Watch what the AI does next after reading that error.</p>
+</div>
+
+<p class="code-link">Want to see the code? In <a href="code/02-tools.html">code lesson 2</a>, you read the tool definitions, and the part that receives a tool call and runs the tool, in the Rudinex source code.</p>
+
+<nav class="pager">
+  <a rel="prev" href="01-agent-loop.html">← Previous: 1 Agent loop</a>
+  <a class="next" rel="next" href="03-context.html">Next: 3 Context →</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

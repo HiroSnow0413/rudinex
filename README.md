@@ -8,7 +8,7 @@ An AI coding agent for learning, which you can use while watching what goes on i
 
 (The screen is an example.)
 
-**Lessons**: learn the parts of an AI agent one at a time while running Rudinex. → [Learn AI agents with Rudinex](https://hirosnow0413.github.io/rudinex/lecture_JP/) (in Japanese for now; the English version is in progress. No Python needed.)
+**Lessons**: learn the parts of an AI agent one at a time while running Rudinex. → [Learn AI Agents with Rudinex](https://hirosnow0413.github.io/rudinex/lecture/) (no Python needed. Also in Japanese: [the Japanese version](https://hirosnow0413.github.io/rudinex/lecture_JP/))
 
 ## What is Rudinex
 

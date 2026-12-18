@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lesson 7 Skills | Learn AI Agents with Rudinex</title>
+<link rel="icon" href="../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="index.html"><img src="../rudinex/web/img/logo.png" alt="">Learn AI Agents with Rudinex</a>
+  <a rel="index" href="index.html">Contents</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">Lesson 7</p>
+<h1>Skills</h1>
+
+<p class="lead"><strong>A skill is a file that describes the steps of a job. Usually the AI reads only one line for each skill: its name and description. The AI loads the steps (the body) only when it decides it needs them.</strong> So when you add skills, the context grows by only one line for each skill.</p>
+
+<div class="term">
+<h3>What is a skill?</h3>
+<p><strong>A skill is a set of steps for the AI, kept together in one folder.</strong> In everyday English, a skill is something you know how to do well. You write the name, the description and the steps in a file called SKILL.md inside the folder.</p>
+<p>Think of cookbooks on a bookshelf. The spine of each book tells you what the book is about. When you cook, you open only the one book you need for today's dish.</p>
+<p>As you saw in Lesson 3, everything in the context is sent to the model every time, and you pay each time. The memory (Lesson 6) was sent in full every time. A skill usually sends only one line. Its body is sent only after the AI loads it with a tool called use_skill. Showing only a table of contents at first and opening only the parts you need is called progressive disclosure.</p>
+</div>
+
+<h2>What to write in SKILL.md</h2>
+<p><strong>The AI reads the description and decides whether to use the skill. So the description says what the skill is for and when to use it.</strong> The AI cannot see the body before it loads it.</p>
+<div class="table">
+<table>
+  <tr><th>Part</th><th>What to write</th><th>When it reaches the AI</th></tr>
+  <tr><td>Name (name)</td><td>Lowercase letters, digits and hyphens. It becomes the folder name (example: plan)</td><td>Every time (one line in the skill list)</td></tr>
+  <tr><td>Description (description)</td><td>What the skill is for, and for which requests to use it</td><td>Every time (one line in the skill list)</td></tr>
+  <tr><td>Body</td><td>The steps (Markdown)</td><td>Only when the AI loads it with use_skill</td></tr>
+</table>
+</div>
+<p>You can also put reference files in the folder. The AI can read them with the file argument of use_skill. It cannot change them.</p>
+
+<h2>See it in the room</h2>
+<p><strong>The bookshelf is the skills. When the AI loads a skill, the skill's icon flies from the bookshelf to the desk.</strong> </p>
+<figure><img src="img/07-skill-fly.jpg" alt="Above the bookshelf, a bubble says Loading &quot;weather-app&quot;. A yellow book icon is flying from the bookshelf to the desk. The chat shows a line saying the skill was loaded" loading="lazy">
+<figcaption>Just after sending "Make a weather app". The weather-app icon (a yellow book) is flying from the bookshelf to the desk. The numbers in the photo are examples.</figcaption></figure>
+<p>Rudinex comes with four sample skills. When one is loaded, its icon flies:</p>
+<div class="poses">
+  <figure><img src="../rudinex/web/img/icons/scroll.png" alt="A scroll"><figcaption>plan: a light plan before you start building</figcaption></figure>
+  <figure><img src="../rudinex/web/img/icons/book-blue.png" alt="A blue book"><figcaption>commit-message: how to write a git commit message (the note you attach when you record a change)</figcaption></figure>
+  <figure><img src="../rudinex/web/img/icons/book-yellow.png" alt="A yellow book"><figcaption>weather-app: how to build a weather app</figcaption></figure>
+  <figure><img src="../rudinex/web/img/icons/book-green.png" alt="A green book"><figcaption>todo-app: how to build a ToDo app</figcaption></figure>
+</div>
+<p>When you press the bookshelf, the panel shows the skill list that the AI receives every time, and the skills loaded in this conversation (name and number of characters). Press <span class="button">Edit skills</span> to open the editor.</p>
+<p>When a skill is loaded, the chat shows a line like "Loaded the skill "plan" (… characters are added to the context)". When you press the stack of papers (the context), the breakdown has a new yellow part, "Loaded skill".</p>
+
+<h2>Try it</h2>
+
+<div class="step">
+<h3>STEP 1  Look at the list the AI receives every time</h3>
+<p class="why">You check that before it loads a body, the AI knows only the names and descriptions.</p>
+<p>Press the bookshelf. After "Skills you can use (load the body with use_skill when it is needed):", the four skills are listed, one per line. This is all the skill information the AI receives with each request. If nothing is shown, send any request and press the bookshelf again.</p>
+</div>
+
+<div class="step">
+<h3>STEP 2  Watch plan being loaded</h3>
+<p class="why">You see that when a request matches a description, the AI loads the body by itself and follows its steps.</p>
+<p>In "Work folder" above the chat, choose "+ New folder…" and make a folder named <code>books</code>. Send "Make a reading log app".</p>
+<p>The description of plan says "Use before starting to build a new app or feature." The AI reads this and loads plan. The scroll icon flies from the bookshelf to the desk, and the chat shows how many characters were loaded. If plan is not loaded, add "Make a plan first" and send again.</p>
+<p>The AI shows a plan and stops there. Check that "Question" (things only you know, up to 2) and "What I decided" (things the AI decided, each with a reason) are separate. They are separate because the body of plan has a step that says so. When an approval to write TODO.md appears, press <span class="button">Allow</span> (TODO.md is covered in Lesson 10).</p>
+</div>
+
+<div class="step">
+<h3>STEP 3  Compare "up to you" with changing one decision</h3>
+<p class="why">You check that if you fix a decision before building starts, nothing has to be built again. This is why the steps of plan split the work between the person and the AI.</p>
+<p>In <code>books</code>, send "Up to you". The AI starts building with the recommended choices. It asks for approval each time it writes a file, so press <span class="button">Allow</span> to go on.</p>
+<p>Next, make a new folder <code>books2</code> and send the same "Make a reading log app". When the plan appears, send your answer to "Question" (for example, <code>1A</code>), then pick one item from "What I decided" and add "but change X to Y". If "Question" says "None", send only "Change X to Y".</p>
+<p>Show the two apps in your browser with <span class="button">Open</span> in the chat and compare them. When the AI finishes, it tells you what it changed from the plan. That is also a step in plan.</p>
+</div>
+
+<div class="step">
+<h3>STEP 4  Make your own skill</h3>
+<p class="why">With a skill you wrote yourself, you check that the description decides when the skill is loaded, and the body decides how the AI works.</p>
+<p>Press <span class="button">Skills</span> at the top of the screen, then press <span class="button">+ New</span>. Enter <code>haiku</code> as the name, and "Use when writing a haiku. Always load this when asked for a haiku." as the description. Write this in the body:</p>
+<pre><code>1. Choose one season word.
+2. Write it in three lines of 5, 7 and 5 syllables.
+3. Under the haiku, add one line: "Season word: ... (season)".</code></pre>
+<p>While you write, "What the AI receives" shows the line "- haiku: Use when writing a haiku. …". Below it, you see "The body (… characters) reaches the AI only when it loads it with use_skill." Press <span class="button">Save</span> and close the editor.</p>
+<p>Send "Write one autumn haiku". If a book icon flies from the bookshelf to the desk and the reply ends with the season word line, the steps in the body worked. If the skill is not loaded, rewrite the description and send again.</p>
+</div>
+
+<h2>In other agents</h2>
+<p><strong>Claude Code, Codex and Gemini CLI also read skills in the same SKILL.md form.</strong> This form is an open standard called Agent Skills (<a href="https://agentskills.io">agentskills.io</a>), and Rudinex follows it too. They also keep only the name and description at first, and read the body when they decide to use the skill.</p>
+<p>So if you put a skill folder made for another agent in <code>workspace/skills/</code>, you can use it in Rudinex too. Read a skill from someone else before you put it there. The body becomes steps that the AI follows.</p>
+
+<h2>Check your understanding</h2>
+<p>1. Why does the context not grow much even if you have 10 skills?</p>
+<details class="answer"><summary>Answer</summary>
+<p>Because usually the AI receives only one line for each skill: its name and description. The body of a skill is added only when the AI loads it with use_skill.</p>
+</details>
+<p>2. A skill you made is not loaded, even when you ask. What do you fix first?</p>
+<details class="answer"><summary>Answer</summary>
+<p>The description. The AI reads only the description to decide whether to use the skill. Write clearly what the skill is for and for which requests to use it. However much you fix the body, the AI cannot see it before it loads it.</p>
+</details>
+<p>3. When the AI tries to write a file inside <code>skills/</code>, you are asked for approval even during [Allow all]. Why?</p>
+<details class="answer"><summary>Answer</summary>
+<p>Because the AI later reads a skill as steps and follows them. If an instruction hidden in a tool result made the AI rewrite a skill, the AI would behave differently in the next conversations too. So the guardrails (Lesson 4) treat writing to <code>skills/</code> as dangerous and ask you every time.</p>
+</details>
+
+<div class="more">
+<h3>One step further</h3>
+<p>Change the description of haiku to just one word, "memo", and save. Press <span class="button">Reset chat</span> (the body is still in the previous conversation), then send "Write one autumn haiku" again. Compare whether the skill is loaded and whether the reply has the season word line. You will see that the description is the way into a skill.</p>
+</div>
+
+<p class="code-link">Want to see the code? In <a href="code/07-skills.html">code lesson 7</a>, you read the parts of Rudinex's source code that make the skill list and that load a body with use_skill.</p>
+
+<nav class="pager">
+  <a rel="prev" href="06-memory.html">← Previous: 6 Memory</a>
+  <a class="next" rel="next" href="08-subagents.html">Next: 8 Sub-agents →</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

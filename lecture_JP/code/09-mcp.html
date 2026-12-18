@@ -135,7 +135,7 @@ def main() -&gt; None:
 <ul>
   <li><strong>「MCP のツールは、別の仕組みで AI に渡している」</strong>：<code>run_agent()</code> は、<code>mcp.declarations()</code> の定義を、ほかのツールの定義と同じリストに足して渡します。AI から見た違いは、名前と注意書きだけです。</li>
   <li><strong>「柵が、サーバーの中で何をしているかを見張っている」</strong>：Rudinex が見られるのは、送る引数と、返ってきた結果だけです。<code>Stdio</code> はサーバーを空のフォルダで動かしますが、プログラムはあなたの権限で動くので、ほかの場所のファイルも読めます。</li>
-  <li><strong>「サーバーには、Rudinex と同じ環境変数が渡る」</strong>：渡すのは、<code>mcp.py</code> の <code>ENV_NAMES</code> に並べた名前（<code>PATH</code>、<code>HOME</code> など）と、あなたが「渡すキー」に書いたものだけです。Rudinex の API キーを、そのまま渡すことはしません。</li>
+  <li><strong>「サーバーには、Rudinex と同じ環境変数が渡る」</strong>：渡すのは、<code>mcp.py</code> の <code>ENV_NAMES</code> に並べた名前（<code>PATH</code>、<code>HOME</code> など）と、Rudinex の言語（<code>RUDINEX_LANG</code>。サンプルのサーバーは、これを見て説明と結果を日本語か English にします）と、あなたが「渡すキー」に書いたものだけです。Rudinex の API キーを、そのまま渡すことはしません。</li>
 </ul>
 
 <h2>改造してみよう</h2>

@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Code lesson 2 Tools | Learn AI Agents with Rudinex</title>
+<link rel="icon" href="../../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="../index.html"><img src="../../rudinex/web/img/logo.png" alt="">Learn AI Agents with Rudinex</a>
+  <a rel="index" href="../index.html">Contents</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">Code lesson 2 (advanced)</p>
+<h1>Tools in code</h1>
+
+<p class="lead"><strong>The tool definitions you saw in basic lesson 2 are a list called <code>DECLARATIONS</code> in <code>rudinex/tools.py</code>.</strong> <code>call_model()</code> in <code>rudinex/brain.py</code> sends the definitions to the model, and <code>run_tool()</code> in <code>rudinex/tools.py</code> takes a tool call and runs the tool. Read <a href="../02-tools.html">basic lesson 2</a> and <a href="01-agent-loop.html">code lesson 1</a> before you go on.</p>
+
+<h2>Files and functions to read</h2>
+<div class="table">
+<table>
+<thead><tr><th>File</th><th>Function</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>rudinex/tools.py</code></td><td><code>DECLARATIONS</code></td><td>The definitions of the 9 built-in tools. A list with each tool's name, description and argument shape</td></tr>
+<tr><td><code>rudinex/tools.py</code></td><td><code>declarations()</code></td><td>Applies the [Tools] settings on top and makes the list of definitions given to the model. Tools that are off are left out</td></tr>
+<tr><td><code>rudinex/brain.py</code></td><td><code>call_model()</code></td><td>Moves the definitions into Gemini's format and sends them, then takes the tool calls out of the reply</td></tr>
+<tr><td><code>rudinex/tools.py</code></td><td><code>run_tool()</code></td><td>Picks a function by the tool's name, runs it, and returns the result as a string</td></tr>
+<tr><td><code>rudinex/tools.py</code></td><td><code>edit_file()</code></td><td>Replaces <code>old_text</code> with <code>new_text</code>. Writes only when it matches exactly one place</td></tr>
+<tr><td><code>rudinex/parts.py</code></td><td><code>load_custom_tools()</code>, <code>check_template()</code></td><td>Reads the command tools made in [Tools] from the JSON files in <code>workspace/tools/</code>, and checks the template rules</td></tr>
+<tr><td><code>rudinex/tools.py</code></td><td><code>run_custom_tool()</code></td><td>Runs a command tool. Replaces words such as <code>{path}</code> with the values the AI gave</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>Tool definitions</h2>
+<p><strong>A tool definition is a dictionary with three things: a name (<code>name</code>), a description (<code>description</code>), and the shape of the arguments (<code>parameters</code>).</strong> The shape of the arguments is written in JSON Schema (a way to describe the shape of JSON data), so the same definition can be given to both Gemini and OpenAI. Below are the definition of read_file and <code>declarations()</code>, which gathers the definitions and makes the list given to the model. The descriptions in <code>DECLARATIONS</code> are written in Japanese; in English, Rudinex sends the English descriptions in <code>DECLARATIONS_EN</code> instead (see the table below).</p>
+<pre data-file="rudinex/tools.py"><code>DECLARATIONS = [
+    ...
+    {
+        "name": "read_file",
+        "description": "作業フォルダの中のファイルを読んで、中身を返す。長いファイルは途中で止まり、どこまで読んだかと続きの読み方が最後に書いてある。",
+        "parameters": _params(
+            {
+                "path": _text("読むファイルのパス（作業フォルダからの相対パス）"),
+                "start_line": _int("ここから読む行の番号（1 から数える）。省略すると最初から。"),
+                "end_line": _int("ここまで読む行の番号（この行も読む）。省略すると最後まで。"),
+            },
+            ["path"],
+        ),
+    },
+    ...
+]
+...
+def declarations(root: Path) -> list[dict]:
+    ...
+    overrides = load_builtin(root)
+    out = []
+    for d in map(in_lang, DECLARATIONS):
+        change = overrides.get(d["name"], {})
+        if change.get("enabled") is not False:
+            out.append({**d, "description": change.get("description", d["description"])})
+    out += [custom_declaration(name, tool) for name, tool in custom_tools(root).items()]
+    return out</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>Part</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>"name": "read_file"</code></td><td>The tool's name. The model returns tool calls with this name</td></tr>
+<tr><td><code>"description"</code></td><td>The tool's description. The model reads it to decide which tool to use. For a built-in tool, this is the only text you can rewrite in [Tools]</td></tr>
+<tr><td><code>_params(...)</code>, <code>_text(...)</code>, <code>_int(...)</code></td><td>Small functions that make JSON Schema. <code>_params</code> returns the shape <code>{"type": "object", "properties": …, "required": …}</code></td></tr>
+<tr><td><code>["path"]</code></td><td>The arguments that cannot be left out (<code>required</code>). <code>start_line</code> and <code>end_line</code> can be left out</td></tr>
+<tr><td><code>load_builtin(root)</code></td><td>Reads <code>workspace/tools/builtin.json</code>. Only what you changed in [Tools] is written there</td></tr>
+<tr><td><code>map(in_lang, DECLARATIONS)</code></td><td>When the screen language is English, swaps in the English descriptions (<code>DECLARATIONS_EN</code>). So in English, Rudinex sends the descriptions in <code>DECLARATIONS_EN</code></td></tr>
+<tr><td><code>change.get("enabled") is not False</code></td><td>A tool you turned off is not put in <code>out</code>. It does not reach the model, so for the model it does not exist (STEP 4 of basic lesson 2)</td></tr>
+<tr><td><code>custom_declaration(...)</code></td><td>The definition of a command tool made in [Tools]. Every argument is text, and none can be left out</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>Give the definitions and receive tool calls</h2>
+<p><strong>At every step, the list of definitions is sent as the <code>tools</code> of <code>call_model()</code>, and only the tool-call parts are taken out of the reply.</strong> This is the function that <code>call(system, history, tools, model)</code> in <code>run_agent()</code> (code lesson 1) calls.</p>
+<pre data-file="rudinex/brain.py"><code>def call_model(system: list[dict], history: list[dict], tools: list[dict], model: str | None = None) -&gt; dict:
+    ...
+    config = types.GenerateContentConfig(
+        ...
+        tools=[
+            types.Tool(
+                function_declarations=[
+                    types.FunctionDeclaration(name=t["name"], description=t["description"], parameters_json_schema=t["parameters"])
+                    for t in tools
+                ]
+            )
+        ] if tools else None,  # Do not send an empty list to a sub-agent with no tools at all
+        ...
+        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+    )
+    ...
+    tool_calls = [
+        {"name": p.function_call.name, "args": dict(p.function_call.args or {}), "id": p.function_call.id}
+        for p in parts
+        if p.function_call
+    ]</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>Part</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>types.FunctionDeclaration(...)</code></td><td>Moves the name, description and parameters of a Rudinex definition into the form of Gemini's SDK. The contents do not change</td></tr>
+<tr><td><code>] if tools else None</code></td><td>When there are no tools at all, the tools field is not sent</td></tr>
+<tr><td><code>automatic_function_calling=...(disable=True)</code></td><td>The SDK has a feature that runs tools automatically. Rudinex turns it off and runs the tools itself, in the <code>for</code> statement in <code>agent.py</code></td></tr>
+<tr><td><code>p.function_call</code></td><td>Among the parts of the reply, the tool-call part. It takes out the name (<code>name</code>), the arguments (<code>args</code>) and the mark (<code>id</code>)</td></tr>
+</tbody>
+</table>
+</div>
+<p>For OpenAI models, <code>call_openai()</code> in <code>rudinex/brain_openai.py</code> sends the same definitions with <code>"type": "function"</code> added. It returns the same shape, so <code>run_agent()</code> does not care which company's model it is.</p>
+
+<h2>Running a tool (the edit_file example)</h2>
+<p><strong><code>run_tool()</code> picks a function by the tool's name and passes the arguments the model gave straight to the function (<code>func(env, **args)</code>).</strong> Built-in tools are picked from the <code>_TOOLS</code> table (the function name is the tool name). If the name is not there, it looks for a command tool made in [Tools]. If an exception happens in the function, it does not stop; it turns it into an "Error: …" text and returns that. After that, <code>finish()</code> hides keys with <code>redact()</code> and cuts the result at "Length of a tool result" in [Settings] (10,000 characters at the start). Sub-agent reports also go through the same <code>finish()</code>.</p>
+<p>As an example of a function that is called, here is the replacing part of <code>edit_file()</code>.</p>
+<pre data-file="rudinex/tools.py"><code>def edit_file(env: ToolEnv, path: str, old_text: str, new_text: str) -&gt; str:
+    """Find old_text in the file in exactly one place and replace it with new_text."""
+    ...
+    target = _writable(env, path)
+    ...
+    try:
+        old = _read_raw(target)
+    ...
+    first = old.find(old_text)
+    if first == -1:
+        return t("エラー: old_text が見つかりません。read_file で今の中身を確かめて、空白や改行も同じに書いてください。",
+                 "Error: old_text was not found. Check the current content with read_file and match spaces and line breaks exactly.")
+    if old.find(old_text, first + 1) != -1:  # count() does not count overlapping matches ("}\n}" counts twice in three lines of "}"), so search with find
+        ...
+    content = old.replace(old_text, new_text, 1)
+    ...
+    diff = make_diff(path, old, content)
+    risky = _write_danger(env, path, target, new_text)
+    if env.settings.get("confirm_write", True) or risky:  # A dangerous write asks even if confirmation is turned off
+        if not env.ask("write_file", {"path": path, "diff": diff, "new_file": False, "tool": "edit_file", "danger": risky}):
+            return t("ユーザーが書き込みを拒否しました。", "The user declined the write.")
+    ...
+    _write_raw(target, content)</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>Part</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>_writable(env, path)</code></td><td>Checks whether it may write there. Outside the work folder, a secret file, or <code>workspace/tools/</code> stops here (<a href="04-guardrails.html">code lesson 4</a>)</td></tr>
+<tr><td><code>old.find(old_text)</code></td><td>Looks for <code>old_text</code> in the current contents (<code>old</code>). If it is not there, returns an error text. The model reads it and reads the file again with read_file</td></tr>
+<tr><td><code>old.find(old_text, first + 1)</code></td><td>Searches again after the first match. If there is a second match, it is not clear which place to change, so it does not write</td></tr>
+<tr><td><code>old.replace(old_text, new_text, 1)</code></td><td>Replaces only one place</td></tr>
+<tr><td><code>make_diff(...)</code></td><td>Makes the diff shown in "See the changes" on the approval card</td></tr>
+<tr><td><code>env.ask("write_file", ...)</code></td><td>Waits for the person's approval. If the person denies it, "The user declined the write." becomes the tool result</td></tr>
+<tr><td><code>or risky</code></td><td>If the place to write is dangerous, it asks even when you turned off write confirmation in [Settings]</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>Command tools</h2>
+<p><strong>A tool made in [Tools] replaces words such as <code>{path}</code> in its template with the values the AI gave, and runs without going through a shell.</strong> When you save it, a file such as <code>workspace/tools/count-lines.json</code> is made, and <code>load_custom_tools()</code> in <code>rudinex/parts.py</code> reads it. <code>check_template()</code> checks the template rules (<code>{path}</code> must be one word with spaces before and after it, it cannot be used in the first word, which is the program to run, and so on).</p>
+<p><code>run_custom_tool()</code> runs it. It runs with <code>shell=False</code>, so even if a value contains <code>; rm -rf .</code>, it is only passed as one argument. When a value starts with <code>-</code> or <code>@</code>, it is refused so that it is not read as an option. The approval card always shows the command after the words are replaced.</p>
+
+<h2>Common misunderstandings</h2>
+<ul>
+  <li><strong>"Sending the tool definitions once at the start is enough"</strong>: <code>call()</code> gets <code>tools</code> at every step. The model does not remember definitions sent earlier (basic lesson 3).</li>
+  <li><strong>"The model calls Python functions"</strong>: The model returns only a name and arguments. <code>run_tool()</code> picks the function by the name and calls it with <code>func(env, **args)</code>. That is why the argument names in the definition and in the function are the same. If an argument with a different name arrives, it becomes a <code>TypeError</code>, and "Error: bad arguments (…)" is returned.</li>
+  <li><strong>"<code>run_tool()</code> stops the tools that are off"</strong>: A tool that is off is taken out of the list in <code>declarations()</code>, so it does not reach the model. If it is called anyway, the <code>given</code> check in <code>run_agent()</code> stops it (code lesson 1).</li>
+  <li><strong>"With a command tool, the AI can type any command it likes"</strong>: Only the program written in the template runs. The AI can decide only the values for words such as <code>{path}</code>.</li>
+</ul>
+
+<h2>Try modifying it</h2>
+<ul>
+  <li><strong>Add a tool</strong>: You can make a tool that a command can do in [Tools] on the screen. For a tool you want to write in Python, add a definition to <code>DECLARATIONS</code>, write a function with the same name, and add it to the <code>_TOOLS</code> list too. <code>test_declarations_order</code> in <code>tests/test_tools.py</code> checks the order of the tool names, so fix that too.</li>
+  <li><strong>Let edit_file replace every match</strong>: Add an argument <code>replace_all</code>, and skip the <code>old.find(old_text, first + 1)</code> check only when <code>replace_all</code> is set. Also rewrite "so that it matches exactly one place" in the definition's description to match.</li>
+</ul>
+<p>After you change it, run the tests with <code>uv run --offline pytest -q tests/test_tools.py</code> to check that nothing is broken. If you change the Japanese text of a tool definition (in <code>DECLARATIONS</code>), <code>test_ja_texts_unchanged</code> in <code>tests/test_prompts_lang.py</code> also fails. This test tells you that the Japanese text sent to the AI is no longer the text that was measured with a real AI.</p>
+
+<nav class="pager">
+  <a rel="prev" href="01-agent-loop.html">← Previous: Code lesson 1 Agent loop</a>
+  <a href="../02-tools.html">Basic lesson: 2 Tools</a>
+  <a rel="next" class="next" href="03-context.html">Next: Code lesson 3 Context →</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

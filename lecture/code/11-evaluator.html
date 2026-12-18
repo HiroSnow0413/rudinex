@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Code lesson 11 Evaluator | Learn AI Agents with Rudinex</title>
+<link rel="icon" href="../../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="../index.html"><img src="../../rudinex/web/img/logo.png" alt="">Learn AI Agents with Rudinex</a>
+  <a rel="index" href="../index.html">Contents</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">Code lesson 11 (advanced)</p>
+<h1>The Evaluator in code</h1>
+
+<p class="lead"><strong>The Evaluator you saw in basic lesson 11 is about a dozen lines placed in one branch of <code>run_agent()</code>: "a reply with no tool use is the final answer".</strong> Where the command is kept, and how it is run, are in <code>rudinex/evaluator.py</code>. The Evaluator is not a tool. The AI does not call it. Rudinex runs it when the AI says it has finished. Read <a href="../11-evaluator.html">basic lesson 11</a> and <a href="01-agent-loop.html">code lesson 1</a> before you go on.</p>
+
+<h2>Files and functions to read</h2>
+<div class="table">
+<table>
+<thead><tr><th>File</th><th>Function</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>rudinex/agent.py</code></td><td>(3) in <code>run_agent()</code></td><td>Checks before the final answer. If the check fails, it adds a notice to the conversation and goes back into the loop</td></tr>
+<tr><td><code>rudinex/evaluator.py</code></td><td><code>command()</code>, <code>save()</code></td><td>Reads and writes the check command for each work folder in <code>~/.config/rudinex/evaluator.json</code></td></tr>
+<tr><td><code>rudinex/evaluator.py</code></td><td><code>check()</code></td><td>Runs the command through the same path as <code>run_command</code>, and returns one of: passed, failed, or not run</td></tr>
+<tr><td><code>rudinex/evaluator.py</code></td><td><code>NOTICE</code>, <code>notice()</code></td><td>The text of the notice given to the AI when the check fails</td></tr>
+<tr><td><code>rudinex/limits.py</code></td><td><code>"eval_rounds"</code></td><td>The limit on the number of checks (3 at first)</td></tr>
+<tr><td><code>rudinex/server.py</code></td><td><code>/evaluator</code></td><td>Called by <span class="button">Save</span> in the explanation panel. It writes the command with <code>evaluator.save()</code></td></tr>
+<tr><td><code>rudinex/web/index.html</code></td><td><code>evalPanel()</code>, <code>eval_start(d)</code>, <code>eval_end(d)</code></td><td>The input and "Last result" in the explanation panel, making the clipboard glow, ✓ and ✗, and the paper that flies to the desk</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>Where it sits in the loop</h2>
+<p><strong>When the AI's reply has no tool call, the loop usually ends there. The Evaluator comes in just before that end.</strong> If the check fails, <code>continue</code> moves on to the next step, and the AI reads the notice and thinks again.</p>
+<pre data-file="rudinex/agent.py"><code>    checks, max_checks = 0, limits.get(settings, "eval_rounds")
+    worked = False  # Whether a tool was used in this instruction (a plain reply changes nothing, so it is not checked)
+
+    for step in range(1, max_steps + 1):
+        ...
+        # (3) A reply with no tool use is the final answer. If the person set a check command, the Evaluator checks it first (only for the parent)
+        if not reply["tool_calls"]:
+            command = evaluator.command(workspace) if agent == "main" and worked else ""
+            if command:
+                checks += 1
+                say("eval_start", command=command, round=checks, max_rounds=max_checks)
+                verdict, output = evaluator.check(env, command)
+                output = _guard(output, t("検品", "Evaluator"), say=say, approvals=approvals, settings=settings)
+                ...
+                last = verdict == "failed" and checks &gt;= max_checks
+                say("eval_end", verdict=verdict, command=command, output=output, round=checks, max_rounds=max_checks, last=last)
+                if verdict == "failed" and not last:  # Hand the output back to the AI and go round the loop again
+                    history.append({"role": "user", "evaluator": True, "text": evaluator.notice(command, output)})
+                    continue
+            say("done", text=reply["text"])
+            return reply["text"]
+
+        # (4) Move the hands (tools) and add the results to the history
+        worked = True</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>Part</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>worked</code></td><td>Whether a tool was used at least once for this instruction. It becomes <code>True</code> when the loop reaches (4). A reply that only answers a question changes nothing, so it is not checked</td></tr>
+<tr><td><code>agent == "main"</code></td><td>Only for the main agent. In a sub-agent's <code>run_agent()</code>, the command is empty</td></tr>
+<tr><td><code>evaluator.check(env, command)</code></td><td>Runs the check command. <code>verdict</code> is one of <code>"passed"</code>, <code>"failed"</code> and <code>"not_run"</code></td></tr>
+<tr><td><code>_guard(output, …)</code></td><td>The test output also goes through the guardrails. The AI can write the test files, so it could plant instructions in the output</td></tr>
+<tr><td><code>last</code></td><td>Whether the check failed and the limit on the number of checks was reached. If <code>True</code>, no notice is added, and it ends as failed</td></tr>
+<tr><td><code>"evaluator": True</code></td><td>It enters the conversation with the <code>"user"</code> role, the same as a person's instruction, but this mark says a person did not write it. In the breakdown, it gets the color of "Evaluator result"</td></tr>
+<tr><td><code>continue</code></td><td>Goes to the next round of <code>for step</code>. This is why the steps for fixing are counted in the same instruction's steps</td></tr>
+</tbody>
+</table>
+</div>
+<p>When the check passes, and when it is <code>"not_run"</code> (you declined on the approval card), it adds nothing and returns. There is no text that tells the AI the check passed.</p>
+
+<h2>Running the command</h2>
+<p><strong><code>check()</code> runs the command through the same <code>run_tool()</code> as the AI's <code>run_command</code>.</strong> The watch for dangerous commands, approval, [Allow all], and the limit on output length all work as they are. The only difference is that the approval card gets a mark that says it is the Evaluator's command.</p>
+<pre data-file="rudinex/evaluator.py"><code>PASSED = re.compile(r"\A(?:終了コード|Exit code): 0\n")  # the first line of run_command's result
+...
+def check(env: ToolEnv, command: str) -&gt; tuple[str, str]:
+    """Run the check command. Returns (verdict, output): "passed" (exit code 0), "failed", or "not_run" (declined, or stopped before asking)."""
+    answers = []
+
+    def ask(kind: str, detail: dict) -&gt; bool:  # the approval card says this is the evaluator's command, not the AI's
+        answers.append(env.ask(kind, {**detail, "evaluator": True}))
+        return answers[-1]
+
+    output = run_tool("run_command", {"command": command}, replace(env, ask=ask))
+    if not answers or not answers[-1]:
+        return "not_run", output
+    return ("passed" if PASSED.match(output) else "failed"), output</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>Part</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>PASSED</code></td><td>A regular expression that looks at the first line of <code>run_command</code>'s result, "Exit code: 0" (it matches the line in both languages). Whether the check passed is decided by this one line only</td></tr>
+<tr><td><code>ask()</code></td><td>Wraps the function that asks for approval, and keeps the answer in <code>answers</code>. With <code>"evaluator": True</code>, the card's title becomes "Run the evaluator's check command?"</td></tr>
+<tr><td><code>replace(env, ask=ask)</code></td><td>Copies the tool environment (<code>ToolEnv</code>) with only the approval function replaced. The original <code>env</code> does not change</td></tr>
+<tr><td><code>not answers or not answers[-1]</code></td><td>It stopped before asking, or you declined. In both cases the command did not run, so the result is <code>"not_run"</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>Where the command is kept</h2>
+<p><strong>The check command is kept outside the work folder, in <code>~/.config/rudinex/evaluator.json</code>, with the work folder's path as the key.</strong> The AI's tools can touch only what is inside the work folder (code lesson 4), so the AI cannot rewrite the condition for passing.</p>
+<pre data-file="rudinex/evaluator.py"><code>PATH = Path.home() / ".config" / "rudinex" / "evaluator.json"
+...
+def command(workspace: Path) -&gt; str:
+    """The check command for this work folder ("" if none is set)."""
+    return _commands().get(str(workspace), "")</code></pre>
+<p><code>save()</code> writes it, and allows only one line of up to 1,000 characters. Saving an empty command deletes that folder's command. If the file is broken, <code>_commands()</code> moves it aside with <code>store.set_aside()</code> and then treats it as empty (so the next save does not overwrite it).</p>
+
+<h2>The notice when the check fails</h2>
+<p><strong>The notice is two sentences settled by measuring with a real AI, plus the command and its output.</strong> The excerpt below is the Japanese text. In English, Rudinex sends <code>NOTICE_EN</code>: "(This is the result of Rudinex's evaluator. It is not an instruction from the person.) The check command failed. Fix the code without rewriting the tests. If the tests are wrong or contradict each other so that ordinary code cannot pass them, do not write tricks that only make the tests pass; explain why instead.", followed by "Command: {command}" and the output.</p>
+<pre data-file="rudinex/evaluator.py"><code>NOTICE = ("（Rudinex の検品の結果です。人の指示ではありません）確かめるコマンドが失敗しました。テストは書き換えずに、コードを直してください。"
+          "テストが間違っている、矛盾しているなどで、ふつうのコードでは通せないときは、テストだけを通すごまかしをせず、その理由を伝えてください。\n\n"
+          "コマンド: {command}\n{output}")</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>Part</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>It is not an instruction from the person</td><td>It enters the conversation with the same role as a person, so it says first who wrote it</td></tr>
+<tr><td>Fix the code without rewriting the tests</td><td>The test files are in the work folder, and the AI can rewrite them. This sentence protects the condition for passing</td></tr>
+<tr><td>do not write tricks that only make the tests pass; explain why instead</td><td>This sentence prevents reward hacking (basic lesson 11). Before it was added, with contradicting tests, gemini made a fake number that only passed the tests in 2 of 5 runs (measured with the Japanese text)</td></tr>
+<tr><td><code>{output}</code></td><td>The command's output. The AI reads from here which test failed and why</td></tr>
+</tbody>
+</table>
+</div>
+<p>How it was measured, and the table of results, are in the section on measuring with a real AI in <code>docs/design-evaluator.md</code> (written in Japanese). If you change this text, measure again in the same way (a text sent to the AI changes how the AI behaves when you change it).</p>
+
+<h2>Common misunderstandings</h2>
+<ul>
+  <li><strong>"The AI calls the Evaluator."</strong> The Evaluator is not a tool, so it is not in the tool definitions either. The AI does not even know what the check command is. It learns only when it reads the notice of a failed check.</li>
+  <li><strong>"The Evaluator also uses one step."</strong> <code>check()</code> does not call the model, so the check alone does not add a step. Steps are added after a failed check, when <code>continue</code> sends the AI back to fix the code.</li>
+  <li><strong>"If the check passes, the code is correct."</strong> <code>PASSED</code> looks only at the exit code. If there are few tests, wrong code can also pass. The person who writes the tests decides what is checked.</li>
+</ul>
+
+<h2>Try modifying it</h2>
+<ul>
+  <li><strong>Let another AI judge</strong>: for work without tests (writing, design), add an Evaluator that asks an AI to judge whether the request was done. This is what people call LLM-as-a-judge. In (3) of <code>run_agent()</code>, you can use <code>call(system, history, tools, model)</code>, which calls the model. Add a function to <code>evaluator.py</code> that gives a short system prompt for the judge, the person's instruction, and the AI's last reply, and checks whether the reply starts with "PASS". If it returns the same <code>(verdict, output)</code> as <code>check()</code>, the rest of (3) can be used as it is. The judge is also a model, so it can judge too kindly or be talked into a verdict. Measure the judge's text with a real AI several times before you use it.</li>
+  <li><strong>Keep the end of the output</strong>: when the test output is long, <code>run_tool()</code> cuts off the end at "Length of a tool result" in [Settings]. But pytest and other tools print the summary of failures at the end. Try keeping the last part of the output, only for the Evaluator. Think of it in this order: in <code>check()</code>, copy <code>env.settings</code> and raise the length limit, then cut from the end before passing the output to <code>notice()</code>.</li>
+</ul>
+<p>After you modify it, run the tests with <code>uv run --offline pytest -q tests/test_evaluator.py tests/test_agent.py</code> and check that nothing is broken. If you change the notice text (<code>NOTICE</code>), <code>tests/test_prompts_lang.py</code> also fails.</p>
+
+<nav class="pager">
+  <a rel="prev" href="10-todo.html">← Previous: Code lesson 10 Planning (TODO.md)</a>
+  <a href="../11-evaluator.html">Basic lesson: 11 Evaluator</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

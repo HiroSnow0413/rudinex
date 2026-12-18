@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Code lesson 8 Sub-agents | Learn AI Agents with Rudinex</title>
+<link rel="icon" href="../../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="../index.html"><img src="../../rudinex/web/img/logo.png" alt="">Learn AI Agents with Rudinex</a>
+  <a rel="index" href="../index.html">Contents</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">Code lesson 8 (advanced)</p>
+<h1>Sub-agents in code</h1>
+
+<p class="lead"><strong>The "handing over" you saw in basic lesson 8 is <code>_delegate()</code> in <code>rudinex/agent.py</code> calling the same <code>run_agent()</code> once more, with an empty conversation.</strong> There is no special loop for sub-agents. The main things that differ between the main agent (the parent) and a sub-agent are the conversation, the tools, the system prompt, the model, and the step limit. Finish <a href="../08-subagents.html">basic lesson 8</a> before you read this page.</p>
+
+<h2>Files and functions to read</h2>
+<div class="table">
+<table>
+<thead><tr><th>File</th><th>Function</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>rudinex/agent.py</code></td><td><code>_delegate()</code></td><td>Receives a delegate tool call, runs the sub-agent, and returns its final report</td></tr>
+<tr><td><code>rudinex/agent.py</code></td><td><code>run_agent()</code></td><td>The same loop as the main agent. With <code>agent="sub"</code>, it gives fewer tools</td></tr>
+<tr><td><code>rudinex/parts.py</code></td><td><code>load_agents()</code></td><td>Reads the <code>*.md</code> files in <code>agents/</code>. The fields it reads from the top are <code>AGENT_KEYS</code> (name, description, tools, model, icon)</td></tr>
+<tr><td><code>rudinex/brain.py</code></td><td><code>build_system_prompt()</code></td><td>Puts the "Sub-agent list" (one line each: name and description) into the main agent's system prompt</td></tr>
+<tr><td><code>rudinex/tools.py</code></td><td><code>"delegate"</code> in <code>DECLARATIONS</code></td><td>The tool definition of delegate. Its arguments are <code>task</code> (required) and <code>agent</code></td></tr>
+<tr><td><code>rudinex/limits.py</code></td><td><code>"sub_max_steps"</code> in <code>LIMITS</code></td><td>The step limit for a sub-agent (5 at first, 1 to 50 in [Settings])</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>Where the work is handed over</h2>
+<p><strong><code>_delegate()</code> passes <code>run_agent()</code> the <code>task</code> that the main agent wrote, and an empty conversation <code>[]</code>.</strong> This <code>[]</code> is why a sub-agent cannot see the main agent's conversation. If a name is given, it first reads that file and makes a <code>profile</code>.</p>
+<pre data-file="rudinex/agent.py"><code>def _delegate(task: str, name: str, *, emit, approvals, settings, stop, workspace, rules, call, project=None, mcp=None, seen=None) -&gt; str:
+    ...
+    if not task.strip():
+        return t("エラー: delegate には task（任せる仕事の内容）が必要です。", "Error: delegate needs task (what to hand over).")
+    profile, icon = None, ""
+    if name:
+        agents = load_agents(rules)
+        found = agents.get(name)
+        ...
+        profile = {
+            "name": name,
+            "body": found["body"],
+            "tools": mapped if found["tools"] else None,  # If tools: is not written, all tools
+            "model": found["model"] if found["model"] in brain.available_models() else None,  # If the model is not available, same as the parent
+        }
+        ...
+    emit("sub_start", {"agent": "sub", "task": task, "name": name, "icon": icon})
+    result = run_agent(
+        task, [], emit=emit, approvals=approvals, settings=settings, stop=stop, workspace=workspace, rules=rules,
+        agent="sub", max_steps=limits.get(settings, "sub_max_steps"), call=call, profile=profile, project=project, mcp=mcp, seen=seen,
+    )
+    ...
+    emit("sub_end", {"agent": "sub", "result": result})
+    return result</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>Part</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>if not task.strip():</code></td><td>If <code>task</code> is empty, it returns an error without running the sub-agent</td></tr>
+<tr><td><code>load_agents(rules)</code></td><td>Reads the files in <code>agents/</code> and looks up the name. If the name is not found, it returns an error that lists the names of the sub-agents that exist (in the part left out)</td></tr>
+<tr><td><code>"tools": ... else None</code></td><td>If the file has no <code>tools:</code>, it is <code>None</code>, which means all tools (except delegate and memory)</td></tr>
+<tr><td><code>"model": ... else None</code></td><td>If the file names a model that cannot be chosen, it is <code>None</code>, which means the same model as the main agent</td></tr>
+<tr><td><code>emit("sub_start", ...)</code></td><td>Tells the screen. The robot in the next seat wakes up, and its speech bubble says "On it". At the end, <code>"sub_end"</code> makes it say "Reported", and it goes back to sleep</td></tr>
+<tr><td><code>task, []</code></td><td>The first is the first instruction, and the second is the conversation (<code>history</code>). The clean context is this empty list</td></tr>
+<tr><td><code>agent="sub"</code></td><td>A mark that tells the main agent and a sub-agent apart inside the loop. It is also attached to the messages sent to the screen</td></tr>
+<tr><td><code>limits.get(settings, "sub_max_steps")</code></td><td>The limit is not the main agent's <code>max_steps</code>. It is a separate number for sub-agents</td></tr>
+<tr><td><code>return result</code></td><td>This is the result of delegate. In the main agent's <code>run_agent()</code>, like any other tool result, it goes through <code>finish()</code> (hides keys and cuts it at the length limit) and <code>_guard()</code>, and then enters the main agent's <code>history</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>What changes inside the same loop</h2>
+<p><strong>Inside <code>run_agent()</code>, only a few lines take a different path for a sub-agent.</strong> Each of them looks at <code>agent</code> or <code>profile</code>.</p>
+<pre data-file="rudinex/agent.py"><code>PARENT_ONLY = ("delegate", "memory")  # tools only the parent gets
+...
+    tools = every if agent == "main" else [d for d in every if d["name"] not in PARENT_ONLY]
+    tools = tools + (mcp.declarations() if mcp else [])
+    if profile and profile["tools"] is not None:  # A named sub-agent gets only the tools it chose
+        tools = [d for d in tools if d["name"] in profile["tools"]]
+    ...
+    system = brain.build_system_prompt(rules, folder=folder, with_agents=agent == "main" and "delegate" in given,
+    ...
+    if profile:  # At the end of the system prompt, add the instructions (role) for that sub-agent
+        system.append(brain.section("agent_prompt", t(f"サブエージェント {profile['name']} の指示",
+                                                      f"Instructions for sub-agent {profile['name']}"), profile["body"]))
+    ...
+        model = (profile or {}).get("model") or settings.get("model") or brain.model_name()
+    ...
+    say("limit", max_steps=max_steps)
+    ...
+    last = next((h["text"] for h in reversed(history) if h["role"] == "assistant" and h["text"]), "")
+    return t(f"{last}\n（ステップの上限に達したので、ここまでの報告です）", f"{last}\n(The step limit was reached, so this is the report so far.)") if last else ""</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>Part</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>PARENT_ONLY</code></td><td>Tools given only to the main agent. A sub-agent cannot hand work to yet another sub-agent, and cannot write to the memory</td></tr>
+<tr><td><code>agent == "main"</code></td><td>The main agent gets all tools. A sub-agent gets them without <code>PARENT_ONLY</code></td></tr>
+<tr><td><code>profile["tools"]</code></td><td>A named sub-agent gets only the tools written in <code>tools:</code> in its file. The same goes for MCP tools: only those written here</td></tr>
+<tr><td><code>with_agents=agent == "main" and ...</code></td><td>The sub-agent list goes only into the main agent's system prompt. A sub-agent cannot hand work over, so it does not need the list</td></tr>
+<tr><td><code>"agent_prompt"</code></td><td>The sub-agent's instructions (the body of its file) are added at the end of the system prompt. They do not enter the main agent's context</td></tr>
+<tr><td><code>(profile or {}).get("model")</code></td><td>The <code>model</code> in the file, if there is one. If not, the main agent's model chosen on the screen</td></tr>
+<tr><td><code>return t(..., f"{last}\n(The step limit ...</code></td><td>Even when it stops at the limit, it returns the last text it wrote, with a short note added. A report reaches the main agent even if it is not finished</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>Reading a sub-agent's file</h2>
+<p><strong>A named sub-agent is one Markdown file in <code>agents/</code>.</strong> <code>load_agents()</code> reads the <code>AGENT_KEYS</code> fields from the part between the first <code>---</code> and the next <code>---</code> (the frontmatter), and makes the rest the instructions (<code>body</code>).</p>
+<pre data-file="rudinex/parts.py"><code>AGENT_KEYS = ("name", "description", "tools", "model", "icon")  # Fields Rudinex reads and writes for a sub-agent
+...
+def load_agents(root: Path) -&gt; dict[str, dict]:
+    ...
+    for path in sorted(folder.glob("*.md")):
+        ...
+        text = read_part(root, path)
+        meta, raw, body = ({"description": t(*NOT_READ)}, [], t(*NOT_READ)) if text is None else split_frontmatter(text, AGENT_KEYS)
+        ...
+        agents[path.stem] = {
+            "description": meta.get("description", ""),
+            "body": body,
+            "outside": text is None,
+            "tools": _names(meta.get("tools", "")),
+            "model": meta.get("model", ""),
+            ...
+        }</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>Part</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>read_part(root, path)</code></td><td>If it is a link that points outside <code>workspace</code>, or a file with a secret file's name, it returns <code>None</code> without reading. That sub-agent cannot be used</td></tr>
+<tr><td><code>split_frontmatter(text, AGENT_KEYS)</code></td><td>Reads the frontmatter. It does not use PyYAML. It reads only the fixed fields</td></tr>
+<tr><td><code>agents[path.stem]</code></td><td>The name is the file name without the extension. For <code>checker.md</code>, it is <code>checker</code></td></tr>
+<tr><td><code>"description"</code></td><td>The one line that goes into the "Sub-agent list" in the main agent's system prompt, in the form "- checker: Reads the files of the app you made…"</td></tr>
+<tr><td><code>_names(meta.get("tools", ""))</code></td><td>Turns both "list_files, read_file" and "[Read, Grep]" into a list of names. Claude Code names such as <code>Read</code> are mapped to <code>read_file</code> later by <code>map_tools()</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>Common misunderstandings</h2>
+<ul>
+  <li><strong>"Sub-agents run on a different mechanism."</strong> It is the same <code>run_agent()</code> as the main agent. It adds the <code>agent="sub"</code> mark and starts from an empty conversation.</li>
+  <li><strong>"delegate also runs through <code>run_tool()</code>."</strong> delegate uses the loop itself, so <code>run_agent()</code> checks <code>c["name"] == "delegate"</code> and calls <code>_delegate()</code> without going through <code>run_tool()</code>.</li>
+  <li><strong>"The name comes from <code>name:</code> in the file."</strong> <code>load_agents()</code> uses the file name (without the extension) as the name.</li>
+  <li><strong>"A sub-agent has no memory tool, so it does not know the memory."</strong> Whether the memory goes into the system prompt is decided by the [Tools] setting (<code>every</code>). A sub-agent gets the same memory. It just cannot write to it.</li>
+</ul>
+
+<h2>Try modifying it</h2>
+<ul>
+  <li><strong>Let a sub-agent hand work to a grandchild</strong>: if you remove <code>"delegate"</code> from <code>PARENT_ONLY</code>, sub-agents also get delegate. The list goes only to the main agent, so the grandchild is an unnamed sub-agent. To keep it from going deeper forever, add an argument that counts the depth to <code>_delegate()</code> and <code>run_agent()</code>, and return an error when it goes over a limit. <code>tests/test_agent.py</code> also has a test that checks a child does not get delegate, so fix that too.</li>
+</ul>
+<p>After you modify it, run the tests with <code>uv run --offline pytest -q tests/test_agent.py tests/test_parts.py</code> and check that nothing is broken.</p>
+
+<nav class="pager">
+  <a rel="prev" href="07-skills.html">← Previous: Code lesson 7 Skills</a>
+  <a href="../08-subagents.html">Basic lesson: 8 Sub-agents</a>
+  <a rel="next" class="next" href="09-mcp.html">Next: Code lesson 9 MCP →</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

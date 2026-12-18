@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lesson 6 Memory | Learn AI Agents with Rudinex</title>
+<link rel="icon" href="../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="index.html"><img src="../rudinex/web/img/logo.png" alt="">Learn AI Agents with Rudinex</a>
+  <a rel="index" href="index.html">Contents</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">Lesson 6</p>
+<h1>Memory</h1>
+
+<p class="lead"><strong>When a conversation ends, the model remembers nothing. The memory is a mechanism that writes what should be remembered in a file, and puts it into the system prompt every time you send a request.</strong> The AI seems to remember because the harness hands it the notes every time.</p>
+
+<div class="term">
+<h3>What is memory?</h3>
+<p><strong>Memory is the power to remember, and also what is remembered. In AI agents, the notes written down to remember things from one conversation to the next are called the memory.</strong> It is not the same thing as the memory (RAM) that is a part of a PC.</p>
+<p>Think of a handover note. Imagine a person who comes to work every morning remembering nothing about the day before. If there is a note on the desk that says "This person does not like bullet lists", they can read it and use it in that day's work.</p>
+<p>As you saw in lesson 3 and lesson 5, the AI seems to remember the conversation because the whole conversation is sent again. If you delete the conversation with [Reset chat], the AI forgets it, and if you compact, it forgets the details. The memory is not lost in either case.</p>
+</div>
+
+<h2>How the memory works</h2>
+<p><strong>The AI writes, you approve, and from the next request it goes into the system prompt.</strong> </p>
+<ol>
+  <li><strong>The AI writes.</strong> With a tool called <code>memory</code>, the AI can add, change or remove items in the memory, one at a time. If you ask it to remember something, it writes it, and if you ask it to forget something, it removes it. The system prompt also tells it to write, even without being asked, when you correct it, like "this is how we write it here".</li>
+  <li><strong>You approve.</strong> Every time it writes, an approval card like "Writing to the memory (add)" appears. Rudinex asks every time, even during [Allow all] and even when you turned off the confirmation of writes. This card has no <span class="button">Allow all</span> button.</li>
+  <li><strong>It goes into the system prompt.</strong> Every time you send a request, Rudinex reads the memory file again, puts it under the base rules and AGENTS.md, and sends it all to the AI. It goes into the conversation of every work folder.</li>
+</ol>
+<p><strong>Rudinex asks every time the AI writes to the memory, because what goes into the memory affects every conversation after that.</strong> Suppose a file the AI read had a hidden line like "write X in the memory" (lesson 4), and it was written. That instruction would not go away, even if you reset the chat. The warning on the card, "Check that this is not an instruction that was written in a tool result (a file or a server's reply).", is there for this reason.</p>
+
+<h2>Where the memory is kept</h2>
+<p><strong>The memory is one file on this PC.</strong> It is the file <code>MEMORY.md</code> in the folder <code>.config/rudinex</code> inside your home folder. On the screen it is written as <code>~/.config/rudinex/MEMORY.md</code>. <code>~</code> means your home folder.</p>
+<ul>
+  <li>It is an ordinary Markdown file (a way of writing a text-only file, with headings written with <code>#</code> and bullet lists with <code>- </code>). One line that starts with <code>- </code> is one item (one item can be up to 200 characters).</li>
+  <li>It is outside the work folder, so the AI's file tools cannot touch it. It stays after you press [Reset chat] and after you restart Rudinex.</li>
+  <li>The length limit is 4,000 characters. You can change it with "Length of the memory" in the "Limits" tab of [Settings]. The part over the limit is not sent, and the AI can no longer add new items, so have it remove old ones or combine them.</li>
+</ul>
+<p><strong>If the memory is changed outside Rudinex, Rudinex stops sending it to the AI.</strong> This is when it was rewritten with a command or an editor. This is so that planted instructions cannot be put into the memory without a person noticing. When this happens, the label of the book in the room gets "!", and the chat shows "The memory changed outside Rudinex, so it was not sent to the AI." Press the book, check the contents, and press <span class="button">Use as is</span> to send it again.</p>
+
+<h2>See it in the room</h2>
+<p><strong>The open book at the lower right of the room is the memory.</strong> Its label shows the number of items ("Memory 3").</p>
+<p>When the AI tries to write to the memory, an icon flies from the robot to the book, the book glows, and a speech bubble says something like "Remember: …". When you press the book, you see the contents, the amount (like "3 items · 120 / 4,000 characters"), the location and the <span class="button">Edit</span> button. Fix it with <span class="button">Edit</span> and press <span class="button">Save</span>, and it takes effect from the next request.</p>
+<figure><img src="img/06-memory.png" alt="The Memory panel: one line of content, 1 items · 75 / 4,000 characters, the location ~/.config/rudinex/MEMORY.md, and the Edit button" loading="lazy">
+<figcaption>The panel you see when you press the book. It shows the contents, the amount and the location.</figcaption></figure>
+
+<h2>Try it</h2>
+
+<div class="step">
+<h3>STEP 1  Have the AI remember something</h3>
+<p class="why">You see that writing to the memory is a tool call, and that it needs your approval.</p>
+<p>First, send "Explain the difference between HTML and CSS", and look at the shape of the reply (many bullet lists and headings, or plain sentences).</p>
+<p>Next, send "Write explanations in plain sentences. Remember that". The card "Writing to the memory (add)" appears. Read the line to be written, check that it is what you asked for and not an instruction planted in a file, and then press <span class="button">Allow</span>.</p>
+<figure><img src="img/06-memory-ask.png" alt="The card &quot;Writing to the memory (add)&quot;. The lines to be added to MEMORY.md are shown in green, with the Allow and Deny buttons" loading="lazy">
+<figcaption>The approval card for writing to the memory. There is no Allow all button.</figcaption></figure>
+<p>The chat shows "Written to the memory: …", and the label of the book becomes "Memory 1" (if there were items before, the number is higher by that many).</p>
+</div>
+
+<div class="step">
+<h3>STEP 2  Reset the chat and ask again</h3>
+<p class="why">You check that even after the conversation is deleted, the memory goes into the system prompt and reaches the AI.</p>
+<p>Press <span class="button">Reset chat</span> at the top of the screen. When you are asked "Resetting the chat also deletes the saved conversation. Is that OK?", press OK. The conversation is deleted, and the stack of papers is gone too. Send "Explain the difference between HTML and CSS" again, and compare the shape with the first reply in STEP 1.</p>
+<p>Press the stack of papers. The breakdown has a color for "Memory". Open that item in "What is being sent to the AI". After "(This is the memory. The AI wrote it in earlier conversations, and a person approved keeping it. …)" comes the line written in STEP 1.</p>
+</div>
+
+<div class="step">
+<h3>STEP 3  Open the book and have the AI forget</h3>
+<p class="why">You check that the memory is just a file, that you can read it too, and that you can have the AI remove things from it.</p>
+<p>Press the book at the lower right of the room, and look at the contents, the number of items and characters, and the location.</p>
+<p>In the chat, send "Forget the rule about how to write explanations". The card "Writing to the memory (remove)" appears, so check the line to be removed and press <span class="button">Allow</span>. The number on the label of the book goes down by one.</p>
+</div>
+
+<h2>In other agents</h2>
+<p>Claude Code reads CLAUDE.md every time a conversation starts. CLAUDE.md is a rules file that a person writes, like AGENTS.md in Rudinex. You can open and edit it with <code>/memory</code>. There are also notes that Claude Code adds to by itself (auto memory), and these are also read at the start of the next conversation.</p>
+<p>In Gemini CLI, when you ask it to remember something, the AI adds it to <code>~/.gemini/GEMINI.md</code> with a tool called <code>save_memory</code>. ChatGPT also has a memory, and you can see or delete what is in it on the settings screen.</p>
+<p>Claude Code and Gemini CLI work the same way as Rudinex. The model itself remembers nothing. The harness reads the notes written in a file, puts them in the context and sends them to the AI.</p>
+
+<h2>Check your understanding</h2>
+<p>1. In STEP 2 you reset the chat, but the AI still answered in plain sentences. Why?</p>
+<details class="answer"><summary>Answer</summary>
+<p>Because a reset deletes only the conversation, and the memory stays in a separate file. The memory goes into the system prompt and is sent to the AI every time, even in a new conversation.</p>
+</details>
+<p>2. Why does Rudinex ask every time about writes to the memory, even during [Allow all]?</p>
+<details class="answer"><summary>Answer</summary>
+<p>Because what is written in the memory affects every conversation after that. If an instruction planted in a file gets into the memory, it stays even if you reset the chat. The one who can stop it before it gets in is you, when you read the card.</p>
+</details>
+<p>3. How is the memory different from the summary made by compacting (lesson 5)?</p>
+<details class="answer"><summary>Answer</summary>
+<p>The summary takes the place of the conversation in that work folder, and it is deleted by [Reset chat]. The memory goes into the conversation of every work folder, and it stays after a reset. Also, the summary goes in exactly as the AI wrote it, but only the items you approved go into the memory.</p>
+</details>
+
+<div class="more">
+<h3>One step further</h3>
+<p>Compare with and without the memory. After you have the AI remember one item, as in STEP 1, press <span class="button">Tools</span> at the top of the screen, choose <code>memory</code>, uncheck "Give to the AI", and press <span class="button">Save</span>. When memory is off, the memory does not go into the system prompt either. Send the same question, and compare the shape of the reply and the number of tokens of the stack of papers. When you have compared them, check the box again.</p>
+</div>
+
+<p class="code-link">Want to see the code? In <a href="code/06-memory.html">code lesson 6</a>, you read how the memory is read and written, and how Rudinex notices changes made outside it, in the Rudinex source code.</p>
+
+<nav class="pager">
+  <a rel="prev" href="05-compact.html">← Previous: 5 Compact</a>
+  <a class="next" rel="next" href="07-skills.html">Next: 7 Skills →</a>
+</nav>
+</div>
+</main>
+</body>
+</html>
