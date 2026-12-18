@@ -3,6 +3,7 @@
   Receive an instruction
   -> send it to the AI -> if the reply asks to use a tool, run it, let the guard check the result, then add it to the history -> send to the AI again ...
   -> when a reply comes back with no tool use, that is the final answer
+     (if a check command is set, the Evaluator runs it first; if it fails, its output goes back to the AI and the loop goes on)
 
 This loop is written as a plain for statement. The number of rounds has a limit (to stop runaway loops).
 """
@@ -12,7 +13,7 @@ import threading
 from pathlib import Path
 from typing import Callable
 
-from rudinex import brain, limits, memory
+from rudinex import brain, evaluator, limits, memory
 from rudinex.conversation import trim
 from rudinex.parts import NOT_READ, load_agents, map_tools
 from rudinex.safety import Approvals, Seen, inspect, sendable
@@ -44,6 +45,7 @@ KIND_LABELS = {  # (Japanese, English). Read it through kind_label()
     "tool": ("ツールの結果", "Tool result"),
     "skill": ("読み込んだスキル", "Loaded skill"),
     "summary": ("会話の要約", "Conversation summary"),
+    "evaluator": ("検品の結果", "Evaluator result"),
 }
 
 
@@ -52,7 +54,7 @@ def kind_label(kind: str) -> str:
 
 
 # The part that can be compacted (the conversation). The rules and tool definitions are sent unchanged every time, so they cannot be compacted
-CONVERSATION_KINDS = ("user", "assistant", "tool", "skill", "summary")
+CONVERSATION_KINDS = ("user", "assistant", "tool", "skill", "summary", "evaluator")
 
 
 def history_messages(history: list[dict]) -> list[dict]:
@@ -61,6 +63,8 @@ def history_messages(history: list[dict]) -> list[dict]:
     for h in history:
         if h["role"] == "user" and h.get("summary"):
             messages.append({"kind": "summary", "label": kind_label("summary"), "text": h["text"]})
+        elif h["role"] == "user" and h.get("evaluator"):  # Written by Rudinex, not by the person
+            messages.append({"kind": "evaluator", "label": kind_label("evaluator"), "text": h["text"]})
         elif h["role"] == "user":
             messages.append({"kind": "user", "label": kind_label("user"), "text": h["text"]})
         elif h["role"] == "assistant":
@@ -159,6 +163,8 @@ def run_agent(
         system.append(brain.section("agent_prompt", t(f"サブエージェント {profile['name']} の指示",
                                                       f"Instructions for sub-agent {profile['name']}"), profile["body"]))
     history.append({"role": "user", "text": instruction})
+    checks, max_checks = 0, limits.get(settings, "eval_rounds")
+    worked = False  # Whether a tool was used in this instruction (a plain reply changes nothing, so it is not checked)
 
     for step in range(1, max_steps + 1):
         if stop.is_set():
@@ -190,12 +196,28 @@ def run_agent(
                                    f"The AI sent an empty reply (reason: {reason}). Try different wording and send it again."))
             return ""
 
-        # (3) A reply with no tool use is the final answer
+        # (3) A reply with no tool use is the final answer. If the person set a check command, the Evaluator checks it first (only for the parent)
         if not reply["tool_calls"]:
+            command = evaluator.command(workspace) if agent == "main" and worked else ""
+            if command:
+                checks += 1
+                say("eval_start", command=command, round=checks, max_rounds=max_checks)
+                verdict, output = evaluator.check(env, command)
+                output = _guard(output, t("検品", "Evaluator"), say=say, approvals=approvals, settings=settings)
+                seen.add(t("検品の出力", "Evaluator output"), output)
+                if stop.is_set():  # Do not add a result nobody will answer (the next turn comes from the person)
+                    say("stopped")
+                    return ""
+                last = verdict == "failed" and checks >= max_checks
+                say("eval_end", verdict=verdict, command=command, output=output, round=checks, max_rounds=max_checks, last=last)
+                if verdict == "failed" and not last:  # Hand the output back to the AI and go round the loop again
+                    history.append({"role": "user", "evaluator": True, "text": evaluator.notice(command, output)})
+                    continue
             say("done", text=reply["text"])
             return reply["text"]
 
         # (4) Move the hands (tools) and add the results to the history
+        worked = True
         before = len(history)
         try:
             for c in reply["tool_calls"]:

@@ -36,7 +36,7 @@ from urllib.parse import parse_qs, urlparse
 
 from dotenv import dotenv_values, set_key
 
-from rudinex import __version__, chatgpt, conversation, folders, limits, mcp, mcp_servers, memory, todo
+from rudinex import __version__, chatgpt, conversation, evaluator, folders, limits, mcp, mcp_servers, memory, todo
 from rudinex.lang import LANGS, both, current, t
 from rudinex.agent import PARENT_ONLY, UNSEEN_TOOLS, can_compact, compact, conversation_tokens, run_agent, sub_tools
 from rudinex.brain import (
@@ -172,6 +172,7 @@ class Session:
         self.seen = Seen()  # what the AI has read in this conversation (to watch the arguments passed to external servers)
         self.mcp = mcp_servers.Servers(self.emit, writable=self.writable, port=lambda: self.port)  # just creating it does not start any server
         self.sub: dict | None = None  # {name, icon} of the sub-agent running now (so that after a reload it does not go back to looking asleep in its room)
+        self.eval_last: dict | None = None  # the last eval_end notice (the Evaluator's result shown on the board after a reload)
         if self.settings["lang"]:  # samples follow the saved language (English chosen before they did). Edited ones are left as they are
             switch_samples(self.root, self.settings["lang"])
         memory.start()  # trust the memory as it was at startup. If it changes outside after this, it is not put in the system prompt until a person confirms it
@@ -221,7 +222,9 @@ class Session:
         """Rebuild the record of what was read from the remaining conversation."""
         self.seen.clear()
         for h in self.earlier + self.history:
-            if h["role"] == "user" and not h.get("summary"):
+            if h["role"] == "user" and h.get("evaluator"):  # written by Rudinex from the command's output, not by the person
+                self.seen.add(t("前の会話の、検品の出力", "Evaluator output, earlier in the conversation"), h["text"])
+            elif h["role"] == "user" and not h.get("summary"):
                 self.seen.say(h["text"])
             elif h["role"] == "tool" and h.get("result") and h["name"] not in UNSEEN_TOOLS:
                 server = h["name"].split("__")[1] if h["name"].startswith("mcp__") and h["name"].count("__") > 1 else ""
@@ -279,6 +282,7 @@ class Session:
             folders.set_last(self.root, target.resolve() if inside else target)
             self.approvals.allow_all(False)
             self.workspace = target
+            self.eval_last = None  # the last check was for the other folder
             self._enter(data)
         finally:
             self.running = False
@@ -301,6 +305,8 @@ class Session:
             self.sub = {"name": data["name"], "icon": data["icon"]}
         elif event in ("sub_end", "idle"):
             self.sub = None
+        if event == "eval_end":
+            self.eval_last = data
         self._broadcast(event, data)
         if event == "tool_end":  # the AI may have changed TODO.md (with a file tool, or with a command)
             now = todo.read(self.workspace)
@@ -481,6 +487,7 @@ class Session:
             "mcp": self.mcp.view(),
             "memory": self.memory_view(),
             "todo": self.read_todo(),
+            "evaluator": {"command": evaluator.command(self.workspace), "last": self.eval_last},
             "version": __version__,
         }
 
@@ -738,6 +745,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._memory(path, body)
         if path == "/settings":
             return self._settings(body)
+        if path == "/evaluator":  # the check command for the current work folder (the AI's tools cannot reach where it is kept)
+            try:
+                evaluator.save(session.workspace, body.get("command"))
+            except ValueError as e:
+                return self._send(HTTPStatus.BAD_REQUEST, str(e).encode())
+            return self._json({"command": evaluator.command(session.workspace)})
         if path == "/allow_all":
             on = bool(body.get("on"))
             session.approvals.allow_all(on)

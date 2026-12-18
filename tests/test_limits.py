@@ -6,7 +6,7 @@ from rudinex import limits
 def test_defaults_follow_the_spec():
     assert limits.defaults() == {"max_steps": 10, "sub_max_steps": 5, "result_chars": 10000, "list_files": 200,
                                  "search_matches": 100, "line_chars": 200, "search_file_mb": 1, "command_seconds": 60, "mcp_seconds": 60,
-                                 "compact_tokens": 40000, "memory_chars": 4000}
+                                 "compact_tokens": 40000, "eval_rounds": 3, "memory_chars": 4000}
 
 
 def test_get_falls_back_to_default():
@@ -43,7 +43,7 @@ def test_check_rejects_unknown_name_and_non_dict():
 def test_table_for_screen():
     row = limits.table()[0]
     assert row == {"name": "max_steps", "label": "1つの指示のステップ数（AI を呼ぶ回数）", "unit": "回", "default": 10, "low": 1, "high": 100}
-    assert len(limits.table()) == 11
+    assert len(limits.table()) == 12
 
 
 def test_compact_tokens_limit():

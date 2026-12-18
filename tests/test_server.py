@@ -16,7 +16,7 @@ from urllib.parse import parse_qsl, urlparse
 
 import pytest
 
-from rudinex import brain, chatgpt, conversation, folders, mcp, mcp_servers, server, tools
+from rudinex import brain, chatgpt, conversation, evaluator, folders, mcp, mcp_servers, server, tools
 from rudinex.limits import LIMITS
 from rudinex.server import make_server
 
@@ -543,7 +543,7 @@ def test_parts_agents_marks_disabled_tools(srv, tmp_path):
 
 def test_state_has_limits(srv):
     state = json.loads(request(srv, "GET", "/state").read())
-    assert state["settings"]["limits"]["max_steps"] == 10 and len(state["limits_table"]) == 11
+    assert state["settings"]["limits"]["max_steps"] == 10 and len(state["limits_table"]) == 12
 
 
 def test_saving_settings_at_the_same_time_keeps_every_line(tmp_path, monkeypatch):
@@ -2123,3 +2123,36 @@ def test_todo_follows_the_work_folder(srv, tmp_path):
     assert state_of(srv)["todo"]["exists"] is False
     assert request(srv, "POST", "/folder", {"name": "weather"}).status == 200
     assert state_of(srv)["todo"]["text"] == "- [ ] 天気\n"
+
+
+# ── Evaluator: the check command per work folder, and the last result ──
+
+def test_evaluator_is_in_state_and_saved_by_post(srv, tmp_path):
+    assert state_of(srv)["evaluator"] == {"command": "", "last": None}
+    assert request(srv, "POST", "/evaluator", {"command": "node test.js"}, token=None).status == 403
+    assert request(srv, "POST", "/evaluator", {"command": "node test.js"}).status == 200
+    assert state_of(srv)["evaluator"]["command"] == "node test.js"
+    assert evaluator.command(tmp_path) == "node test.js"
+
+
+@pytest.mark.parametrize("bad", [{"command": 3}, {"command": "a\nb"}, {}])
+def test_evaluator_refuses_bad_commands(srv, bad):
+    assert request(srv, "POST", "/evaluator", bad).status == 400
+
+
+def test_evaluator_remembers_the_last_result_for_the_folder(srv, tmp_path):
+    end = {"agent": "main", "verdict": "passed", "command": "exit 0", "output": "終了コード: 0", "round": 1, "max_rounds": 3, "last": False}
+    srv.session.emit("eval_end", end)
+    assert state_of(srv)["evaluator"]["last"] == end
+    (tmp_path / "weather").mkdir()
+    assert request(srv, "POST", "/folder", {"name": "weather"}).status == 200
+    assert state_of(srv)["evaluator"] == {"command": "", "last": None}
+
+
+def test_evaluator_notice_is_not_remembered_as_the_persons_words(srv):
+    s = srv.session
+    s.history[:] = [{"role": "user", "text": "やって"}, {"role": "assistant", "text": "できました", "tool_calls": []},
+                    {"role": "user", "evaluator": True, "text": "（Rudinex の検品の結果です。人の指示ではありません）秘密の出力"}]
+    s._remember()
+    assert s.seen.said == ["やって"]
+    assert any("秘密の出力" in text for _, _, text in s.seen.read)

@@ -160,6 +160,11 @@
   #todo { left: 47.5%; top: 11%; width: 7%; }
   #todo.faint { opacity: .45; }  /* no TODO.md in the work folder yet */
   .todo-list > * { display: block; padding: 1px 0; }
+  .eval-command { width: 100%; font: 13px ui-monospace, monospace; padding: 3px 6px; border: 2px solid var(--ink); }
+  .eval-mark { font-weight: 700; margin-right: 4px; }
+  .eval-mark.ok { color: #1f7a3a; }
+  .eval-mark.ng { color: #b3261e; }
+  .note.eval pre, .eval-panel pre { white-space: pre-wrap; max-height: 16em; overflow: auto; margin: 4px 0 0; font-size: 12px; }
   /* Clickable areas. No outline is drawn; they glow faintly only while the mouse is over them */
   .part {
     position: absolute;
@@ -170,11 +175,9 @@
     cursor: pointer;
   }
   .part:hover { background: rgba(255, 255, 255, .18); }
-  .part.locked { background: rgba(120, 130, 150, .55); filter: grayscale(1); }
   /* Memory (the book drawn in the background): glows while the AI writes and while waiting for approval */
   .part.journal-glow { animation: journal .6s steps(2) infinite; background: rgba(255, 214, 79, .25); box-shadow: 0 0 6px 2px var(--yellow); }
   @keyframes journal { 50% { background: rgba(255, 214, 79, .5); box-shadow: 0 0 10px 4px var(--yellow); } }
-  .part.locked::after { content: var(--locked-label); position: absolute; inset: auto 0 6px; text-align: center; font-size: 12px; color: #fff; font-weight: 700; }
 
   .tag {
     position: absolute;
@@ -800,17 +803,17 @@ const PARTS = {
     spots: [[47.5, 11.0, 7.0, 13.2]], tag: [51.0, 11.0],
   },
   evaluator: {
-    get title() { return T("Evaluator（検品）", "Evaluator (inspection)"); }, locked: true,
-    get desc() { return T("Rudinex にはまだない部品です。できたものをテストで確かめ、合格するまで直させる仕組みです。", "A part Rudinex does not have yet. It checks the result with tests and has the AI fix it until it passes."); },
-    get hint() { return T("改造のヒント：ループの1周ごとにテストを実行し、全部通ったら止まるようにしてみよう（agent.py）。", "Idea for changing it: run the tests on every turn of the loop, and stop when they all pass (agent.py)."); },
+    get title() { return T("Evaluator（検品）", "Evaluator (inspection)"); },
+    get desc() { return T("できたかどうかを確かめる部品です。AI が「終わりました」と言ったら、あなたが決めた確かめるコマンド（テストなど）を、Rudinex が実行します。失敗したら、その出力を AI に返して直してもらい、合格するまで（上限の回数まで）ループを続けます。", "The part that checks whether the work is done. When the AI says it has finished, Rudinex runs the check command you chose (such as the tests). If it fails, the output goes back to the AI to fix, and the loop goes on until it passes (up to the limit)."); },
+    get hint() { return T("改造のヒント：テストがない作業のために、別の AI に「頼まれたことができているか」を判定させる形を足してみよう（evaluator.py の check と、agent.py）。", "Idea for changing it: for work with no tests, have another AI judge whether the request was done (check in evaluator.py, and agent.py)."); },
     spots: [[88.8, 76.8, 10.0, 18.9]], tag: [93.8, 76.2],
   },
 };
 const KIND_COLORS = {
   rules: "#3d6cb3", agents_md: "#6c8fd0", skills_index: "#a9bde3", agents_index: "#b9a6dc", agent_prompt: "#7d62b3", tools: "#8a97b3", mcp_tools: "#c9659b",
-  user: "#e2703a", assistant: "#2f8f6a", tool: "#b87a45", skill: "#f1c232", summary: "#d4a017", memory: "#5fa35a",
+  user: "#e2703a", assistant: "#2f8f6a", tool: "#b87a45", skill: "#f1c232", summary: "#d4a017", memory: "#5fa35a", evaluator: "#3f8f8f",
 };
-const CONVERSATION_KINDS = ["user", "assistant", "tool", "skill", "summary"];  // Parts that can be compacted (the rules and the tool definitions cannot be compacted)
+const CONVERSATION_KINDS = ["user", "assistant", "tool", "skill", "summary", "evaluator"];  // Parts that can be compacted (the rules and the tool definitions cannot be compacted)
 // Descriptions of the kinds in the context breakdown (in the reading language)
 const kindHelp = (kind) => ({
   rules: T("Rudinex が最初から入れているルール", "Rules Rudinex puts in from the start"), agents_md: T("AGENTS.md の中身", "The contents of AGENTS.md"),
@@ -821,6 +824,7 @@ const kindHelp = (kind) => ({
   user: T("あなたの指示", "Your requests"), assistant: T("AI の返事", "The AI's replies"), tool: T("ツールを使った結果", "Results of using tools"),
   skill: T("読み込んだスキルの本文", "Bodies of loaded skills"), summary: T("長くなった会話を AI が要約したもの", "The AI's summary of a long conversation"),
   memory: T("メモリ（前の会話で AI が書き、あなたが承認したもの）", "The memory (written by the AI in earlier conversations and approved by you)"),
+  evaluator: T("検品のコマンドが失敗したときの出力（Rudinex が足したもの）", "Output of a failed check command (added by Rudinex)"),
 })[kind];
 
 // ─────────────────────────────────────────────
@@ -842,6 +846,8 @@ const S = {
   mcp: { servers: [], broken: null },  // Connected external servers (descriptions and keys are not sent)
   memory: { entries: 0, changed: false },  // Number of memory entries, and whether it changed outside Rudinex (shown on the tag)
   todo: { exists: false, text: "", done: 0, total: 0, cut: false },  // The work folder's TODO.md (GET /todo, the "todo" notice)
+  evaluator: { command: "", last: null },  // The work folder's check command and the last eval_end notice
+  evalDraft: null,  // The check command being typed (kept while the panel is redrawn)
   journal: null, journalEditing: false, journalMsg: "", journalDraft: null,  // Memory popup (the contents of GET /memory; keys are redacted). journalDraft is the text being written (kept even after a redraw or a refusal)
   project: null, projects: [],  // Local projects (outside workspace; project is the one currently selected)
   allowAll: false,        // Allow all (let things through without waiting for approval)
@@ -900,7 +906,6 @@ function applyLang() {
       if (el.getAttribute(a) === from) el.setAttribute(a, to);
     }
   }
-  document.documentElement.style.setProperty("--locked-label", JSON.stringify(T("未実装", "Not yet")));
   for (const b of document.querySelectorAll(".grow")) b.relabel();
 }
 applyLang();
@@ -939,7 +944,7 @@ const partEls = {};
 const bubbles = {};
 for (const [id, p] of Object.entries(PARTS)) {
   partEls[id] = p.spots.map(([l, t, w, hh]) => {
-    const b = h("button", { class: "part" + (p.locked ? " locked" : ""), type: "button", "data-part": id,
+    const b = h("button", { class: "part", type: "button", "data-part": id,
       style: `left:${l}%;top:${t}%;width:${w}%;height:${hh}%`, onclick: () => openPart(id) });
     stage.append(b);
     return b;
@@ -1211,6 +1216,8 @@ function renderInspector() {
     el.append(memoryPanel());
   } else if (id === "todo") {
     el.append(todoPanel());
+  } else if (id === "evaluator") {
+    el.append(evalPanel());
   } else if (id === "guard") {
     el.append(S.allowAll
       ? h("div", { class: "note warn" }, h("b", {}, T("いまは全て許可です。", "Allow all is on now.")), T("コマンドの実行とファイルの書き込みを、確認なしで許可しています。", "Running commands and writing files are allowed without asking."),
@@ -1326,6 +1333,43 @@ function todoPanel() {
   if (t.cut) box.append(h("p", { class: "hint" }, T("大きいので、先頭の 100 KB だけを出しています。", "It is large, so only the first 100 KB is shown.")));
   box.append(h("p", { class: "hint" }, T(`置き場所：${here()}/TODO.md`, `Location: ${here()}/TODO.md`)),
     h("p", {}, h("button", { class: "btn todo-open", type: "button", onclick: () => api("/open", { path: "TODO.md" }) }, T("開く", "Open"))));
+  return box;
+}
+
+// Evaluator board: the check command for this work folder, [Save], and the last result
+const evalPassed = (d) => d.verdict === "passed";
+function evalText(d) {
+  if (evalPassed(d)) return T(`検品：合格（${d.command}）`, `Evaluator: passed (${d.command})`);
+  if (d.verdict === "not_run") return T("検品：コマンドを実行しなかったので、検品せずに終わりました。", "Evaluator: the command was not run, so it finished without a check.");
+  return d.last ? T(`検品：不合格のまま、上限（${d.max_rounds} 回）に達しました。出力を読んで、AI に続きを頼むか、自分で直してください。`, `Evaluator: still failing after the limit (${d.max_rounds} checks). Read the output, then ask the AI to go on or fix it yourself.`)
+    : T(`検品：不合格。AI に直してもらいます（${d.round}/${d.max_rounds} 回目）`, `Evaluator: failed. The AI will fix it (check ${d.round} of ${d.max_rounds})`);
+}
+const evalMark = (ok) => h("span", { class: "eval-mark " + (ok ? "ok" : "ng") }, ok ? "✓" : "✗");
+const evalOutput = (text) => h("details", {}, h("summary", {}, T("出力を見る", "See the output")), h("pre", { "data-free-text": "" }, text.slice(-3000)));
+const evalLine = (d) => h("div", { class: "note eval" + (evalPassed(d) ? "" : " warn") }, evalMark(evalPassed(d)), evalText(d), d.output ? evalOutput(d.output) : null);
+function updateEvalTag() {
+  const last = S.evaluator.last;
+  document.querySelector('.tag[data-part="evaluator"]').textContent = "Evaluator" + (!last || last.verdict === "not_run" ? "" : evalPassed(last) ? " ✓" : " ✗");
+}
+function glowEval(on) { partEls.evaluator.forEach((b) => b.classList.toggle("journal-glow", on)); }
+function evalPanel() {
+  const e = S.evaluator, box = h("div", { class: "eval-panel" });
+  const input = h("input", { type: "text", class: "eval-command", "aria-label": T("確かめるコマンド", "Check command"), placeholder: "node test.js", spellcheck: "false" });
+  input.value = S.evalDraft ?? e.command;
+  input.addEventListener("input", () => { S.evalDraft = input.value; });
+  const save = async () => {
+    const res = await api("/evaluator", { command: input.value });
+    if (!res.ok) return;
+    S.evaluator.command = (await res.json()).command;
+    S.evalDraft = null;
+    renderInspector();
+  };
+  box.append(h("p", {}, e.command ? T("AI が終わったと言ったら、このコマンドを作業フォルダで実行します。終了コードが 0 なら合格です。", "When the AI says it has finished, this command runs in the work folder. Exit code 0 means it passed.")
+      : T("いまは検品しません。確かめるコマンドを入れると、AI が終わったと言ったときに実行し、失敗したら AI に直してもらいます。", "No check right now. Enter a check command, and it runs when the AI says it has finished; if it fails, the AI fixes it.")),
+    h("p", {}, input), h("p", {}, h("button", { class: "btn primary eval-save", type: "button", onclick: save }, T("保存", "Save"))),
+    h("p", { class: "hint" }, T(`例：node test.js、python -m pytest、npm test。作業フォルダ（${here()}）ごとに決めます。空で保存すると、検品しません。実行するたびに、ほかのコマンドと同じく、あなたが承認します。不合格なら、検品の回数（${S.limits.eval_rounds} 回）まで AI に直してもらいます。`,
+      `For example: node test.js, python -m pytest, npm test. It is set for each work folder (${here()}). Save it empty to turn the check off. You approve it every time it runs, like other commands. If it fails, the AI fixes it, up to the evaluator checks (${S.limits.eval_rounds}).`)));
+  if (e.last) box.append(h("b", {}, T("最後の結果", "Last result")), evalLine(e.last));
   return box;
 }
 
@@ -1512,7 +1556,7 @@ const risky = (req) => (req.detail.danger || []).length > 0;
 const mustAsk = (req) => risky(req) || req.always;
 const isMcp = (req) => req.kind === "mcp_call";
 const isMemory = (req) => req.kind === "memory";
-const askTitle = (req) => (risky(req) ? "⚠ " : "") + (isMemory(req) ? T(`メモリに書きます（${journalAction(req.detail.action)}）`, `Writing to the memory (${journalAction(req.detail.action)})`) : isMcp(req) ? T("MCP のツールを使っていい？", "Use the MCP tool?") : req.kind === "run_command" ? T("このコマンドを実行していい？", "Run this command?") : req.detail.new_file ? T("このファイルを作っていい？", "Create this file?") : T("このファイルを書き換えていい？", "Rewrite this file?"));
+const askTitle = (req) => (risky(req) ? "⚠ " : "") + (isMemory(req) ? T(`メモリに書きます（${journalAction(req.detail.action)}）`, `Writing to the memory (${journalAction(req.detail.action)})`) : isMcp(req) ? T("MCP のツールを使っていい？", "Use the MCP tool?") : req.kind === "run_command" ? (req.detail.evaluator ? T("検品のコマンドを実行していい？", "Run the evaluator's check command?") : T("このコマンドを実行していい？", "Run this command?")) : req.detail.new_file ? T("このファイルを作っていい？", "Create this file?") : T("このファイルを書き換えていい？", "Rewrite this file?"));
 // For a command, show the version where invisible characters are turned into [U+…] marks (shown). What runs is the original command
 const askCommand = (req) => req.detail.shown ?? req.detail.command;
 // What kind of approval, to show in the log
@@ -1811,7 +1855,7 @@ function renderState(st) {
   updateModelTag();
   S.pricePages = st.price_pages;
   // If the folder changed, do not carry over the previous folder's records (keep them if it was only a reconnect)
-  if (placeOf(st) !== folderValue()) Object.assign(S, { tools: [], skillsLoaded: [], subContext: null, lastPrompt: "" });
+  if (placeOf(st) !== folderValue()) Object.assign(S, { tools: [], skillsLoaded: [], subContext: null, lastPrompt: "", evalDraft: null });
   takePlace(st);
   const firstLook = !S.mcp.loaded;
   S.mcp = { ...st.mcp, loaded: true };
@@ -1820,6 +1864,9 @@ function renderState(st) {
   updateMemoryTag();
   S.todo = st.todo;
   updateTodoTag();
+  S.evaluator = st.evaluator;
+  updateEvalTag();
+  glowEval(false);
   setAllowAll(st.allow_all);
   renderFolders();
   syncSettings();
@@ -1841,6 +1888,7 @@ function renderState(st) {
   if (st.broken) note(T(`前の会話のファイルが読めなかったので、新しい会話で始めました（${st.broken}）。`, `The previous conversation file could not be read, so a new conversation was started (${st.broken}).`), "warn");
   items.forEach((item, i) => {
     if (item.summary) summaryNodes(item).forEach(addMsg);
+    else if (item.evaluator) addMsg(h("div", { class: "note eval warn" }, evalMark(false), T("検品：不合格。出力を AI に返しました", "Evaluator: failed. The output was given to the AI"), evalOutput(item.text)));
     else if (item.role === "user") { S.lastPrompt = item.text; addMsg(h("div", { class: "msg user", "data-free-text": "" }, item.text)); }
     else if (item.role === "assistant" && item.text) addMsg(h("div", { class: "msg ai", "data-free-text": "" }, item.text));
     else if (item.role === "tool" && item.name.startsWith("mcp__")) act(["plug"], T(`MCP のツール：${item.name.split("__").slice(2).join("__")}（MCP：${item.name.split("__")[1]}）`, `MCP tool: ${item.name.split("__").slice(2).join("__")} (MCP: ${item.name.split("__")[1]})`));
@@ -2115,7 +2163,7 @@ const HANDLERS = {
   },
   allow_all(d) { setAllowAll(d.on); },
   auto_approved(d) {
-    const what = d.kind === "run_command" ? T(`コマンド「${d.detail.command}」`, `the command \"${d.detail.command}\"`) : T(`書き込み「${d.detail.path}」`, `the write to \"${d.detail.path}\"`);
+    const what = d.kind === "run_command" ? (d.detail.evaluator ? T(`検品のコマンド「${d.detail.command}」`, `the check command \"${d.detail.command}\"`) : T(`コマンド「${d.detail.command}」`, `the command \"${d.detail.command}\"`)) : T(`書き込み「${d.detail.path}」`, `the write to \"${d.detail.path}\"`);
     S.guardLog.push(T(`全て許可で通しました：${what}`, `Passed by Allow all: ${what}`));
     note(T(`全て許可：${askWho(d)} の${what}を、確認なしで許可しました`, `Allow all: allowed ${what} from ${askWho(d)} without asking`), "warn");
   },
@@ -2150,6 +2198,20 @@ const HANDLERS = {
     act([who?.icon || DEFAULT_ICONS.agents], T(`サブエージェントからの報告：${d.result.slice(0, 300)}`, `Report from the sub-agent: ${d.result.slice(0, 300)}`));
     if (S.selected === "sub") renderInspector();
   },
+  eval_start(d) {  // The evaluator is running the check command: the board glows
+    anim.push("eval", () => { glowEval(true); say("evaluator", T("検品中", "Checking"), { think: true }); }, 600);
+  },
+  eval_end(d) {  // ✓ or ✗ over the board. When it failed, the paper asking for a fix flies to the robot's desk
+    S.evaluator.last = d;
+    addMsg(evalLine(d));
+    if (S.selected === "evaluator") renderInspector();
+    anim.push(null, () => {
+      glowEval(false);
+      updateEvalTag();
+      say("evaluator", d.verdict === "not_run" ? "" : evalPassed(d) ? T("✓ 合格", "✓ Passed") : T("✗ 不合格", "✗ Failed"), { ms: 2500 });
+      if (d.verdict === "failed" && !d.last) fly(PAPER, 4, partEls.evaluator[0], [46, 47]);
+    }, 1200);
+  },
   done(d) {
     if (d.agent === "main") anim.push("done", () => { setPose($("robot"), "done"); say("model", ""); }, 1500);
   },
@@ -2161,6 +2223,7 @@ const HANDLERS = {
   stopped(d) {
     if (d.agent !== "main") return;
     note(T("停止しました。", "Stopped."), "warn");
+    glowEval(false);
     room.thinking = false;
     room.tool = null;
     room.mcp = null;
@@ -2622,7 +2685,7 @@ const editors = () => ({  // Build in the reading language
       + T("任されたサブエージェントは、まっさらなコンテキストで動き、報告だけを返します。変更は次の指示から効きます。", "A sub-agent works with a fresh context and returns only its report. Changes take effect from the next request."),
     previewLead: T("親に届く、サブエージェントの一覧の1行：", "One line in the sub-agent list the parent receives:"),
     path: (name) => `${S.rootName}/agents/${name}.md`,
-    note: () => T(`任されたとき、このサブエージェントに届くシステムプロンプトは、基本ルール → AGENTS.md → ${checkedTools().includes("use_skill") ? "スキルの一覧 → " : ""}下の指示（${fmt($("ed-body").value.length)} 文字）の順です。`, `When given work, this sub-agent receives: base rules → AGENTS.md → ${checkedTools().includes("use_skill") ? "skill list → " : ""}the instructions below (${fmt($("ed-body").value.length)} characters), in that order. `)
+    note: () => T(`任されたとき、このサブエージェントに届くシステムプロンプトは、基本ルール → AGENTS.md → メモリ（書いてあれば） → ${checkedTools().includes("use_skill") ? "スキルの一覧 → " : ""}下の指示（${fmt($("ed-body").value.length)} 文字）の順です。`, `When given work, this sub-agent receives: base rules → AGENTS.md → memory (if any) → ${checkedTools().includes("use_skill") ? "skill list → " : ""}the instructions below (${fmt($("ed-body").value.length)} characters), in that order. `)
       + T(`ツール：${checkedTools().join(", ") || "なし"}。モデル：${modelText($("ed-model").value)}。`, `Tools: ${checkedTools().join(", ") || "none"}. Model: ${modelText($("ed-model").value)}.`),
   },
 });
@@ -2874,6 +2937,7 @@ async function saveSetting(body, done) {
       updateModelTag();
       updateMemoryTag();
       updateTodoTag();
+      updateEvalTag();
       updateGuardTag();
       renderFolders();
       renderMcp();
@@ -2944,7 +3008,7 @@ $("settings").querySelector("[role=tablist]").addEventListener("keydown", (e) =>
 $("open-settings").addEventListener("click", () => showSettings());
 
 // The agent's limits. Build the input boxes from the table (rudinex/limits.py)
-const STEP_LIMITS = ["max_steps", "sub_max_steps", "compact_tokens", "memory_chars"];  // The limits always shown. The tools' limits are kept folded
+const STEP_LIMITS = ["max_steps", "sub_max_steps", "eval_rounds", "compact_tokens", "memory_chars"];  // The limits always shown. The tools' limits are kept folded
 function buildLimits(table) {
   S.limitsTable = table;
   $("limits-reset").disabled = false;

@@ -25,7 +25,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 import rudinex.server
-from rudinex import brain, chatgpt, conversation, folders, lang, mcp, mcp_servers, memory
+from rudinex import brain, chatgpt, conversation, evaluator, folders, lang, mcp, mcp_servers, memory
 from rudinex.server import make_server
 
 OUT = Path(__file__).parent / "out"
@@ -66,6 +66,7 @@ class Room:
         self.mcp_run, mcp.RUN_DIR = mcp.__dict__.get("RUN_DIR"), self.home / ".config" / "rudinex" / "mcp"
         self.memory = (memory.PATH, memory._known)  # keep the work journal in a temp folder too (never read or write the real journal)
         memory.PATH, memory._known = self.home / ".config" / "rudinex" / "MEMORY.md", None
+        self.evaluator, evaluator.PATH = evaluator.PATH, self.home / ".config" / "rudinex" / "evaluator.json"  # never read the real check commands
         self.env_path = Path(self.tmp.name) / ".env"
         self.server = make_server(0, Path(self.tmp.name), TOKEN, env_path=self.env_path)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -125,6 +126,7 @@ class Room:
         folders.HOME, folders.STORE, folders.pick = self.folders
         mcp_servers.STORE, mcp.RUN_DIR = self.mcp_store, self.mcp_run
         memory.PATH, memory._known = self.memory
+        evaluator.PATH = self.evaluator
         self.home_tmp.cleanup()
 
 
@@ -598,13 +600,11 @@ JP_JS = "/[\\u3040-\\u30ff\\u3400-\\u9fff\\uff01-\\uff5e\\u3000-\\u303f]/"  # sa
 # all text on the screen, except text written by people or the AI, text the server keeps (data-free-text), and the one-line result of an action (.msg-line)
 PAGE_TEXT = """(() => { const c = document.body.cloneNode(true);
     c.querySelectorAll('[data-free-text], .msg-line, script').forEach((e) => e.remove()); return c.textContent; })()"""
-# the Japanese ones among the text written directly in HTML (data-en*) and the not-yet-implemented chips (CSS content)
+# the Japanese ones among the text written directly in HTML (data-en*)
 STATIC_JAPANESE = f"""(() => {{ const jp = {JP_JS}, out = [];
     for (const e of document.querySelectorAll('[data-en], [data-en-html]')) if (jp.test(e.textContent)) out.push(e.textContent.trim().slice(0, 30));
     for (const a of ['title', 'placeholder', 'aria-label', 'label', 'alt'])
       for (const e of document.querySelectorAll(`[data-en-${{a}}]`)) if (jp.test(e.getAttribute(a) || '')) out.push(a + ': ' + e.getAttribute(a).slice(0, 30));
-    const locked = document.querySelector('.part.locked');
-    if (locked && jp.test(getComputedStyle(locked, '::after').content)) out.push('::after ' + getComputedStyle(locked, '::after').content);
     return out; }})()"""
 
 
@@ -742,8 +742,6 @@ VISIBLE_JAPANESE = f"""(() => {{ const jp = {JP_JS}, out = [];
     while (w.nextNode()) if (jp.test(w.currentNode.data)) out.push(w.currentNode.data.trim().slice(0, 50));
     for (const e of c.querySelectorAll('[title], [placeholder], [aria-label], [label]'))
       for (const a of ['title', 'placeholder', 'aria-label', 'label']) if (jp.test(e.getAttribute(a) || '')) out.push(a + ': ' + e.getAttribute(a).slice(0, 40));
-    const locked = document.querySelector('.part.locked');
-    if (locked && jp.test(getComputedStyle(locked, '::after').content)) out.push('::after');
     return out; }})()"""
 # text that should not change when switching languages back and forth (excluding chat and the one-line result of an action)
 STAYING_TEXT = PAGE_TEXT.replace("[data-free-text], .msg-line, script", "[data-free-text], .msg-line, script, #messages")
@@ -765,6 +763,9 @@ def tour(r: Room, look, en: bool) -> None:
     r.emit("totals", input=1200, cached=0, output=300, thoughts=0, cost_usd=0.001, cost_jpy=0.15)
     r.emit("assistant_text", text=say("できました", "Done"))
     r.emit("error", message=say("AI の呼び出しに失敗しました: 503", "Calling the AI failed: 503"))
+    r.emit("eval_start", command="node test.js", round=1, max_rounds=3)
+    for verdict, last in (("failed", False), ("failed", True), ("passed", False), ("not_run", False)):
+        r.emit("eval_end", verdict=verdict, command="node test.js", output="AssertionError: 1 != 2", round=1, max_rounds=3, last=last)
     r.emit("done", text=say("できました", "Done"))
     r.emit("idle")
     r.page.wait_for_timeout(300)
@@ -772,6 +773,7 @@ def tour(r: Room, look, en: bool) -> None:
     head = say(("（今）", "（書き込み後）"), ("(now)", "(after writing)"))
     asks = [("write_file", {**WRITE, "diff": DIFF.replace("（今）", head[0]).replace("（書き込み後）", head[1])}),
             ("run_command", {"command": "python weather/check.py"}),
+            ("run_command", {"command": "node test.js", "evaluator": True}),
             ("memory", {**MEMORY_ASK, "text": say("テストを先に書く", "Write tests first"),
                         "diff": MEMORY_ASK["diff"].replace("（今）", head[0]).replace("（書き込み後）", head[1])})]
     for kind, detail in asks:
@@ -1632,8 +1634,9 @@ def check_limits_in_settings(r: Room):
     # changing a limit in [Settings] applies from the next instruction and stays in .env. Out-of-range values are refused and the field is restored
     r.open()
     open_settings(r, "limits")
-    assert r.page.locator("#limits input[type=number]").count() == 11, "上限の入力欄が11こない"
+    assert r.page.locator("#limits input[type=number]").count() == 12, "上限の入力欄が12こない"
     assert r.page.locator("#step-limits #limit-compact_tokens").count() == 1, "コンパクトのしきいが、いつも見える側にない"
+    assert r.page.locator("#step-limits #limit-eval_rounds").count() == 1, "検品の回数が、いつも見える側にない"
     assert r.page.locator("#tool-limits input[type=number]").count() == 7, "ツールの上限が、たたむ所に入っていない"
     assert r.page.input_value("#limit-max_steps") == "10", "今の値が入っていない"
     change_limit(r, "max_steps", "20")
@@ -3723,8 +3726,7 @@ def open_memory(r: Room) -> None:
 def check_memory_unlocked(r: Room):
     # the gray "not implemented" mark is removed, and the chip shows the item count. If empty, a notice appears
     r.open()
-    assert r.page.locator(".part.locked").count() == 1, "メモリがまだ灰色（検品だけが未実装のはず）"
-    assert r.page.evaluate("[...document.querySelectorAll('.part')].filter((b) => b.title.startsWith('Memory') && b.classList.contains('locked')).length") == 0
+    assert r.page.locator(".part.locked").count() == 0, "灰色（未実装）の部品が残っている"
     assert r.page.evaluate(MEMORY_TAG + ".textContent") == "Memory"
     open_memory(r)
     text = r.page.inner_text("#inspector")
@@ -3957,6 +3959,81 @@ def check_todo_board_follows_the_file(r: Room):
     assert "メモアプリ" in text and "消す" in text and "2 / 3" in text, text
     assert r.page.locator("#inspector .todo-open").count() == 1, "［開く］がない"
     r.until("document.querySelector('.part[data-part=\"todo\"]').classList.contains('journal-glow') === false", 4.0, "光ったまま")
+    r.shot()
+
+
+# ── Evaluator ──
+
+EVAL_TAG = "document.querySelector('.tag[data-part=\"evaluator\"]')"
+EVAL_GLOW = "document.querySelector('.part[data-part=\"evaluator\"]').classList.contains('journal-glow')"
+
+
+def open_eval(r: Room) -> None:
+    r.page.evaluate("openPart('evaluator')")
+    r.until("document.querySelector('#part-dialog').open && document.querySelector('#inspector .eval-panel')", 2.0, "検品のポップアップが開かない")
+
+
+def eval_end(r: Room, verdict: str, round: int = 1, last: bool = False) -> None:
+    r.emit("eval_end", verdict=verdict, command="node test.js", output="AssertionError: 1 != 2", round=round, max_rounds=3, last=last)
+
+
+@check
+def check_evaluator_board_saves_the_command(r: Room):
+    # no gray part is left; the board's panel says there is no check, and [Save] keeps the command for this work folder
+    r.open()
+    assert r.page.locator(".part.locked").count() == 0, "灰色（未実装）の部品が残っている"
+    assert r.page.evaluate(EVAL_TAG + ".textContent") == "Evaluator"
+    open_eval(r)
+    assert "いまは検品しません" in r.page.inner_text("#inspector")
+    r.page.fill("#inspector .eval-command", "node test.js")
+    r.page.click("#inspector .eval-save")
+    r.until("document.querySelector('#inspector').innerText.includes('このコマンドを作業フォルダで実行します')", 2.0, "保存しても説明が変わらない")
+    assert evaluator.command(r.session.workspace) == "node test.js"
+    assert "3 回" in r.page.inner_text("#inspector"), "検品の回数が出ていない"
+    r.shot()
+    close_dialogs(r)
+    r.page.reload()
+    r.page.wait_for_function("document.querySelector('#loop-label') !== null")
+    open_eval(r)
+    assert r.page.input_value("#inspector .eval-command") == "node test.js", "開き直すと消えている"
+
+
+@check
+def check_evaluator_shows_in_room_and_chat(r: Room):
+    # checking: the board glows. Failed: ✗ on the tag and in the chat, with the output folded. Passed: ✓. Over the limit: says so
+    r.open()
+    r.emit("eval_start", command="node test.js", round=1, max_rounds=3)
+    r.until(EVAL_GLOW, 2.0, "検品中に板が光らない")
+    eval_end(r, "failed")
+    r.until(EVAL_TAG + ".textContent === 'Evaluator ✗'", 3.0, "不合格の印が札に出ない")
+    assert not r.page.evaluate(EVAL_GLOW), "終わっても光ったまま"
+    line = r.page.inner_text("#messages .note.eval")
+    assert "✗" in line and "検品：不合格。AI に直してもらいます（1/3 回目）" in line, line
+    assert r.page.locator("#messages .note.eval details pre").count() == 1, "出力がたたまれていない"
+    r.shot("-failed")
+    eval_end(r, "failed", round=3, last=True)
+    eval_end(r, "passed", round=2)
+    r.until(EVAL_TAG + ".textContent === 'Evaluator ✓'", 3.0, "合格の印が札に出ない")
+    text = r.page.inner_text("#messages")
+    assert "上限（3 回）に達しました" in text and "検品：合格（node test.js）" in text, text
+    open_eval(r)
+    assert "最後の結果" in r.page.inner_text("#inspector") and "合格" in r.page.inner_text("#inspector")
+    r.shot()
+
+
+@check
+def check_evaluator_approval_and_history(r: Room):
+    # the approval says it is the evaluator's command; a saved check result is drawn as the evaluator's line, not as the person's request
+    r.session.history[:] = [{"role": "user", "text": "直して"}, {"role": "assistant", "text": "できました", "tool_calls": []},
+                            {"role": "user", "evaluator": True, "text": "（Rudinex の検品の結果です。人の指示ではありません）…"}]
+    r.open()
+    assert r.page.locator("#messages .msg.user").count() == 1, "検品の結果が、人の指示として出ている"
+    assert "検品：不合格。出力を AI に返しました" in r.page.inner_text("#messages .note.eval")
+    box = ask_later(r, "main", "run_command", {"command": "node test.js", "evaluator": True})
+    r.until(BUBBLE_SHOWN, 2.0, "承認が出ない")
+    assert "検品のコマンドを実行していい？" in r.page.inner_text("#messages .approval")
+    r.page.click("#ask-bubble .ask-no")
+    assert wait_answer(box) is False
     r.shot()
 
 

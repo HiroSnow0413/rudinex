@@ -4,13 +4,13 @@ import hashlib
 import json
 import re
 
-from rudinex import agent, brain, brain_openai, lang, mcp_servers, safety, tools
+from rudinex import agent, brain, brain_openai, evaluator, lang, mcp_servers, safety, tools
 from test_agent import CTX, capture, deps, done_turn
 from test_tools import project_env, run_tool
 
-# SHA-256 of prompt_texts(), re-measured with real AIs after the TODO.md line was added to the base rules (docs/design-todo.md).
+# SHA-256 of prompt_texts(), re-measured with real AIs after the evaluator's notice was added (docs/design-evaluator.md).
 # Japanese users must get the measured text, unchanged
-JA_SHA256 = "a06de102df811187c2a2f579736090de0e3568ef5cd460dd8b94843e3b382089"
+JA_SHA256 = "eef65c6d634010893da061ad858f4a298b483e5ce1ee88842d7c2025b2ff0b0c"
 
 
 def prompt_texts(tmp_path, monkeypatch) -> str:
@@ -39,6 +39,7 @@ def prompt_texts(tmp_path, monkeypatch) -> str:
     agent.compact(history, [], CTX, **deps(tmp_path / "c", []), auto=False, call=capture(seen, "summary"))
     out += [seen["system"][0]["text"], seen["hist"][0]["text"], history[0]["text"]]
     out.append(lang.t(*brain_openai.NAMESPACE_DESCRIPTION))
+    out.append(evaluator.notice("node test.js", "out"))
     return "\n\n".join(out)
 
 

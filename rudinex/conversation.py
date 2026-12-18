@@ -43,7 +43,7 @@ def path_for(root: Path, folder: Path | None = None) -> Path:
 def trim(item: dict) -> dict:
     """Reduce it to a form only for showing in the chat (drop the contents of tool results and the reply itself)."""
     if item["role"] == "user":
-        return {k: v for k, v in item.items() if k in ("role", "text", "summary", "before", "after")}
+        return {k: v for k, v in item.items() if k in ("role", "text", "summary", "evaluator", "before", "after")}
     if item["role"] == "assistant":
         return {"role": "assistant", "text": item["text"]}
     return {"role": "tool", "name": item["name"]}

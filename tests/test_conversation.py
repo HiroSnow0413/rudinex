@@ -96,6 +96,8 @@ def test_trim_keeps_only_what_chat_shows():
     summary = {"role": "user", "summary": True, "before": 100, "after": 10, "text": "要約"}
     assert conversation.trim(summary) == summary
     assert conversation.trim({"role": "user", "text": "x"}) == {"role": "user", "text": "x"}
+    notice = {"role": "user", "evaluator": True, "text": "（Rudinex の検品の結果です。…）"}
+    assert conversation.trim(notice) == notice  # the chat draws it as the evaluator's line, not the person's
 
 
 @pytest.mark.parametrize("context", [
