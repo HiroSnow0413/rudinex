@@ -2082,3 +2082,44 @@ def test_settings_reset_samples(srv, tmp_path):
     assert request(srv, "POST", "/settings", {"reset_samples": "plan"}).status == 400
     assert request(srv, "POST", "/settings", {"reset_samples": ["plan"]}).status == 200
     assert load_skills(tmp_path)["plan"]["description"] == _plan("en")
+
+
+# ── TODO.md (the room's board) ──
+
+def broadcasts(srv):
+    """Record the notices the session sends (event names and data)."""
+    sent, real = [], srv.session._broadcast
+    srv.session._broadcast = lambda event, data: (sent.append((event, data)), real(event, data))
+    return sent
+
+
+def test_todo_is_in_state(srv, tmp_path):
+    assert state_of(srv)["todo"]["exists"] is False
+    (tmp_path / "TODO.md").write_text("- [x] 画面\n- [ ] 保存\n", encoding="utf-8")
+    todo = state_of(srv)["todo"]
+    assert (todo["exists"], todo["done"], todo["total"]) == (True, 1, 2)
+
+
+def test_todo_notice_when_a_tool_changed_it(srv, tmp_path):
+    sent = broadcasts(srv)
+    srv.session.emit("tool_end", {"agent": "main", "name": "list_files", "result": ""})
+    assert [e for e, _ in sent if e == "todo"] == []  # nothing changed
+    (tmp_path / "TODO.md").write_text("- [ ] 画面\n", encoding="utf-8")  # e.g. written by a command
+    srv.session.emit("tool_end", {"agent": "sub", "name": "run_command", "result": ""})
+    assert [d["total"] for e, d in sent if e == "todo"] == [1]
+    srv.session.emit("tool_end", {"agent": "main", "name": "read_file", "result": ""})
+    assert len([e for e, _ in sent if e == "todo"]) == 1  # not sent again while it stays the same
+
+
+def test_get_todo_rereads_and_needs_token(srv, tmp_path):
+    assert request(srv, "GET", "/todo", token=None).status == 403
+    (tmp_path / "TODO.md").write_text("- [ ] 手で書いた\n", encoding="utf-8")  # written in an editor
+    assert get_json(srv, "/todo")["text"] == "- [ ] 手で書いた\n"
+
+
+def test_todo_follows_the_work_folder(srv, tmp_path):
+    (tmp_path / "weather").mkdir()
+    (tmp_path / "weather" / "TODO.md").write_text("- [ ] 天気\n", encoding="utf-8")
+    assert state_of(srv)["todo"]["exists"] is False
+    assert request(srv, "POST", "/folder", {"name": "weather"}).status == 200
+    assert state_of(srv)["todo"]["text"] == "- [ ] 天気\n"

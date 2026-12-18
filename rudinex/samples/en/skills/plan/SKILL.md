@@ -14,8 +14,8 @@ The reader is building something for the first time, so write in plain words.
 2. Split what has to be decided into two.
    - What to ask: things only the person knows, where a different answer means building again. Up to 2. If there are none, do not ask.
    - What you decide yourself: everything else (how to split the files, the look, how to save, and so on).
-3. Write the plan in the "Form" below and stop there. Do not make files yet.
-4. When the reply comes, build. If it says "up to you" or "go ahead", build with the recommended choice. Do not show the plan again or add questions.
+3. Write the plan in the "Form" below, show it in the chat, and stop there. Also write the order of building in TODO.md in the work folder, as "- [ ] Screen" lines (the first line is "# " and what to build). Do not make files other than TODO.md yet.
+4. When the reply comes, build. If it says "up to you" or "go ahead", build with the recommended choice. Do not show the plan again or add questions. Each time you finish a step, change that line in TODO.md to "- [x]".
 5. When you finish, tell only what you changed from the plan.
 
 ## Form

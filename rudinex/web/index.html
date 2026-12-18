@@ -157,6 +157,9 @@
   #guard { left: 6.5%; top: 69.2%; width: 18.5%; z-index: 3; }
   #mcp { left: 87.2%; top: 13%; width: 9.6%; z-index: 3; }
   #stop-sign { left: 16.1%; top: 28.0%; width: 10.0%; z-index: 3; }
+  #todo { left: 47.5%; top: 11%; width: 7%; }
+  #todo.faint { opacity: .45; }  /* no TODO.md in the work folder yet */
+  .todo-list > * { display: block; padding: 1px 0; }
   /* Clickable areas. No outline is drawn; they glow faintly only while the mouse is over them */
   .part {
     position: absolute;
@@ -693,6 +696,7 @@
   <div class="left">
     <div class="stage win" id="stage">
       <img class="room" src="/img/room/bg.png" alt="ハーネスの部屋。モデルのロボットが机にいて、まわりにコンテキスト、ルール、スキル、道具箱、MCP の差し込み口、サブエージェント、ガードレールがある" data-en-alt="The harness room. The model robot is at the desk, surrounded by context, rules, skills, the toolbox, the socket for MCP tools, sub-agents and the guardrails">
+      <img class="sprite faint" id="todo" src="/img/room/todo.png" alt="">
       <img class="sprite" id="robot" data-pose="idle" src="/img/room/robot_idle.png" alt="">
       <img class="sprite" id="desk" src="/img/room/desk.png" alt="">
       <img class="papers" id="papers" src="/img/room/papers_1.png" alt="" hidden>
@@ -790,6 +794,11 @@ const PARTS = {
     get hint() { return T("改造のヒント：会話が終わったら、AI に会話を読ませてメモリの候補を作り、あなたが選んで足す仕組みにしてみよう（Codex や Gemini CLI の Auto Memory の形。agent.py と memory.py）。", "Idea for changing it: when a conversation ends, have the AI read it and suggest memory items, and add the ones you choose (like Auto Memory in Codex and Gemini CLI; agent.py and memory.py)."); },
     spots: [[78.1, 79.2, 8.9, 16.5]], tag: [82.5, 78.6],
   },
+  todo: {
+    get title() { return T("TODO（計画）", "TODO (the plan)"); },
+    get desc() { return T("AI が立てた計画です。作業フォルダの TODO.md を、ここに出しています。チャットは作業が進むと流れていきますが、計画はファイルに残るので、どこまで進んだかがいつでも分かります。AI は「- [ ] 手順」の形で書き、終わった手順を「- [x]」にします。", "The plan the AI made. The TODO.md in the work folder is shown here. The chat scrolls away as the work goes on, but the plan stays in the file, so you can always see how far it has got. The AI writes \"- [ ] step\" lines and changes a finished step to \"- [x]\"."); },
+    spots: [[47.5, 11.0, 7.0, 13.2]], tag: [51.0, 11.0],
+  },
   evaluator: {
     get title() { return T("Evaluator（検品）", "Evaluator (inspection)"); }, locked: true,
     get desc() { return T("Rudinex にはまだない部品です。できたものをテストで確かめ、合格するまで直させる仕組みです。", "A part Rudinex does not have yet. It checks the result with tests and has the AI fix it until it passes."); },
@@ -832,6 +841,7 @@ const S = {
   rootName: "workspace", folder: "", folders: [],  // Work folder (if folder is empty, it is workspace itself)
   mcp: { servers: [], broken: null },  // Connected external servers (descriptions and keys are not sent)
   memory: { entries: 0, changed: false },  // Number of memory entries, and whether it changed outside Rudinex (shown on the tag)
+  todo: { exists: false, text: "", done: 0, total: 0, cut: false },  // The work folder's TODO.md (GET /todo, the "todo" notice)
   journal: null, journalEditing: false, journalMsg: "", journalDraft: null,  // Memory popup (the contents of GET /memory; keys are redacted). journalDraft is the text being written (kept even after a redraw or a refusal)
   project: null, projects: [],  // Local projects (outside workspace; project is the one currently selected)
   allowAll: false,        // Allow all (let things through without waiting for approval)
@@ -1097,6 +1107,7 @@ const partDialog = $("part-dialog");
 function openPart(id) {
   S.selected = id;
   if (id === "memory") { S.journalEditing = false; S.journalMsg = ""; S.journalDraft = null; loadJournal(); }
+  if (id === "todo") loadTodo();  // reread (it may have been edited in an editor)
   if (!partDialog.open) {
     partDialog.append($("inspector"));
     partDialog.showModal();
@@ -1198,6 +1209,8 @@ function renderInspector() {
     el.append(...mcpPanel());
   } else if (id === "memory") {
     el.append(memoryPanel());
+  } else if (id === "todo") {
+    el.append(todoPanel());
   } else if (id === "guard") {
     el.append(S.allowAll
       ? h("div", { class: "note warn" }, h("b", {}, T("いまは全て許可です。", "Allow all is on now.")), T("コマンドの実行とファイルの書き込みを、確認なしで許可しています。", "Running commands and writing files are allowed without asking."),
@@ -1273,6 +1286,46 @@ function memoryPanel() {
       h("p", { class: "hint" }, T(`置き場所：${j.place}`, `Location: ${j.place}`)), h("p", {}, btn("memory-edit", T("編集", "Edit"), () => { S.journalEditing = true; S.journalMsg = ""; S.journalDraft = null; renderInspector(); })));
   }
   if (S.journalMsg) box.append(h("div", { class: "note warn memory-msg" }, S.journalMsg));
+  return box;
+}
+
+// TODO board: the tag, a short glow when it changes, and the checklist (read-only) with [Open]
+function updateTodoTag() {
+  const t = S.todo;
+  document.querySelector('.tag[data-part="todo"]').textContent = "TODO" + (t.total ? ` ${t.done}/${t.total}` : "");
+  $("todo").classList.toggle("faint", !t.exists);
+}
+let todoGlow = null;
+function glowTodo() {
+  partEls.todo.forEach((b) => b.classList.add("journal-glow"));
+  clearTimeout(todoGlow);
+  todoGlow = setTimeout(() => partEls.todo.forEach((b) => b.classList.remove("journal-glow")), 2400);
+}
+async function loadTodo() {
+  const res = await ask("/todo");
+  if (!res.ok) return;
+  S.todo = await res.json();
+  updateTodoTag();
+  if (S.selected === "todo") renderInspector();
+}
+function todoPanel() {
+  const t = S.todo, box = h("div", { class: "todo-panel" });
+  if (!t.exists) return box.append(h("p", {}, T("作業フォルダに、まだ TODO.md がありません。作り方は2つです。", "There is no TODO.md in the work folder yet. There are two ways to make one.")),
+    h("ol", {}, h("li", {}, T("AI に「計画して」と頼みます。plan スキルが、TODO.md に計画を書きます。", "Ask the AI to \"make a plan\". The plan skill writes the plan in TODO.md.")),
+      h("li", {}, T("作業フォルダに TODO.md を作り、1行に1つ、次のように書きます。", "Make TODO.md in the work folder, and write one step per line, like this:"))),
+    h("pre", {}, T("# メモアプリ\n- [x] 画面\n- [ ] 追加\n- [ ] 保存", "# Notes app\n- [x] Screen\n- [ ] Adding\n- [ ] Saving"))), box;
+  const list = h("div", { class: "todo-list" });
+  for (const line of t.text.split("\n")) {
+    const m = line.match(/^\s*[-*] \[([ xX])\]\s?(.*)$/);
+    if (!m) { if (line.trim()) list.append(h("div", { "data-free-text": "" }, line)); continue; }
+    const check = h("input", { type: "checkbox", disabled: "" });
+    check.checked = m[1] !== " ";
+    list.append(h("label", { "data-free-text": "" }, check, " ", m[2]));
+  }
+  box.append(list, h("p", {}, T(`${t.done} / ${t.total} 項目が済み`, `${t.done} / ${t.total} done`)));
+  if (t.cut) box.append(h("p", { class: "hint" }, T("大きいので、先頭の 100 KB だけを出しています。", "It is large, so only the first 100 KB is shown.")));
+  box.append(h("p", { class: "hint" }, T(`置き場所：${here()}/TODO.md`, `Location: ${here()}/TODO.md`)),
+    h("p", {}, h("button", { class: "btn todo-open", type: "button", onclick: () => api("/open", { path: "TODO.md" }) }, T("開く", "Open"))));
   return box;
 }
 
@@ -1765,6 +1818,8 @@ function renderState(st) {
   renderMcp();
   S.memory = st.memory;
   updateMemoryTag();
+  S.todo = st.todo;
+  updateTodoTag();
   setAllowAll(st.allow_all);
   renderFolders();
   syncSettings();
@@ -1931,6 +1986,11 @@ const HANDLERS = {
     const line = d.action === "change" ? T(`メモリを直しました：${d.old} → ${d.text}`, `Fixed in the memory: ${d.old} → ${d.text}`) : d.action === "remove" ? T(`メモリから消しました：${d.old}`, `Removed from the memory: ${d.old}`) : T(`メモリに書きました：${d.text}`, `Written to the memory: ${d.text}`);
     act(["gear"], line);
     loadJournal();
+  },
+  todo(d) {  // TODO.md changed (after a tool ran)
+    S.todo = d;
+    if (S.selected === "todo") renderInspector();
+    anim.push(null, () => { updateTodoTag(); glowTodo(); }, 600);  // in order with the room's other motions
   },
   memory_changed() {
     S.memory = { ...S.memory, changed: true };
@@ -2813,6 +2873,7 @@ async function saveSetting(body, done) {
       renderModels(st);
       updateModelTag();
       updateMemoryTag();
+      updateTodoTag();
       updateGuardTag();
       renderFolders();
       renderMcp();

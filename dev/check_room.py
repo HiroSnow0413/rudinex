@@ -3914,6 +3914,52 @@ def check_memory_unreadable(r: Room):
 
 
 
+# ── TODO.md (the board on the back wall) ──────────────────────────────────
+
+TODO_TAG = "document.querySelector('.tag[data-part=\"todo\"]')"
+
+
+def open_todo(r: Room) -> None:
+    r.page.evaluate("openPart('todo')")
+    r.until("document.querySelector('#part-dialog').open && document.querySelector('#inspector .todo-panel')", 2.0, "TODO のポップアップが開かない")
+
+
+@check
+def check_todo_none_shows_how_to_make_one(r: Room):
+    # with no TODO.md, the tag says only "TODO", the board is faint, and the panel shows the two ways to make one
+    r.open()
+    assert r.page.evaluate(TODO_TAG + ".textContent") == "TODO"
+    assert r.page.evaluate("document.querySelector('#todo').classList.contains('faint')"), "TODO.md がないのに、板が薄くない"
+    open_todo(r)
+    text = r.page.inner_text("#inspector")
+    assert "TODO.md がありません" in text and "計画して" in text and "- [ ] " in text, text
+    assert r.page.locator("#inspector .todo-open").count() == 0, "ないファイルを開くボタンがある"
+    r.shot()
+
+
+@check
+def check_todo_board_follows_the_file(r: Room):
+    # a "todo" notice updates the tag and makes the board glow; pressing the board rereads the file and shows read-only checkboxes and [Open]
+    r.open()
+    r.emit("todo", exists=True, text="# メモアプリ\n- [x] 画面\n- [ ] 保存\n", done=1, total=2, cut=False)
+    r.until(TODO_TAG + ".textContent === 'TODO 1/2'", 2.0, "札の数が変わらない")
+    r.until("document.querySelector('.part[data-part=\"todo\"]').classList.contains('journal-glow')", 1.0, "板が光らない")
+    assert not r.page.evaluate("document.querySelector('#todo').classList.contains('faint')"), "ファイルがあるのに板が薄い"
+    r.shot("-glow")
+    (r.session.workspace / "TODO.md").write_text("# メモアプリ\n- [x] 画面\n- [x] 保存\n- [ ] 消す\n", encoding="utf-8")  # edited in an editor
+    open_todo(r)
+    r.until("document.querySelectorAll('#inspector .todo-panel input[type=checkbox]').length === 3", 2.0, "押しても読み直さない")
+    boxes = r.page.locator("#inspector .todo-panel input[type=checkbox]")
+    assert [boxes.nth(i).is_checked() for i in range(3)] == [True, True, False]
+    assert all(boxes.nth(i).is_disabled() for i in range(3)), "チェックボックスが押せてしまう"
+    assert r.page.evaluate(TODO_TAG + ".textContent") == "TODO 2/3"
+    text = r.page.inner_text("#inspector")
+    assert "メモアプリ" in text and "消す" in text and "2 / 3" in text, text
+    assert r.page.locator("#inspector .todo-open").count() == 1, "［開く］がない"
+    r.until("document.querySelector('.part[data-part=\"todo\"]').classList.contains('journal-glow') === false", 4.0, "光ったまま")
+    r.shot()
+
+
 def main(names: list[str]) -> int:
     with sync_playwright() as p:
         browser = p.chromium.launch()

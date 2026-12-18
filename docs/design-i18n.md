@@ -147,6 +147,7 @@ C に決めた理由：Rudinex は読んで学ぶコードなので、その場�
 | コマンドのテンプレート | command template |
 | ルールのファイル（AGENTS.md など） | rules file |
 | サンプル | sample |
+| TODO の板（TODO.md） | TODO board (TODO.md) |
 | 引数 | arguments |
 | エージェントの上限／ツールの上限 | Agent limits / Tool limits |
 | 推定 | Estimate |

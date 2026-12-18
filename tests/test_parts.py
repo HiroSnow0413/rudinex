@@ -630,6 +630,13 @@ def _now(root, name):
     return part["description"], part["body"]
 
 
+def test_plan_skill_keeps_the_plan_in_todo_md():
+    # The plan is written to TODO.md (shown on the room's board) and ticked off while building (docs/design-todo.md)
+    ja, en = _sample("ja", "plan")[1], _sample("en", "plan")[1]
+    assert "TODO.md" in ja and "「- [x]」" in ja and "TODO.md のほかのファイルはまだ作らない" in ja
+    assert "TODO.md" in en and '"- [x]"' in en and "Do not make files other than TODO.md yet" in en
+
+
 def test_samples_japanese_matches_workspace(tmp_path):
     from rudinex.parts import SAMPLES
     files = _git_samples(tmp_path)

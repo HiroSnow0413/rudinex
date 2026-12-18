@@ -180,6 +180,13 @@ def test_rules_ask_for_plain_text(tmp_path):
     assert "Markdown" in build_system_prompt(tmp_path)[0]["text"]
 
 
+def test_rules_ask_for_a_plan_in_todo_md(tmp_path, monkeypatch):
+    # The plan lives in a file the room shows, not only in the chat (docs/design-todo.md)
+    assert "いくつもの手順がある作業では、作業フォルダの TODO.md に計画を「- [ ] 手順」の形で書き" in build_system_prompt(tmp_path)[0]["text"]
+    monkeypatch.setenv("RUDINEX_LANG", "en")
+    assert "For work with several steps, write the plan in TODO.md in the work folder" in build_system_prompt(tmp_path)[0]["text"]
+
+
 def test_agents_md_with_bom(tmp_path):
     (tmp_path / "AGENTS.md").write_text("ルール", encoding="utf-8-sig")
     assert build_system_prompt(tmp_path)[1]["text"] == "ルール"

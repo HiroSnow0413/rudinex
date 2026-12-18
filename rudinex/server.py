@@ -36,7 +36,7 @@ from urllib.parse import parse_qs, urlparse
 
 from dotenv import dotenv_values, set_key
 
-from rudinex import __version__, chatgpt, conversation, folders, limits, mcp, mcp_servers, memory
+from rudinex import __version__, chatgpt, conversation, folders, limits, mcp, mcp_servers, memory, todo
 from rudinex.lang import LANGS, both, current, t
 from rudinex.agent import PARENT_ONLY, UNSEEN_TOOLS, can_compact, compact, conversation_tokens, run_agent, sub_tools
 from rudinex.brain import (
@@ -176,6 +176,7 @@ class Session:
             switch_samples(self.root, self.settings["lang"])
         memory.start()  # trust the memory as it was at startup. If it changes outside after this, it is not put in the system prompt until a person confirms it
         self._restore()
+        self.todo = todo.read(self.workspace)  # the work folder's TODO.md as the screen last got it (to tell it only when it changes)
 
     def _restore(self) -> None:
         """Restore the last work folder, that folder's conversation, and the breakdown of what was last sent."""
@@ -301,6 +302,11 @@ class Session:
         elif event in ("sub_end", "idle"):
             self.sub = None
         self._broadcast(event, data)
+        if event == "tool_end":  # the AI may have changed TODO.md (with a file tool, or with a command)
+            now = todo.read(self.workspace)
+            if now != self.todo:
+                self.todo = now
+                self._broadcast("todo", now)
         if event == "usage":
             self._broadcast("totals", self.totals_view())
 
@@ -436,6 +442,11 @@ class Session:
         view = memory.view(limits.get(self.settings, "memory_chars"))
         return {"entries": view["entries"], "changed": view["changed"]}
 
+    def read_todo(self) -> dict:
+        """Read the work folder's TODO.md again (when the screen opens, the folder changes, or the board is pressed)."""
+        self.todo = todo.read(self.workspace)
+        return self.todo
+
     def state(self) -> dict:
         """Everything about the current state, for redrawing the screen."""
         with self._lock:
@@ -469,6 +480,7 @@ class Session:
             "projects": self.projects_view(),
             "mcp": self.mcp.view(),
             "memory": self.memory_view(),
+            "todo": self.read_todo(),
             "version": __version__,
         }
 
@@ -563,6 +575,10 @@ class Handler(BaseHTTPRequestHandler):
             if not self._token_ok(self.headers.get("X-Rudinex-Token")):
                 return self._send(HTTPStatus.FORBIDDEN, forbidden_text())
             return self._json(memory.view(limits.get(session.settings, "memory_chars")))
+        if url.path == "/todo":
+            if not self._token_ok(self.headers.get("X-Rudinex-Token")):
+                return self._send(HTTPStatus.FORBIDDEN, forbidden_text())
+            return self._json(session.read_todo())
         if url.path.startswith("/parts/"):
             if not self._token_ok(self.headers.get("X-Rudinex-Token")):
                 return self._send(HTTPStatus.FORBIDDEN, forbidden_text())
@@ -1193,7 +1209,7 @@ def main(argv: list[str] | None = None) -> None:
 
     url = f"http://127.0.0.1:{server.server_address[1]}/?token={token}"
     print(both(f"Rudinex {__version__} を起動しました（モデル: {model_name()}）", f"Started Rudinex {__version__} (model: {model_name()})"))
-    print(both("作業場", "Workspace") + f": {workspace}")
+    print(both("作業フォルダ", "Workspace") + f": {workspace}")
     print(both("画面", "Screen") + f": {url}")
     print(both("終了するには Ctrl+C を押してください。", "Press Ctrl+C to stop."))
     if not args.no_browser:
