@@ -17,7 +17,7 @@ from rudinex import brain, evaluator, limits, memory
 from rudinex.conversation import trim
 from rudinex.parts import NOT_READ, load_agents, map_tools
 from rudinex.safety import Approvals, Seen, inspect, sendable
-from rudinex.tools import ToolEnv, declarations, run_tool, tool_icon
+from rudinex.tools import ToolEnv, declarations, finish, run_tool, tool_icon
 from rudinex.lang import t
 
 
@@ -235,6 +235,7 @@ def run_agent(
                     args = c["args"]
                     result = _delegate(str(args.get("task", "")), str(args.get("agent") or ""), emit=emit, approvals=approvals,
                                        settings=settings, stop=stop, workspace=workspace, rules=rules, call=call, project=project, mcp=mcp, seen=seen)
+                    result = finish(env, "delegate", result)  # The report goes through the same guard as a tool result
                 else:
                     result = run_tool(c["name"], c["args"], env)
                 result = _guard(result, c["name"], say=say, approvals=approvals, settings=settings)  # Guard: check before handing it to the AI

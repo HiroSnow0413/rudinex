@@ -960,15 +960,21 @@ def run_tool(name: str, args: dict, env: ToolEnv) -> str:
     except Exception as e:  # The file does not exist, and so on
         result = t(f"エラー: {type(e).__name__}: {_hide_place(str(e), env)}",
                    f"Error: {type(e).__name__}: {_hide_place(str(e), env)}")
+    result = finish(env, name, result)
+    if any(_foreign_rules(env, path, target) for path, target in env.touched):  # The content of an instruction file that is not in the system prompt is present
+        result = t(RULES_HEAD, RULES_HEAD_EN) + result + t(RULES_TAIL, RULES_TAIL_EN)
+    if foreign:
+        result = env.mcp.wrap(name, result)
+    return result
+
+
+def finish(env: ToolEnv, name: str, result: str) -> str:
+    """What every result goes through before the AI reads it (tools, and the sub-agent's report): hide keys, then cut at the result length."""
     result = redact(sendable(result))[0]  # Guard: redact keys before truncating (so a cut in the middle of a key does not leave the first half)
     most = limits.get(env.settings, "result_chars")
     if len(result) > most:
         result = result[:most] + t(f"\n…（長すぎるので残りの {len(result) - most} 文字を切り詰めました）",
                                    f"\n…(too long; the remaining {len(result) - most} characters were cut)")
-    if any(_foreign_rules(env, path, target) for path, target in env.touched):  # The content of an instruction file that is not in the system prompt is present
-        result = t(RULES_HEAD, RULES_HEAD_EN) + result + t(RULES_TAIL, RULES_TAIL_EN)
-    if foreign:
-        result = env.mcp.wrap(name, result)
     if hidden := result.count(REDACTED):  # Notify the screen only when the result handed to the AI had a key
         env.emit("secret_hidden", {"agent": env.agent, "tool": name, "count": hidden})
     return result

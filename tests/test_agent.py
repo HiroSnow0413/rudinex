@@ -427,6 +427,19 @@ def test_delegate_report_is_inspected(tmp_path):
     assert "【柵からの注意】" in [x for x in h if x["role"] == "tool"][0]["result"]
 
 
+def test_delegate_report_goes_through_the_same_guard_as_tools(tmp_path):
+    # a key the sub-agent wrote in its report is hidden, and a long report is cut at the result length, like any tool result
+    replies = iter([reply(tool_calls=[{"name": "delegate", "args": {"task": "調べて"}}]),
+                    reply(text="キーは sk-" + "k" * 30 + " です。" + "あ" * 2000), reply(text="終わり")])
+    h, events = [], []
+    d = deps(tmp_path, events)
+    d["settings"]["limits"] = {"result_chars": 1000}
+    run_agent("任せて", h, **d, call=lambda s, hist, t, m: next(replies))
+    result = [x for x in h if x["role"] == "tool"][0]["result"]
+    assert "sk-kkkk" not in result and "secret_hidden" in [e for e, _ in events]
+    assert len(result) < 1100 and "切り詰めました" in result
+
+
 def test_plan_usage_costs_nothing(tmp_path):
     # What ran under a ChatGPT plan gets a cost of 0 and a plan mark
     events = []
