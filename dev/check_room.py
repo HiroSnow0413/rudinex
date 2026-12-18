@@ -1551,6 +1551,36 @@ def check_tool_note_shows_range(r: Room):
 
 
 @check
+def check_chat_marks_and_folds(r: Room):
+    # tool lines get a gear, external tools a plug, sub-agent lines its robot. Lines in a row fold into one accordion:
+    # open by default (it is a learning tool), closed from [Settings], and the choice stays after reloading
+    r.open()
+    r.emit("tool_start", name="read_file", args={"path": "index.html"}, icon="scroll")
+    r.emit("tool_start", name="x__y", args={}, icon="plug", mcp={"server": "srv", "tool": "y"})
+    r.emit("sub_start", agent="sub", task="調べて", name="checker", icon="robot-red")
+    r.emit("tool_start", agent="sub", name="read_file", args={"path": "a.js"}, icon="scroll")
+    r.emit("sub_end", agent="sub", result="報告です")
+    r.until("document.querySelectorAll('#messages details.acts > .note.act').length === 5", why="AI の作業の行が1つの枠にまとまらない")
+    icons = r.page.evaluate("[...document.querySelectorAll('#messages .note.act')]"
+                            ".map((n) => [...n.querySelectorAll('img.mark')].map((i) => i.getAttribute('src').split('/').pop()).join('+'))")
+    assert icons == ["gear.png", "plug.png", "robot-red.png", "robot-red.png+gear.png", "robot-red.png"], icons
+    assert r.page.evaluate("document.querySelector('#messages details.acts').open"), "既定で開いていない"
+    assert "AI の作業（5件）" in r.page.inner_text("#messages details.acts > summary")
+    r.emit("assistant_text", text="できました")
+    r.emit("tool_start", name="list_files", args={}, icon="folder")
+    r.until("document.querySelectorAll('#messages details.acts').length === 2", why="AI の返事のあとの行が、前の枠に入る")
+    r.shot()
+    open_settings(r)
+    assert r.page.is_checked("#open-acts"), "設定の既定がオンでない"
+    r.page.uncheck("#open-acts")
+    r.until("[...document.querySelectorAll('#messages details.acts')].every((d) => !d.open)", why="設定で閉じない")
+    r.open()
+    assert not r.page.is_checked("#open-acts"), "閉じる設定が、読み込み直すと戻る"
+    r.emit("tool_start", name="list_files", args={}, icon="folder")
+    r.until("document.querySelector('#messages details.acts') && !document.querySelector('#messages details.acts').open", why="閉じる設定のとき、新しい枠が開く")
+
+
+@check
 def check_file_written_diff(r: Room):
     # the note for a written file has "see changes", and opening it shows the diff. Even a notice without a diff shows [Open]
     r.open()
@@ -1774,6 +1804,18 @@ def open_settings(r: Room, tab: str = "general") -> None:
 
 
 SELECTED_TAB = "document.querySelector('#settings [role=tab][aria-selected=true]')?.dataset.tab"
+
+
+@check
+def check_connect_order(r: Room):
+    # "Connect to AI" lists the ways in the order people use most: Gemini by API key before Google Cloud, OpenAI by ChatGPT login before API key
+    r.open()
+    open_settings(r, "connect")
+    order = r.page.evaluate("""[...document.querySelectorAll('#tab-connect input[type=radio]')].map((i) => i.name + ':' + i.value)""")
+    assert order == ["auth:api_key", "auth:vertex", "openai-auth:chatgpt", "openai-auth:api_key"], order
+    boxes = r.page.evaluate("""[...document.querySelectorAll('#tab-connect fieldset')].map((f) => f.querySelector('input:not([type=radio])')?.id || '')""")
+    assert boxes.index("api-key") < boxes.index("project"), boxes
+    r.shot()
 
 
 @check
@@ -3127,8 +3169,8 @@ def check_diff_counts_lines_that_look_like_heads(r: Room):
     r.open()
     diff = "--- a.sql（今）\n+++ a.sql（書き込み後）\n@@ -1,3 +1,3 @@\n a\n--- old note\n-b\n+++ new\n+c"
     r.emit("file_written", path="a.sql", diff=diff)
-    r.until("document.querySelector('#messages details') !== null")
-    assert r.page.inner_text("#messages details summary") == "変更を見る（+2行 −2行）", r.page.inner_text("#messages details summary")
+    r.until("document.querySelector('#messages .note details') !== null")
+    assert r.page.inner_text("#messages .note details summary") == "変更を見る（+2行 −2行）", r.page.inner_text("#messages .note details summary")
     marks = r.page.evaluate("[...document.querySelectorAll('#messages .diff span')].map((x) => x.className)")
     assert marks == ["", "", "hunk", "", "del", "del", "add", "add"], marks
 

@@ -1120,7 +1120,7 @@ class Handler(BaseHTTPRequestHandler):
         if key is not None:  # once a key is entered, run with that key
             save_env(env_path, GEMINI_API_KEY=key, GOOGLE_GENAI_USE_VERTEXAI="false")
             reset_client()
-        elif project is not None:  # once a project ID is entered, run with method A
+        elif project is not None:  # once a project ID is entered, run with the Google Cloud method
             save_env(env_path, GOOGLE_CLOUD_PROJECT=project, GOOGLE_GENAI_USE_VERTEXAI="true")
             reset_client()
         elif auth is not None:

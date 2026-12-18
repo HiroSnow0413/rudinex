@@ -1,8 +1,8 @@
-"""Read the login info (ADC) for method A (log in to Google Cloud) without using cryptography.
+"""Read the login info (ADC) for the Google Cloud method (log in to Google Cloud) without using cryptography.
 
 Windows Smart App Control, or an administrator's settings on a work or school PC, can block the cryptography
 parts (the _cffi_backend DLL). google-auth also loads cryptography when it loads its login parts, so when it is blocked,
-method A cannot be used. Only in that case, we read the file left by "gcloud auth application-default login" ourselves
+the Google Cloud method cannot be used. Only in that case, we read the file left by "gcloud auth application-default login" ourselves
 and get an access token with the standard urllib. Only the form where a person logged in (authorized_user) is handled.
 A service account key needs cryptography to sign, so it is not handled.
 

@@ -323,6 +323,10 @@
   .msg.ai { align-self: flex-start; background: #fff; border: 2px solid var(--ink); }
   .note { align-self: stretch; font-size: 13px; color: var(--ink-soft); border-left: 3px solid var(--wall-deep); padding: 1px 8px; overflow-wrap: anywhere; }
   .note.warn { color: #8a3a12; border-color: var(--orange); }
+  /* The AI's work (tools, sub-agents): a mark for where the line comes from, and lines in a row folded into one accordion */
+  .note .mark { width: 16px; height: 16px; vertical-align: -3px; margin-right: 4px; object-fit: contain; image-rendering: pixelated; }
+  details.acts { align-self: stretch; display: grid; gap: 4px; border-top: 0; padding: 0; }
+  details.acts > summary { font-size: 12px; color: var(--ink-soft); }
   .note .btn { margin-left: 6px; padding: 0 8px; font-size: 12px; box-shadow: 1px 1px 0 var(--ink); }
   .note.err { color: #9b1c14; border-color: var(--red); background: #fdeceb; padding: 6px 8px; }
   /* Where the conversation was compacted: a divider line and the summary tag */
@@ -474,6 +478,11 @@
         <p class="hint" data-en="When off, the AI writes files without asking. Running commands always asks unless you choose [Allow all].">オフにすると、AI はファイルを確認なしで書き込みます。コマンドの実行は、［全て許可］を選ばない限り、いつも確認します。</p>
       </fieldset>
       <fieldset>
+        <legend data-en="Chat">チャット</legend>
+        <label><input type="checkbox" id="open-acts" checked> <span data-en="Keep the AI's work open">AI の作業の行を開いておく</span></label>
+        <p class="hint" data-en="Lines where the AI used a tool or handed work to a sub-agent stay open. When off, they are folded into one line (press it to open). Kept in this browser.">AI が道具を使った行や、サブエージェントに任せた行を、開いたまま見せます。オフにすると1行にたたみます（押すと開きます）。この設定は、このブラウザに残ります。</p>
+      </fieldset>
+      <fieldset>
         <legend data-en="Support Rudinex">Rudinex を応援する</legend>
         <p data-en="Rudinex is free to use. Supporting it does not change what you can use. Development and upkeep cost money, so if it helps you, your support would make us happy.">Rudinex は無料で使えます。応援しなくても、使える機能は変わりません。開発と保守にはお金がかかるので、役に立ったら応援してもらえるとうれしいです。</p>
         <div id="support-box"></div>
@@ -482,19 +491,8 @@
       <div role="tabpanel" id="tab-connect" aria-labelledby="tabbtn-connect">
       <fieldset>
         <legend data-en="How to connect to Gemini">Gemini へのつなぎ方</legend>
-        <label><input type="radio" name="auth" value="vertex"> <span data-en="Log in to Google Cloud (Vertex AI)">Google Cloud にログイン（Vertex AI）</span></label>
         <label><input type="radio" name="auth" value="api_key"> <span data-en="API key (Gemini API)">API キー（Gemini API）</span></label>
-      </fieldset>
-      <fieldset>
-        <legend data-en="Google Cloud project ID">Google Cloud のプロジェクト ID</legend>
-        <span id="project-hint"></span>
-        <div class="key-row">
-          <input type="text" id="project" autocomplete="off" spellcheck="false" aria-label="Google Cloud のプロジェクト ID" data-en-aria-label="Google Cloud project ID" placeholder="例：my-project-123" data-en-placeholder="e.g. my-project-123">
-          <button type="button" class="btn primary" id="save-project" data-en="Save and use">保存して使う</button>
-        </div>
-        <p class="hint" data-en-html='Needed when you log in to Google Cloud. In the <a href="https://console.cloud.google.com/" target="_blank" rel="noopener noreferrer">Google Cloud console</a>, press the project name at the top of the screen; it is in the ID column of the list that appears (not the name).
-          Turn on the <a href="https://console.cloud.google.com/apis/library/aiplatform.googleapis.com" target="_blank" rel="noopener noreferrer">Agent Platform API</a> (formerly Vertex AI API) for that project. It is saved in .env.'>Google Cloud にログインして使うときに要ります。<a href="https://console.cloud.google.com/" target="_blank" rel="noopener noreferrer">Google Cloud のコンソール</a>で、画面の上のプロジェクト名を押すと出る一覧の「ID」の列にあります（名前とは違います）。
-          そのプロジェクトで <a href="https://console.cloud.google.com/apis/library/aiplatform.googleapis.com" target="_blank" rel="noopener noreferrer">Agent Platform API</a>（旧 Vertex AI API）を有効にしてください。保存先は .env です。</p>
+        <label><input type="radio" name="auth" value="vertex"> <span data-en="Log in to Google Cloud (Vertex AI)">Google Cloud にログイン（Vertex AI）</span></label>
       </fieldset>
       <fieldset>
         <legend data-en="Gemini API key">Gemini API キー</legend>
@@ -508,17 +506,19 @@
           保存先は Rudinex のフォルダの .env です。画面には、キーの末尾の4文字だけを出します。</p>
       </fieldset>
       <fieldset>
+        <legend data-en="Google Cloud project ID">Google Cloud のプロジェクト ID</legend>
+        <span id="project-hint"></span>
+        <div class="key-row">
+          <input type="text" id="project" autocomplete="off" spellcheck="false" aria-label="Google Cloud のプロジェクト ID" data-en-aria-label="Google Cloud project ID" placeholder="例：my-project-123" data-en-placeholder="e.g. my-project-123">
+          <button type="button" class="btn primary" id="save-project" data-en="Save and use">保存して使う</button>
+        </div>
+        <p class="hint" data-en-html='Needed when you log in to Google Cloud. In the <a href="https://console.cloud.google.com/" target="_blank" rel="noopener noreferrer">Google Cloud console</a>, press the project name at the top of the screen; it is in the ID column of the list that appears (not the name).
+          Turn on the <a href="https://console.cloud.google.com/apis/library/aiplatform.googleapis.com" target="_blank" rel="noopener noreferrer">Agent Platform API</a> (formerly Vertex AI API) for that project. It is saved in .env.'>Google Cloud にログインして使うときに要ります。<a href="https://console.cloud.google.com/" target="_blank" rel="noopener noreferrer">Google Cloud のコンソール</a>で、画面の上のプロジェクト名を押すと出る一覧の「ID」の列にあります（名前とは違います）。
+          そのプロジェクトで <a href="https://console.cloud.google.com/apis/library/aiplatform.googleapis.com" target="_blank" rel="noopener noreferrer">Agent Platform API</a>（旧 Vertex AI API）を有効にしてください。保存先は .env です。</p>
+      </fieldset>
+      <fieldset>
         <legend data-en="How to connect to OpenAI">OpenAI へのつなぎ方</legend>
         <p class="hint" data-en="Used when you choose an OpenAI model (gpt-…) in the top bar.">上の帯で OpenAI のモデル（gpt-…）を選んだときに使います。</p>
-        <label><input type="radio" name="openai-auth" value="api_key"> <span data-en="API key (you pay for what you use)">API キー（使った分だけ料金がかかる）</span></label>
-        <div class="sub">
-          <span id="openai-key-hint"></span>
-          <div class="key-row">
-            <input type="password" id="openai-key" autocomplete="off" spellcheck="false" aria-label="OpenAI API キー" data-en-aria-label="OpenAI API key" placeholder="ここに貼り付ける" data-en-placeholder="Paste it here">
-            <button type="button" class="btn primary" id="save-openai-key" data-en="Save and use">保存して使う</button>
-          </div>
-          <p class="hint" data-en-html='You can create a key on the <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">OpenAI site</a>. It is saved in .env.'>キーは <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">OpenAI のサイト</a> で作れます。保存先は .env です。</p>
-        </div>
         <label><input type="radio" name="openai-auth" value="chatgpt"> <span data-en="Log in to ChatGPT (runs on your monthly plan)">ChatGPT にログイン（月額プランの枠で動く）</span></label>
         <div class="sub">
           <span id="chatgpt-status"></span>
@@ -529,6 +529,15 @@
           <p class="hint" data-en="ChatGPT Plus shares its 5-hour limit with other apps. Login data is kept on this PC in ~/.config/rudinex/chatgpt.json.
             Logging out in Rudinex does not remove it from ChatGPT's Login connections. To remove it, open Settings &gt; Security and login &gt; Login connections in ChatGPT, choose Rudinex and press Disconnect.">ChatGPT の Plus は、5時間ごとの枠をほかのアプリと分け合います。ログイン情報は、この PC の ~/.config/rudinex/chatgpt.json に置きます。
             Rudinex でログアウトしても、ChatGPT の「ログイン接続」には残ります。切るときは ChatGPT の Settings &gt; Security and login &gt; Login connections で Rudinex を選び、Disconnect を押してください。</p>
+        </div>
+        <label><input type="radio" name="openai-auth" value="api_key"> <span data-en="API key (you pay for what you use)">API キー（使った分だけ料金がかかる）</span></label>
+        <div class="sub">
+          <span id="openai-key-hint"></span>
+          <div class="key-row">
+            <input type="password" id="openai-key" autocomplete="off" spellcheck="false" aria-label="OpenAI API キー" data-en-aria-label="OpenAI API key" placeholder="ここに貼り付ける" data-en-placeholder="Paste it here">
+            <button type="button" class="btn primary" id="save-openai-key" data-en="Save and use">保存して使う</button>
+          </div>
+          <p class="hint" data-en-html='You can create a key on the <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">OpenAI site</a>. It is saved in .env.'>キーは <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">OpenAI のサイト</a> で作れます。保存先は .env です。</p>
         </div>
       </fieldset>
       <fieldset id="local-llm" disabled>
@@ -827,6 +836,7 @@ const S = {
   project: null, projects: [],  // Local projects (outside workspace; project is the one currently selected)
   allowAll: false,        // Allow all (let things through without waiting for approval)
   confirmWrite: true,     // Confirm every write (changed in [Settings])
+  openActs: (() => { try { return localStorage.getItem("rudinex.openActs") !== "0"; } catch { return true; } })(),  // Keep the AI's work lines open (on by default: it is a learning tool). Kept in this browser
   limits: {}, limitsTable: [],  // The agent's limits and their table (name, unit, range; from the server's rudinex/limits.py)
   pricePages: {},         // URL of each model's pricing page
   totals: { input: 0, output: 0, thoughts: 0, cost_usd: 0, cost_jpy: 0 },
@@ -1342,10 +1352,19 @@ function addMsg(node) {
   linkSub(node);
   messages.querySelector(".empty-hint")?.remove();
   const stick = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 80;
-  messages.append(node);
+  if (node.classList?.contains("act")) {  // Lines of the AI's work in a row go into one accordion
+    let box = messages.lastElementChild;
+    if (!box?.matches("details.acts")) { box = h("details", { class: "acts" }, h("summary", {})); box.open = S.openActs; messages.append(box); }
+    box.append(node);
+    actsLabel(box);
+  } else messages.append(node);
   if (stick) messages.scrollTop = messages.scrollHeight;
 }
 const note = (text, cls = "") => addMsg(h("div", { class: "note " + cls }, text));
+// A line of the AI's work. The marks say where it comes from: gear = tool, plug = external tool (MCP), robot = sub-agent
+const act = (marks, ...children) => addMsg(h("div", { class: "note act" }, ...marks.map((m) => h("img", { class: "mark", src: `/img/icons/${m}.png`, alt: "" })), ...children));
+const subMark = () => room.sub?.icon || DEFAULT_ICONS.agents;
+const actsLabel = (box) => { box.firstChild.textContent = T(`AI の作業（${box.childElementCount - 1}件）`, `AI's work (${box.childElementCount - 1})`); };
 // How to show the work folder. "workspace" if it is workspace itself, "workspace/weather" for a folder inside
 const folderLabel = (name) => (name ? `${S.rootName}/${name}` : S.rootName);
 // The name of the current work folder. Use here() before a file location, hereLabel() for the nameplate and so on
@@ -1769,8 +1788,8 @@ function renderState(st) {
     if (item.summary) summaryNodes(item).forEach(addMsg);
     else if (item.role === "user") { S.lastPrompt = item.text; addMsg(h("div", { class: "msg user", "data-free-text": "" }, item.text)); }
     else if (item.role === "assistant" && item.text) addMsg(h("div", { class: "msg ai", "data-free-text": "" }, item.text));
-    else if (item.role === "tool" && item.name.startsWith("mcp__")) note(T(`外の道具：${item.name.split("__").slice(2).join("__")}（MCP：${item.name.split("__")[1]}）`, `External tool: ${item.name.split("__").slice(2).join("__")} (MCP: ${item.name.split("__")[1]})`));
-    else if (item.role === "tool") note(T(`道具：${item.name}${item.name === "delegate" ? "（サブエージェントに任せる）" : ""}`, `Tool: ${item.name}${item.name === "delegate" ? " (hand to a sub-agent)" : ""}`));
+    else if (item.role === "tool" && item.name.startsWith("mcp__")) act(["plug"], T(`外の道具：${item.name.split("__").slice(2).join("__")}（MCP：${item.name.split("__")[1]}）`, `External tool: ${item.name.split("__").slice(2).join("__")} (MCP: ${item.name.split("__")[1]})`));
+    else if (item.role === "tool") act([item.name === "delegate" ? DEFAULT_ICONS.agents : "gear"], T(`道具：${item.name}${item.name === "delegate" ? "（サブエージェントに任せる）" : ""}`, `Tool: ${item.name}${item.name === "delegate" ? " (hand to a sub-agent)" : ""}`));
     if (st.restored && i === st.restored.count - 1) {  // At the end of the previous conversation, write what was loaded
       const missing = st.restored.folder_missing;
       note(T(`前回の会話を読み込みました（${savedAt(st.restored.saved_at)} に保存）。続きから話せます。`, `Loaded the previous conversation (saved ${savedAt(st.restored.saved_at)}). You can continue from there.`)
@@ -1866,7 +1885,7 @@ const HANDLERS = {
     if (d.mcp) {  // External server tool: the toolbox stays closed and a plug flies from the socket
       room.mcp = { ...d.mcp, agent: d.agent };
       const main = d.agent === "main";
-      note(T(`${main ? "" : "サブエージェントが"}外の道具を使う：${d.mcp.tool}（MCP：${d.mcp.server}）`, `${main ? "" : "Sub-agent: "}Use an external tool: ${d.mcp.tool} (MCP: ${d.mcp.server})`));
+      act(main ? ["plug"] : [subMark(), "plug"], T(`${main ? "" : "サブエージェントが"}外の道具を使う：${d.mcp.tool}（MCP：${d.mcp.server}）`, `${main ? "" : "Sub-agent: "}Use an external tool: ${d.mcp.tool} (MCP: ${d.mcp.server})`));
       anim.push(`mcp:${d.agent}:${d.name}`, () => {
         fly(iconUrl("tools", d.icon), 3.5, $("mcp"), main ? [46, 47] : $("sub"), iconUrl("tools", ""));
         setPose($(main ? "robot" : "sub"), main ? "tool" : "work");
@@ -1876,7 +1895,7 @@ const HANDLERS = {
     }
     if (d.agent === "main") room.tool = d.name;
     const what = toolWhat(d.name, d.args || {});
-    note(T(`${d.agent === "sub" ? "サブエージェントが" : ""}道具を使う：${d.name}${what ? "（" + what + "）" : ""}`, `${d.agent === "sub" ? "Sub-agent: " : ""}Use a tool: ${d.name}${what ? " (" + what + ")" : ""}`));
+    act(d.agent === "sub" ? [subMark(), "gear"] : ["gear"], T(`${d.agent === "sub" ? "サブエージェントが" : ""}道具を使う：${d.name}${what ? "（" + what + "）" : ""}`, `${d.agent === "sub" ? "Sub-agent: " : ""}Use a tool: ${d.name}${what ? " (" + what + ")" : ""}`));
     if (d.agent === "sub") {
       const who = room.sub;
       anim.push(`subtool:${d.name}`, (it) => {
@@ -1910,7 +1929,7 @@ const HANDLERS = {
   },
   memory_written(d) {
     const line = d.action === "change" ? T(`業務日誌を直しました：${d.old} → ${d.text}`, `Fixed in the work journal: ${d.old} → ${d.text}`) : d.action === "remove" ? T(`業務日誌から消しました：${d.old}`, `Removed from the work journal: ${d.old}`) : T(`業務日誌に書きました：${d.text}`, `Written to the work journal: ${d.text}`);
-    addMsg(h("div", { class: "note" }, line));
+    act(["gear"], line);
     loadJournal();
   },
   memory_changed() {
@@ -1924,8 +1943,8 @@ const HANDLERS = {
     const html = /\.html?$/i.test(d.path);
     // Keep the diff closed (so that even with "confirm every write" off, you can see later what changed)
     const diff = d.diff ? h("details", {}, h("summary", {}, T(`変更を見る（${diffStat(d.diff)}）`, `See the changes (${diffStat(d.diff)})`)), diffView(d.diff)) : null;
-    addMsg(h("div", { class: "note" }, T(`${d.agent === "sub" ? "サブエージェントが" : ""}ファイルを書きました：${here()}/${d.path}`, `${d.agent === "sub" ? "Sub-agent: " : ""}Wrote a file: ${here()}/${d.path}`),
-      h("button", { class: "btn", type: "button", title: html ? T("ブラウザで開きます", "Opens in the browser") : T("Finder やエクスプローラーで、ファイルの場所を開きます", "Opens the file's location in Finder or File Explorer"), onclick: () => api("/open", { path: d.path }) }, T("開く", "Open")), diff));
+    act(d.agent === "sub" ? [subMark(), "gear"] : ["gear"], T(`${d.agent === "sub" ? "サブエージェントが" : ""}ファイルを書きました：${here()}/${d.path}`, `${d.agent === "sub" ? "Sub-agent: " : ""}Wrote a file: ${here()}/${d.path}`),
+      h("button", { class: "btn", type: "button", title: html ? T("ブラウザで開きます", "Opens in the browser") : T("Finder やエクスプローラーで、ファイルの場所を開きます", "Opens the file's location in Finder or File Explorer"), onclick: () => api("/open", { path: d.path }) }, T("開く", "Open")), diff);
   },
   skill_loaded(d) {
     S.skillsLoaded.push(d);
@@ -2057,7 +2076,7 @@ const HANDLERS = {
       saySub(T("引き受けました", "On it"), { think: true }, who);
     }, 1200);
     S.subLog.push(T(`任された仕事${d.name ? "（" + d.name + "）" : ""}：${d.task}`, `Task handed over${d.name ? " (" + d.name + ")" : ""}: ${d.task}`));
-    note(T(`サブエージェント${d.name ? "「" + d.name + "」" : ""}に任せました：${d.task}`, `Handed to the sub-agent${d.name ? " \"" + d.name + "\"" : ""}: ${d.task}`));
+    act([subMark()], T(`サブエージェント${d.name ? "「" + d.name + "」" : ""}に任せました：${d.task}`, `Handed to the sub-agent${d.name ? " \"" + d.name + "\"" : ""}: ${d.task}`));
   },
   sub_end(d) {
     const who = room.sub;
@@ -2068,7 +2087,7 @@ const HANDLERS = {
       saySub(T("報告しました", "Reported"), { ms: 1500 }, who);
     }, 1200);
     S.subLog.push(T(`報告：${d.result}`, `Report: ${d.result}`));
-    note(T(`サブエージェントからの報告：${d.result.slice(0, 300)}`, `Report from the sub-agent: ${d.result.slice(0, 300)}`));
+    act([who?.icon || DEFAULT_ICONS.agents], T(`サブエージェントからの報告：${d.result.slice(0, 300)}`, `Report from the sub-agent: ${d.result.slice(0, 300)}`));
     if (S.selected === "sub") renderInspector();
   },
   done(d) {
@@ -2212,6 +2231,12 @@ function setConfirmWrite(on) {
   updateGuardTag();
   if (S.selected === "guard") renderInspector();
 }
+$("open-acts").checked = S.openActs;
+$("open-acts").addEventListener("change", (e) => {
+  S.openActs = e.target.checked;
+  try { localStorage.setItem("rudinex.openActs", S.openActs ? "1" : "0"); } catch {}  // Without storage, it lasts until the page is reloaded
+  for (const box of messages.querySelectorAll("details.acts")) box.open = S.openActs;
+});
 $("confirm-write").addEventListener("change", async (e) => {
   const on = e.target.checked, before = tightened;
   setConfirmWrite(on);
@@ -2776,7 +2801,8 @@ async function saveSetting(body, done) {
     S.lang = body.lang;
     applyLang();
     labelParts();
-    for (const p of messages.querySelectorAll(".empty-hint")) p.replaceWith(hintNode());  // The hint is the screen's own text, not part of the conversation
+    for (const p of messages.querySelectorAll(".empty-hint")) p.replaceWith(hintNode());
+    messages.querySelectorAll("details.acts").forEach(actsLabel);  // The hint is the screen's own text, not part of the conversation
     for (const c of messages.querySelectorAll(".approval")) if (c.req && !c.querySelector(".row button:disabled")) { const n = approvalNode(c.req); linkSub(n); c.replaceWith(n); }  // Approvals still waiting
     if (room.asking) showAskBubble(room.asking);
     const { edited = [] } = await res.json();  // samples whose description the user rewrote (the others already follow the language)

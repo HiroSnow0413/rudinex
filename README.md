@@ -47,11 +47,11 @@ Tools finish in an instant, so the room's movements are lined up and shown one a
 - [uv](https://docs.astral.sh/uv/) (recommended) or pip
 - Python 3.11 or later (not needed with uv, which installs it for you)
 - One of the following to use Gemini
-  - Option A: a Google Cloud project with the [Agent Platform API](https://console.cloud.google.com/apis/library/aiplatform.googleapis.com) (formerly the Vertex AI API) enabled, and the [gcloud CLI](https://cloud.google.com/sdk/docs/install). Searching the API library for "Vertex" does not find it. Search for "Agent Platform"
-  - Option B: a Gemini API key (you can make one in [Google AI Studio](https://aistudio.google.com/))
+  - The API key method: a Gemini API key (you can make one in [Google AI Studio](https://aistudio.google.com/))
+  - The Google Cloud method: a Google Cloud project with the [Agent Platform API](https://console.cloud.google.com/apis/library/aiplatform.googleapis.com) (formerly the Vertex AI API) enabled, and the [gcloud CLI](https://cloud.google.com/sdk/docs/install). Searching the API library for "Vertex" does not find it. Search for "Agent Platform"
 - To also use OpenAI models, one of the following
-  - An OpenAI API key (you can make one on [the OpenAI site](https://platform.openai.com/api-keys). You pay for what you use)
   - An account on a ChatGPT monthly plan (Plus or Pro). There is no API charge; it runs on your plan's allowance (see "Running on a ChatGPT monthly plan" below)
+  - An OpenAI API key (you can make one on [the OpenAI site](https://platform.openai.com/api-keys). You pay for what you use)
 
 ## Setup
 
@@ -154,7 +154,11 @@ copy .env.example .env
 
 `.env.example` starts with `.`, so neither Finder nor Explorer shows it with their default settings. Copy it with the commands above. To open `.env` and edit it, type `open -e .env` (opens it in TextEdit) on a Mac, or `notepad .env` (opens it in Notepad) on Windows.
 
-**Option A (Vertex AI + ADC)**
+**The API key method (Gemini API)**
+
+After starting Rudinex, open [Settings] at the top right of the screen, paste your key into "Gemini API key" and press "Save and use". The key is saved to `GEMINI_API_KEY` in `.env`, and Rudinex switches to the API key method on the spot. No restart is needed. The screen shows only the last 4 characters of the key.
+
+**The Google Cloud method (Vertex AI + ADC)**
 
 Run the following in a terminal and log in to your Google account in the browser.
 
@@ -162,15 +166,11 @@ Run the following in a terminal and log in to your Google account in the browser
 gcloud auth application-default login
 ```
 
-After starting Rudinex, open [Settings] at the top right of the screen. In "Connect to AI", enter the ID in "Google Cloud project ID" and press "Save and use". The ID is in the "ID" column of the list that appears when you press the project name at the top of the Google Cloud console (it is not the project's name). The ID is saved to `GOOGLE_CLOUD_PROJECT` in `.env`, and Rudinex switches to Option A on the spot.
+After starting Rudinex, open [Settings] at the top right of the screen. In "Connect to AI", enter the ID in "Google Cloud project ID" and press "Save and use". The ID is in the "ID" column of the list that appears when you press the project name at the top of the Google Cloud console (it is not the project's name). The ID is saved to `GOOGLE_CLOUD_PROJECT` in `.env`, and Rudinex switches to the Google Cloud method on the spot.
 
 On Windows, Smart App Control, or settings made by the administrator of a company or school PC, can block one of Python's parts (the cryptography DLL). google-auth (Google's login part) does not work without it. In that case, Rudinex reads the login data left by the command above by itself, and gets an access token from Google with Python's standard library (`rudinex/adc.py`). This works only when a person logged in with the command above. Service account keys cannot be used.
 
-**Option B (API key)**
-
-After starting Rudinex, open [Settings] at the top right of the screen, paste your key into "Gemini API key" and press "Save and use". The key is saved to `GEMINI_API_KEY` in `.env`, and Rudinex switches to the API key method on the spot. No restart is needed. The screen shows only the last 4 characters of the key.
-
-In "How to connect to Gemini" in [Settings], you can switch between Option A and Option B at any time (not while the AI is working). When the Option A login expires, you can keep going by switching to Option B here.
+In "How to connect to Gemini" in [Settings], you can switch between the API key method and the Google Cloud method at any time (not while the AI is working). When the Google Cloud login expires, you can keep going by switching to the API key method here.
 
 **Using OpenAI models**
 
@@ -212,6 +212,7 @@ To check that it works, write "Hello. Reply in one sentence." in the box at the 
 2. When the AI tries to write a file, a speech bubble appears above the robot's head and it raises its hand and waits. The same confirmation appears in the chat. Read the diff with "See the changes", then press "Allow" or "Deny". You can press either the bubble or the chat.
 3. When the AI tries to run a command, approve it the same way. When a sub-agent asks, the bubble appears above the robot at the next desk.
 4. When the AI writes a file, the chat shows the file's location, [Open] and "See the changes". Even with "Confirm every write" off, you can see what changed afterwards. For an HTML file, [Open] opens it in the browser. For other files, the file's location opens in Finder (Explorer on Windows).
+5. The picture at the start of a chat line shows where it comes from: a gear is a tool, a plug is an external tool (MCP), and a robot is a sub-agent. Lines in a row are grouped in a box like "AI's work (3)", and pressing its heading folds it. In "General" in [Settings], you can also keep them folded from the start (open by default).
 
 Controls above the chat:
 
@@ -226,7 +227,7 @@ Controls at the top of the screen:
 - **Skills**: opens the skill editor (see "Skills" below).
 - **Sub-agents**: opens the sub-agent editor (see "Sub-agents" below).
 - **Stop**: stops the running agent. While waiting for the AI's reply, it stops after the reply arrives or times out.
-- **Settings**: has 3 tabs. "General" has the language (of the screen, the guidance and the AI's replies; amounts are in yen for Japanese and in dollars for English), whether to confirm every write, and support for Rudinex. "Connect to AI" has how to connect to Gemini (Option A or Option B) and the API key, and how to connect to OpenAI (an API key, or logging in to ChatGPT). "Limits" has the agent's limits. Turning "Confirm every write" off stops the confirmation of file writes. Running a command is always confirmed unless you choose [Allow all]. The language, limits, keys and connection are saved to `.env`. "Confirm every write" and the chosen model go back to their first values when you restart. In English, the system prompt and the guard notes sent to the AI are in English too (the English texts were measured once each with real AIs; see [docs/design-i18n-3.md](docs/design-i18n-3.md)). AGENTS.md is written in Japanese (rewrite it to use it). The sample skills and the sample sub-agent follow the language: their descriptions and steps (instructions) are rewritten when you change it. If you rewrote one yourself, Rudinex asks whether to put it back. These files are tracked by git, so after switching, `git pull` may conflict with them. The first time you start it, it starts in Japanese if the browser's language is Japanese, and in English otherwise.
+- **Settings**: has 3 tabs. "General" has the language (of the screen, the guidance and the AI's replies; amounts are in yen for Japanese and in dollars for English), whether to confirm every write, whether to keep the AI's work open, and support for Rudinex. "Connect to AI" has how to connect to Gemini (the API key method or the Google Cloud method) and the API key, and how to connect to OpenAI (logging in to ChatGPT, or an API key). "Limits" has the agent's limits. Turning "Confirm every write" off stops the confirmation of file writes. Running a command is always confirmed unless you choose [Allow all]. The language, limits, keys and connection are saved to `.env`. "Confirm every write" and the chosen model go back to their first values when you restart. In English, the system prompt and the guard notes sent to the AI are in English too (the English texts were measured once each with real AIs; see [docs/design-i18n-3.md](docs/design-i18n-3.md)). AGENTS.md is written in Japanese (rewrite it to use it). The sample skills and the sample sub-agent follow the language: their descriptions and steps (instructions) are rewritten when you change it. If you rewrote one yourself, Rudinex asks whether to put it back. These files are tracked by git, so after switching, `git pull` may conflict with them. The first time you start it, it starts in Japanese if the browser's language is Japanese, and in English otherwise.
 - **Making text boxes bigger**: press [⤢] at the bottom right of the chat input box, or of the description, arguments and body boxes in the editors, and the box gets bigger. Press it again to go back to the original size. [Save] and [Close] in the editors, and [Close] in Settings, are always at the top right.
 - **Agent limits** (in [Settings]): change how many times the AI is queried for one request (10 by default), how many times for a sub-agent (5), the token count at which the conversation is compacted automatically (40,000), and the tool limits (the length of results, the number of items listed and found, the time before a command is stopped, the time to wait for external tools (MCP) and so on). They take effect from the next request. Raising them lets the AI work longer and wider, but one request also costs more. The number after the slash on the room's loop label (Step 3 / 10) is this count. Press the label or the toolbox to see the current limits and a [Change limits] button. They cannot be changed while the AI is working. To go beyond the table's range (up to 100 times and so on), rewrite the table in `rudinex/limits.py`.
 
@@ -370,7 +371,7 @@ If there is no reply from the AI after 120 seconds, Rudinex stops waiting and sh
 
 ## About costs
 
-The amounts on the screen are estimates calculated from the unit prices (paid tier) in the official price lists; they are not bills. Press the yellow [Estimate] tag next to an amount to open that model's price list: the Vertex AI price list for Option A, and the Gemini API price list for Option B. As of November 27, 2026, the two unit prices were the same.
+The amounts on the screen are estimates calculated from the unit prices (paid tier) in the official price lists; they are not bills. Press the yellow [Estimate] tag next to an amount to open that model's price list: the Gemini API price list for the API key method, and the Vertex AI price list for the Google Cloud method. As of November 27, 2026, the two unit prices were the same.
 
 | Model | Input | Cached input | Output (including thinking) |
 |---|---|---|---|
