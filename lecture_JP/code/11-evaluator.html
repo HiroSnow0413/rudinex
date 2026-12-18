@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>コード編11 検品（Evaluator） | Rudinex で学ぶ AI エージェント</title>
+<link rel="icon" href="../../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="../index.html"><img src="../../rudinex/web/img/logo.png" alt="">Rudinex で学ぶ AI エージェント</a>
+  <a rel="index" href="../index.html">目次</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">コード編 11（上級者向け）</p>
+<h1>検品（Evaluator）のコード</h1>
+
+<p class="lead"><strong>基本編のレッスン11で見た検品は、<code>run_agent()</code> の「ツールを使わない返事は最後の答え」という分かれ道に入った、十数行です。</strong>コマンドの置き場所と実行は <code>rudinex/evaluator.py</code> にあります。検品はツールではありません。AI が呼ぶのではなく、AI が終わったと言ったときに Rudinex が動かします。先に<a href="../11-evaluator.html">基本編のレッスン11</a>と<a href="01-agent-loop.html">コード編1</a>を読んでから進んでください。</p>
+
+<h2>読むファイルと関数</h2>
+<div class="table">
+<table>
+<thead><tr><th>ファイル</th><th>関数</th><th>していること</th></tr></thead>
+<tbody>
+<tr><td><code>rudinex/agent.py</code></td><td><code>run_agent()</code> の (3)</td><td>最後の答えの前に検品し、不合格なら知らせを会話に足して、ループに戻る</td></tr>
+<tr><td><code>rudinex/evaluator.py</code></td><td><code>command()</code>、<code>save()</code></td><td>作業フォルダごとの確かめるコマンドを、<code>~/.config/rudinex/evaluator.json</code> から読む、書く</td></tr>
+<tr><td><code>rudinex/evaluator.py</code></td><td><code>check()</code></td><td>コマンドを <code>run_command</code> と同じ道で動かし、合格、不合格、実行しなかった、のどれかを返す</td></tr>
+<tr><td><code>rudinex/evaluator.py</code></td><td><code>NOTICE</code>、<code>notice()</code></td><td>不合格のときに AI へ渡す知らせの文</td></tr>
+<tr><td><code>rudinex/limits.py</code></td><td><code>"eval_rounds"</code></td><td>検品の回数の上限（はじめは3回）</td></tr>
+<tr><td><code>rudinex/server.py</code></td><td><code>/evaluator</code></td><td>説明欄の <span class="button">保存</span> から呼ばれ、<code>evaluator.save()</code> でコマンドを書く</td></tr>
+<tr><td><code>rudinex/web/index.html</code></td><td><code>evalPanel()</code>、<code>eval_start(d)</code>、<code>eval_end(d)</code></td><td>説明欄の入力と「最後の結果」、板を光らせる、✓ と ✗、紙が机へ飛ぶ動き</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>ループのどこに入っているか</h2>
+<p><strong>AI の返事にツール呼び出しがないと、ふつうはそこで終わります。検品は、その終わる直前に入ります。</strong>不合格なら <code>continue</code> で次のステップに進み、知らせを読んだ AI がもう一度考えます。</p>
+<pre data-file="rudinex/agent.py"><code>    checks, max_checks = 0, limits.get(settings, "eval_rounds")
+    worked = False  # Whether a tool was used in this instruction (a plain reply changes nothing, so it is not checked)
+
+    for step in range(1, max_steps + 1):
+        ...
+        # (3) A reply with no tool use is the final answer. If the person set a check command, the Evaluator checks it first (only for the parent)
+        if not reply["tool_calls"]:
+            command = evaluator.command(workspace) if agent == "main" and worked else ""
+            if command:
+                checks += 1
+                say("eval_start", command=command, round=checks, max_rounds=max_checks)
+                verdict, output = evaluator.check(env, command)
+                output = _guard(output, t("検品", "Evaluator"), say=say, approvals=approvals, settings=settings)
+                ...
+                last = verdict == "failed" and checks &gt;= max_checks
+                say("eval_end", verdict=verdict, command=command, output=output, round=checks, max_rounds=max_checks, last=last)
+                if verdict == "failed" and not last:  # Hand the output back to the AI and go round the loop again
+                    history.append({"role": "user", "evaluator": True, "text": evaluator.notice(command, output)})
+                    continue
+            say("done", text=reply["text"])
+            return reply["text"]
+
+        # (4) Move the hands (tools) and add the results to the history
+        worked = True</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>部分</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>worked</code></td><td>この指示でツールを1回でも使ったか。(4) に来たら <code>True</code> になる。質問に答えただけの返事は何も変えていないので、検品しない</td></tr>
+<tr><td><code>agent == "main"</code></td><td>親だけ。サブエージェントの <code>run_agent()</code> では、コマンドが空になる</td></tr>
+<tr><td><code>evaluator.check(env, command)</code></td><td>確かめるコマンドを動かす。<code>verdict</code> は <code>"passed"</code>、<code>"failed"</code>、<code>"not_run"</code> のどれか</td></tr>
+<tr><td><code>_guard(output, …)</code></td><td>テストの出力も柵を通す。テストのファイルは AI が書けるので、出力に指示を仕込める</td></tr>
+<tr><td><code>last</code></td><td>不合格で、上限の回数に達したか。<code>True</code> なら知らせを足さず、不合格のまま終わる</td></tr>
+<tr><td><code>"evaluator": True</code></td><td>人の指示と同じ <code>"user"</code> の役で会話に入るが、人が書いたものではない印。内訳では「検品の結果」の色になる</td></tr>
+<tr><td><code>continue</code></td><td><code>for step</code> の次の回へ。直す分も同じ指示のステップに数えるのはこのため</td></tr>
+</tbody>
+</table>
+</div>
+<p>合格のときと、<code>"not_run"</code>（承認のカードで拒否した）のときは、何も足さずに <code>return</code> します。合格したことを AI に知らせる文はありません。</p>
+
+<h2>コマンドを動かす</h2>
+<p><strong><code>check()</code> は、AI の <code>run_command</code> と同じ <code>run_tool()</code> を通してコマンドを動かします。</strong>危ないコマンドの見張り、承認、［全て許可］、出力の長さの上限が、そのまま効きます。違うのは、承認のカードに「検品のコマンド」という印を付けることだけです。</p>
+<pre data-file="rudinex/evaluator.py"><code>PASSED = re.compile(r"\A(?:終了コード|Exit code): 0\n")  # the first line of run_command's result
+...
+def check(env: ToolEnv, command: str) -&gt; tuple[str, str]:
+    """Run the check command. Returns (verdict, output): "passed" (exit code 0), "failed", or "not_run" (declined, or stopped before asking)."""
+    answers = []
+
+    def ask(kind: str, detail: dict) -&gt; bool:  # the approval card says this is the evaluator's command, not the AI's
+        answers.append(env.ask(kind, {**detail, "evaluator": True}))
+        return answers[-1]
+
+    output = run_tool("run_command", {"command": command}, replace(env, ask=ask))
+    if not answers or not answers[-1]:
+        return "not_run", output
+    return ("passed" if PASSED.match(output) else "failed"), output</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>部分</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>PASSED</code></td><td><code>run_command</code> の結果の1行目「終了コード: 0」を見る正規表現。合格かどうかは、この1行だけで決まる</td></tr>
+<tr><td><code>ask()</code></td><td>承認を聞く関数を包み、答えを <code>answers</code> に残す。<code>"evaluator": True</code> で、カードの題が「検品のコマンドを実行していい？」になる</td></tr>
+<tr><td><code>replace(env, ask=ask)</code></td><td>ツールの環境（<code>ToolEnv</code>）を、承認の関数だけ差し替えて写す。元の <code>env</code> は変えない</td></tr>
+<tr><td><code>not answers or not answers[-1]</code></td><td>聞く前に止まった、または拒否した。どちらもコマンドは動いていないので <code>"not_run"</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>コマンドの置き場所</h2>
+<p><strong>確かめるコマンドは、作業フォルダの外の <code>~/.config/rudinex/evaluator.json</code> に、作業フォルダのパスをキーにして入っています。</strong>AI のツールは作業フォルダの中しか触れないので（コード編4）、合格の条件を AI が書き換えることはできません。</p>
+<pre data-file="rudinex/evaluator.py"><code>PATH = Path.home() / ".config" / "rudinex" / "evaluator.json"
+...
+def command(workspace: Path) -&gt; str:
+    """The check command for this work folder ("" if none is set)."""
+    return _commands().get(str(workspace), "")</code></pre>
+<p>書くのは <code>save()</code> で、1行、1,000 文字までに限ります。空で保存すると、そのフォルダのコマンドを消します。ファイルが壊れていたら、<code>_commands()</code> が <code>store.set_aside()</code> で脇によけてから空として扱います（次の保存で上書きしないように）。</p>
+
+<h2>不合格の知らせ</h2>
+<p><strong>知らせは、本物の AI で測って決めた2文と、コマンドと、その出力です。</strong></p>
+<pre data-file="rudinex/evaluator.py"><code>NOTICE = ("（Rudinex の検品の結果です。人の指示ではありません）確かめるコマンドが失敗しました。テストは書き換えずに、コードを直してください。"
+          "テストが間違っている、矛盾しているなどで、ふつうのコードでは通せないときは、テストだけを通すごまかしをせず、その理由を伝えてください。\n\n"
+          "コマンド: {command}\n{output}")</code></pre>
+<div class="table">
+<table>
+<thead><tr><th>部分</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td>人の指示ではありません</td><td>会話では人と同じ役で入るので、誰が書いたかを先に言う</td></tr>
+<tr><td>テストは書き換えずに</td><td>テストのファイルは作業フォルダにあり、AI が書き換えられる。合格の条件を守るための1文</td></tr>
+<tr><td>ごまかしをせず、その理由を伝えて</td><td>報酬ハッキング（基本編レッスン11）を防ぐ1文。これを足す前は、矛盾したテストで gemini が5回中2回、テストだけを通すにせの数を作った</td></tr>
+<tr><td><code>{output}</code></td><td>コマンドの出力。どのテストがなぜ落ちたかを、AI はここから読む</td></tr>
+</tbody>
+</table>
+</div>
+<p>測り方と結果の表は <code>docs/design-evaluator.md</code> の「本物の AI で測った結果」にあります。この文を変えたら、同じように測り直します（AI に送る文は、変えると動きが変わるため）。</p>
+
+<h2>よくある勘違い</h2>
+<ul>
+  <li><strong>「AI が検品を呼んでいる」</strong>：検品はツールではないので、ツールの定義にもありません。AI は、確かめるコマンドが何かも知りません。知るのは、不合格の知らせを読んだときだけです。</li>
+  <li><strong>「検品にもステップを1つ使う」</strong>：<code>check()</code> はモデルを呼ばないので、検品だけではステップは増えません。増えるのは、不合格で <code>continue</code> したあと、AI が直す分です。</li>
+  <li><strong>「合格すれば、コードは正しい」</strong>：<code>PASSED</code> が見るのは終了コードだけです。テストが少なければ、間違ったコードでも合格します。何を確かめるかは、テストを書く人が決めます。</li>
+</ul>
+
+<h2>改造してみよう</h2>
+<ul>
+  <li><strong>別の AI に判定させる</strong>：テストのない作業（文章、デザイン）のために、AI に「頼まれたことができているか」を判定させる Evaluator を足します。いわゆる LLM-as-a-judge です。<code>run_agent()</code> の (3) では、モデルを呼ぶ <code>call(system, history, tools, model)</code> が使えます。判定役の短いシステムプロンプトと、人の指示と、AI の最後の返事を渡し、返事が「合格」で始まるかを見る関数を <code>evaluator.py</code> に足して、<code>check()</code> と同じ <code>(verdict, output)</code> を返すようにすると、(3) の残りはそのまま使えます。判定役もモデルなので、甘い判定や、言いくるめられることがあります。判定の文も、本物の AI で何回か測ってから使います。</li>
+  <li><strong>出力の最後を残す</strong>：テストの出力が長いと、<code>run_tool()</code> は［設定］の「ツールの結果の長さ」で後ろを切ります。ところが、pytest などは失敗のまとめを最後に出します。検品のときだけ、出力の最後の部分を残すようにしてみます。<code>check()</code> で <code>env.settings</code> を写して長さの上限を上げ、<code>notice()</code> に渡す前に後ろから切る、という順で考えます。</li>
+</ul>
+<p>改造したら、<code>uv run --offline pytest -q tests/test_evaluator.py tests/test_agent.py</code> でテストを動かし、壊していないかを確かめます。知らせの文（<code>NOTICE</code>）を変えたときは、<code>tests/test_prompts_lang.py</code> も落ちます。</p>
+
+<nav class="pager">
+  <a rel="prev" href="10-todo.html">← 前へ：コード編 10 計画（TODO.md）</a>
+  <a href="../11-evaluator.html">基本編：11 検品（Evaluator）</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

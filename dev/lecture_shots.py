@@ -236,6 +236,60 @@ def shot_todo(browser):
         s.panel("todo", "10-todo")
 
 
+
+WARIKAN = """import math
+
+
+def per_person(total, people):
+    return math.floor(total / people)
+"""
+TEST = """import sys
+from warikan import per_person
+
+cases = [(3000, 3, 1000), (1000, 3, 334), (100, 6, 17)]
+bad = [(t, n, want, per_person(t, n)) for t, n, want in cases if per_person(t, n) != want]
+for t, n, want, got in bad:
+    print(f"{t} 円を {n} 人で割ると {want} 円のはずが、{got} 円でした")
+print("ok" if not bad else f"{len(bad)} 件ちがいます")
+sys.exit(1 if bad else 0)
+"""
+
+
+@shot
+def shot_eval(browser):
+    zero = "def per_person(total, people):\n    if people == 0:\n        raise ValueError(\"人数が0です\")\n"
+    replies = [
+        [("edit_file", {"path": "warikan.py", "old_text": "def per_person(total, people):\n", "new_text": zero})],
+        say("人数が0のときに、エラーの文を出す処理を足しました。", "I added an error message for zero people."),
+        [("edit_file", {"path": "warikan.py", "old_text": "math.floor(", "new_text": "math.ceil("})],
+        say("検品の出力を読み、1人分を切り上げに直しました。", "I read the check output and changed it to round up."),
+    ]
+    with Shoot(browser, "eval", replies) as s:
+        (s.folder / "warikan.py").write_text(WARIKAN, encoding="utf-8")
+        (s.folder / "test_warikan.py").write_text(TEST, encoding="utf-8")
+        s.page.evaluate("openPart('evaluator')")
+        s.page.fill("#inspector .eval-command", "python test_warikan.py")
+        s.page.click("#inspector .eval-save")
+        s.page.wait_for_timeout(300)
+        s.page.evaluate("closePart()")
+        brain.call_model.pause = 3.0  # let the ✗ and the flying paper play before the next approval
+        s.send(say("warikan.py に、人数が0のときはエラーの文を出す処理を足して", "Add an error message to warikan.py for zero people"))
+        s.allow()  # the edit
+        s.allow()  # the check command
+        mid_flight(s, "11-eval-room", "scroll")
+        s.allow()  # the fix
+        s.allow()  # the check command again
+        s.done()
+        s.panel("evaluator", "11-eval")
+
+
+@shot
+def shot_harness(browser):
+    with Shoot(browser, "harness", [say("こんにちは。Rudinex です。", "Hello. I am Rudinex.")]) as s:
+        s.send(say("こんにちは。1文で返事してください。", "Hello. Reply in one sentence."))
+        s.done()
+        s.save("12-room")
+
 def mid_flight(s: "Shoot", name: str, icon: str = "") -> None:
     """Save the room while an icon is flying (each flight lasts 0.9 seconds). icon: wait for that picture, not the first one."""
     want = f'[src*="{icon}"]' if icon else ""  # [src*=""] would match nothing

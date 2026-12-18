@@ -72,7 +72,7 @@
 <tr><td><code>task, []</code></td><td>1つ目が最初の指示、2つ目が会話（<code>history</code>）。まっさらなコンテキストは、この空のリスト</td></tr>
 <tr><td><code>agent="sub"</code></td><td>ループの中で、親かサブエージェントかを見分ける印。画面への知らせにも付く</td></tr>
 <tr><td><code>limits.get(settings, "sub_max_steps")</code></td><td>上限は、親の <code>max_steps</code> ではなく、サブエージェント用の数</td></tr>
-<tr><td><code>return result</code></td><td>これが delegate の結果。親の <code>run_agent()</code> で、ほかのツールの結果と同じく <code>_guard()</code> を通ってから親の <code>history</code> に入る</td></tr>
+<tr><td><code>return result</code></td><td>これが delegate の結果。親の <code>run_agent()</code> で、ほかのツールの結果と同じく <code>finish()</code>（キーを伏せ、長さの上限で切る）と <code>_guard()</code> を通ってから親の <code>history</code> に入る</td></tr>
 </tbody>
 </table>
 </div>
@@ -155,7 +155,6 @@ def load_agents(root: Path) -&gt; dict[str, dict]:
 
 <h2>改造してみよう</h2>
 <ul>
-  <li><strong>報告の長さに上限を付ける</strong>：ほかのツールの結果は、<code>run_tool()</code> の中で <code>result_chars</code>（はじめは 10,000 文字）までに切っています。delegate の報告は <code>run_tool()</code> を通らないので、切られません。<code>_delegate()</code> の <code>return result</code> の前で、<code>limits.get(settings, "result_chars")</code> 文字までに切ってみます。</li>
   <li><strong>孫に任せられるようにする</strong>：<code>PARENT_ONLY</code> から <code>"delegate"</code> を外すと、サブエージェントにも delegate が渡ります。一覧は親にしか入らないので、孫は名前のないサブエージェントになります。どこまでも深くならないように、深さを数える引数を <code>_delegate()</code> と <code>run_agent()</code> に足し、上限を超えたらエラーの文を返します。<code>tests/test_agent.py</code> には、子に delegate を渡さないことを確かめるテストもあるので、それも直します。</li>
 </ul>
 <p>改造したら、<code>uv run --offline pytest -q tests/test_agent.py tests/test_parts.py</code> でテストを動かし、壊していないかを確かめます。</p>

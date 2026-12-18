@@ -79,7 +79,7 @@
 <h2>ほかのエージェントでは</h2>
 <p>Claude Code は、会話を始めるたびに CLAUDE.md を読み込みます。CLAUDE.md は人が書くルールのファイルで、Rudinex の AGENTS.md にあたります。<code>/memory</code> で開いて直せます。ほかに、Claude Code が自分で書き足していくメモ（auto memory）もあり、これも次の会話の始めに読み込まれます。</p>
 <p>Gemini CLI では、「覚えて」と頼むと、AI が <code>save_memory</code> というツールで <code>~/.gemini/GEMINI.md</code> に書き足します。ChatGPT にもメモリがあり、設定の画面で中身を見たり消したりできます。</p>
-<p>Claude Code と Gemini CLI は、Rudinex と同じ仕組みです。モデルそのものは何も覚えず、ハーネスがファイルに書いたメモを、会話の始めにコンテキストへ入れています。</p>
+<p>Claude Code と Gemini CLI は、Rudinex と同じ仕組みです。モデルそのものは何も覚えず、ハーネスがファイルに書いたメモを読み込み、コンテキストに入れて AI に送っています。</p>
 
 <h2>確かめよう</h2>
 <p>1. STEP 2 で会話をリセットしたのに、AI がふつうの文で答えたのはなぜですか。</p>

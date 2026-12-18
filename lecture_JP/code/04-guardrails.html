@@ -107,7 +107,7 @@ def inspect(text: str) -&gt; tuple[str, list[dict]]:
 </div>
 
 <h2>動かしたあとに調べる</h2>
-<p><strong>ツールの結果は、<code>run_tool()</code> の最後で <code>redact()</code> がキーを伏せ、<code>_guard()</code> が <code>inspect()</code> にかけてから、会話に入ります。</strong><code>_guard()</code> は、何か見つけたときに、ゆるめていた守りも戻します。</p>
+<p><strong>ツールの結果とサブエージェントの報告は、<code>tools.py</code> の <code>finish()</code> で <code>redact()</code> がキーを伏せ、<code>_guard()</code> が <code>inspect()</code> にかけてから、会話に入ります。</strong><code>_guard()</code> は、何か見つけたときに、ゆるめていた守りも戻します。</p>
 <pre data-file="rudinex/agent.py"><code>def _guard(result: str, tool: str, *, say: Callable, approvals: Approvals, settings: dict) -&gt; str:
     ...
     result, found = inspect(result)
@@ -135,7 +135,7 @@ def inspect(text: str) -&gt; tuple[str, list[dict]]:
 </tbody>
 </table>
 </div>
-<p>キーを伏せる <code>redact()</code> は、Rudinex 自身のキー（<code>SECRET_ENV</code> の環境変数の値）をそのままの文字で探し、よくある形のキーと秘密鍵を正規表現（<code>SECRET_PATTERNS</code>）で探して、<code>[伏せたキー]</code> に変えます。<code>run_tool()</code> は、結果を長さの上限で切り詰める前に伏せます。先に切ると、キーの前半だけが残ることがあるからです。</p>
+<p>キーを伏せる <code>redact()</code> は、Rudinex 自身のキー（<code>SECRET_ENV</code> の環境変数の値）をそのままの文字で探し、よくある形のキーと秘密鍵を正規表現（<code>SECRET_PATTERNS</code>）で探して、<code>[伏せたキー]</code> に変えます。<code>finish()</code> は、結果を長さの上限で切り詰める前に伏せます。先に切ると、キーの前半だけが残ることがあるからです。</p>
 
 <h2>よくある勘違い</h2>
 <ul>

@@ -117,7 +117,7 @@ def declarations(root: Path) -> list[dict]:
 <p>OpenAI のモデルのときは、<code>rudinex/brain_openai.py</code> の <code>call_openai()</code> が、同じ定義に <code>"type": "function"</code> を足して送ります。返す形は同じなので、<code>run_agent()</code> はどちらの会社のモデルかを気にしません。</p>
 
 <h2>ツールを動かす（edit_file の例）</h2>
-<p><strong><code>run_tool()</code> は、ツールの名前で関数を選び、モデルが渡した引数をそのまま関数の引数にします（<code>func(env, **args)</code>）。</strong>最初からあるツールは <code>_TOOLS</code> の表（関数の名前がツールの名前）から選び、なければ［ツール］で作ったコマンドのツールを探します。関数の中で例外が起きても止めずに、「エラー: …」の文にして返します。そのあと <code>redact()</code> でキーを伏せ、［設定］の「ツールの結果の長さ」（はじめは 10,000 文字）で切ります。</p>
+<p><strong><code>run_tool()</code> は、ツールの名前で関数を選び、モデルが渡した引数をそのまま関数の引数にします（<code>func(env, **args)</code>）。</strong>最初からあるツールは <code>_TOOLS</code> の表（関数の名前がツールの名前）から選び、なければ［ツール］で作ったコマンドのツールを探します。関数の中で例外が起きても止めずに、「エラー: …」の文にして返します。そのあと <code>finish()</code> が、<code>redact()</code> でキーを伏せ、［設定］の「ツールの結果の長さ」（はじめは 10,000 文字）で切ります。サブエージェントの報告も、同じ <code>finish()</code> を通ります。</p>
 <p>呼ばれる関数の例として、<code>edit_file()</code> の置き換えを抜き出します。</p>
 <pre data-file="rudinex/tools.py"><code>def edit_file(env: ToolEnv, path: str, old_text: str, new_text: str) -&gt; str:
     """Find old_text in the file in exactly one place and replace it with new_text."""

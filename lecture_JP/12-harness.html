@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>レッスン12 これがハーネス | Rudinex で学ぶ AI エージェント</title>
+<link rel="icon" href="../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="index.html"><img src="../rudinex/web/img/logo.png" alt="">Rudinex で学ぶ AI エージェント</a>
+  <a rel="index" href="index.html">目次</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">レッスン 12</p>
+<h1>これがハーネス</h1>
+
+<p class="lead"><strong>AI エージェントは、モデルとハーネスでできています。モデルは文を返すだけで、それ以外の全部がハーネスです。</strong>このレッスンでは、レッスン1〜11で見た部品が、1つの指示の中でどうつながっているかをまとめます。机のロボットを除く部屋全体が、1つのハーネスです。</p>
+
+<div class="term">
+<h3>エージェント ＝ モデル ＋ ハーネス</h3>
+<p><strong>モデルは考える係、ハーネスはそれ以外の全部を受け持つ係です。</strong>モデルは、渡された文を読んで、次の文（ツール呼び出しを含む）を返します。何を読ませるか、何回くり返すか、どのツールを渡すか、何を止めるか、終わったかをどう確かめるかは、ハーネスが決めます。</p>
+<p>馬具（harness）のたとえに戻ると、馬がモデル、手綱や鞍や柵が部屋の部品です。同じ馬でも、馬具が違えば、できる仕事も危なさも変わります。同じモデルでも、ハーネスが違えば仕上がりが変わります。ここまでのレッスンでも、同じモデルのまま、ステップの上限（レッスン1）や AGENTS.md（レッスン3）を変えただけで、AI の動きが変わりました。</p>
+</div>
+
+<h2>1つの指示が通る道</h2>
+<p><strong>あなたが1つ指示を送ると、ハーネスは次の順に部品を使います。</strong>かっこの中の数は、その部品を学んだレッスンです。</p>
+<figure>
+<svg class="flow" viewBox="0 0 720 440" role="img" aria-labelledby="harness-title">
+  <title id="harness-title">1つの指示が通る道の図。あなたの指示から、コンテキストを組み立て、モデルを呼ぶ。ツール呼び出しがあれば、柵が見てあなたが承認し、ツールを動かし、柵が結果を調べて会話に足し、次のステップでまたモデルを呼ぶ。ツール呼び出しがなければ検品をし、不合格ならモデルに戻り、合格なら最終回答で終わる。</title>
+  <defs><marker id="arrow12" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#26355e"/></marker></defs>
+  <rect class="box end" x="20" y="20" width="160" height="50"/>
+  <text x="100" y="50" text-anchor="middle">あなたの指示</text>
+  <line class="line" x1="180" y1="45" x2="208" y2="45" marker-end="url(#arrow12)"/>
+  <rect class="box" x="210" y="20" width="300" height="60"/>
+  <text x="360" y="45" text-anchor="middle">コンテキストを組み立てる（3）</text>
+  <text class="small" x="360" y="68" text-anchor="middle">ルール、メモリ、一覧、ツールの定義、会話</text>
+  <text class="small" x="520" y="40">長いときは先に</text>
+  <text class="small" x="520" y="58">コンパクト（5）</text>
+  <line class="line" x1="360" y1="80" x2="360" y2="118" marker-end="url(#arrow12)"/>
+  <rect class="box" x="260" y="120" width="200" height="44"/>
+  <text x="360" y="147" text-anchor="middle">モデルを呼ぶ（1）</text>
+  <line class="line" x1="360" y1="164" x2="360" y2="183" marker-end="url(#arrow12)"/>
+  <polygon class="ask" points="250,220 360,185 470,220 360,255"/>
+  <text x="360" y="225" text-anchor="middle">ツール呼び出しは？</text>
+  <line class="line" x1="470" y1="220" x2="538" y2="220" marker-end="url(#arrow12)"/>
+  <text class="small" x="482" y="210">なし</text>
+  <rect class="box" x="540" y="195" width="160" height="50"/>
+  <text x="620" y="225" text-anchor="middle">検品（11）</text>
+  <polyline class="line back" points="620,195 620,142 462,142" marker-end="url(#arrow12)"/>
+  <text class="small" x="628" y="175">不合格</text>
+  <line class="line" x1="620" y1="245" x2="620" y2="298" marker-end="url(#arrow12)"/>
+  <text class="small" x="628" y="275">合格</text>
+  <rect class="box end" x="540" y="300" width="160" height="50"/>
+  <text x="620" y="330" text-anchor="middle">最終回答で終わる</text>
+  <line class="line" x1="360" y1="255" x2="360" y2="283" marker-end="url(#arrow12)"/>
+  <text class="small" x="368" y="274">あり</text>
+  <rect class="box" x="240" y="285" width="240" height="44"/>
+  <text x="360" y="312" text-anchor="middle">柵が見て、あなたが承認（4）</text>
+  <line class="line" x1="360" y1="329" x2="360" y2="363" marker-end="url(#arrow12)"/>
+  <rect class="box" x="210" y="365" width="300" height="60"/>
+  <text x="360" y="390" text-anchor="middle">ツールを動かす（2）</text>
+  <text class="small" x="360" y="413" text-anchor="middle">スキル（7）、サブエージェント（8）、MCP（9）</text>
+  <line class="line" x1="210" y1="395" x2="192" y2="395" marker-end="url(#arrow12)"/>
+  <rect class="box" x="20" y="365" width="170" height="60"/>
+  <text x="105" y="390" text-anchor="middle">柵が結果を調べ（4）</text>
+  <text x="105" y="413" text-anchor="middle">会話に足す</text>
+  <polyline class="line back" points="105,365 105,142 258,142" marker-end="url(#arrow12)"/>
+  <text class="small" x="113" y="300">次のステップ</text>
+</svg>
+<figcaption>点線は、モデルにもう一度戻る道です。ステップの上限（1）はどちらの道でも、検品の回数の上限（11）は不合格の道で、ループを止めます。計画（10）は TODO.md というファイルにあり、AI がツールで読み書きします。</figcaption>
+</figure>
+<ol>
+  <li><strong>コンテキストを組み立てる。</strong>基本ルールと AGENTS.md（3）、メモリ（6）、スキルとサブエージェントの一覧（7、8）、ツールの定義（2、9）、ここまでの会話を並べます。会話が長すぎるときは、先にコンパクトします（5）。</li>
+  <li><strong>モデルを呼ぶ。</strong>モデルは、文だけの返事か、ツール呼び出しを返します（1）。</li>
+  <li><strong>ツール呼び出しなら、柵を通す。</strong>作業フォルダの外や秘密のファイルなら止め、書き込みとコマンドならあなたに聞きます（4）。</li>
+  <li><strong>ツールを動かす。</strong>ファイルやコマンドのほか、スキルを読む、サブエージェントに任せる、MCP のサーバーに頼む、もツールの1つです（2、7、8、9）。</li>
+  <li><strong>結果を調べて、会話に足す。</strong>柵がキーを伏せ、仕込まれた指示を探してから（4）、会話に足して 2 に戻ります（1）。</li>
+  <li><strong>文だけの返事なら、検品する。</strong>確かめるコマンドが決めてあれば実行し、不合格なら 2 に戻ります（11）。合格か、コマンドがなければ、最終回答としてあなたに返します。</li>
+</ol>
+
+<h2>部品の地図</h2>
+<p><strong>部屋の物は、どれも、ほかのエージェントにもある部品です。</strong>Claude Code を例に、同じ部品が何と呼ばれているかを並べます。Codex と Gemini CLI については、各レッスンの「ほかのエージェントでは」を見てください。</p>
+<figure><img src="img/12-room.jpg" alt="部屋全体。札に workspace、ルール、TODO、モデル：Gemini、Skills、MCP、Sub Agents、Prompt、Context、Agent Loop、Guardrails、Tool、Memory、Evaluator と出ている" loading="lazy">
+<figcaption>札の英語の名前が、部品の名前です。壁の貼り紙（ルール）はシステムプロンプトのうちのルールを、机の上の立て札（Prompt）はあなたが最後に送った指示を見せます。ドアは作業フォルダです。写真の数値は例です。</figcaption></figure>
+<div class="table">
+<table>
+<thead><tr><th>部品</th><th>部屋の物</th><th>何のためにあるか</th><th>Claude Code では</th></tr></thead>
+<tbody>
+<tr><td><a href="01-agent-loop.html">エージェントループ</a></td><td>床の矢印</td><td>モデルを呼び、ツールを動かし、結果を返すくり返し</td><td>同じループ。<code>claude -p</code> で動かすときは <code>--max-turns</code> で回数を決められる</td></tr>
+<tr><td><a href="02-tools.html">ツール</a></td><td>道具箱</td><td>ファイルとコマンドに触れる手足</td><td>Read、Edit、Bash など</td></tr>
+<tr><td><a href="03-context.html">コンテキスト</a></td><td>資料の束、壁の貼り紙</td><td>毎回モデルに送る中身のすべて。ルールのファイルもここに入る</td><td><code>/context</code> で内訳を見る。ルールは CLAUDE.md</td></tr>
+<tr><td><a href="04-guardrails.html">ガードレール</a></td><td>柵、STOP の標識</td><td>触れる場所を限り、承認を求め、読んだものを調べる</td><td>書き込みとコマンドの前の確認。<code>--dangerously-skip-permissions</code> で飛ばせる</td></tr>
+<tr><td><a href="05-compact.html">コンパクト</a></td><td>束が薄くなる</td><td>長い会話を要約に替えて、コンテキストを短くする</td><td><code>/compact</code>。上限に近づくと自動でも</td></tr>
+<tr><td><a href="06-memory.html">メモリ</a></td><td>開いた本</td><td>会話をまたいで覚えておくメモ</td><td>auto memory。<code>/memory</code> で開く</td></tr>
+<tr><td><a href="07-skills.html">スキル</a></td><td>本棚</td><td>必要なときだけ本文を読む手順書</td><td>同じ SKILL.md の形（Agent Skills）</td></tr>
+<tr><td><a href="08-subagents.html">サブエージェント</a></td><td>隣の席のロボット</td><td>別のコンテキストで仕事を任せ、報告だけを受け取る</td><td><code>.claude/agents/</code> に置く</td></tr>
+<tr><td><a href="09-mcp.html">MCP</a></td><td>差し込み口</td><td>外のサーバーのツールをつなぐ</td><td>同じ MCP のサーバーをつなげる</td></tr>
+<tr><td><a href="10-todo.html">計画</a></td><td>頭の上の板</td><td>計画を会話の外のファイルに置き、進み具合を見せる</td><td>To-do リスト</td></tr>
+<tr><td><a href="11-evaluator.html">検品</a></td><td>右下のクリップボード</td><td>できたかどうかを、AI の言葉ではなく外の手順で確かめる</td><td>Stop フック</td></tr>
+</tbody>
+</table>
+</div>
+<p>表にないのは、机のロボット（モデル）と、ドア（作業フォルダ。レッスン4で見た、AI が触れられる場所）と、机の上の立て札（あなたの指示）です。モデルはハーネスの部品ではなく、ハーネスが呼ぶ相手です。Rudinex では、画面の上の「モデル」で、会話の途中でも Gemini と OpenAI のモデルを替えられます。替えても、部屋の部品はそのまま残ります。</p>
+
+<h2>やってみる</h2>
+<p>最後の演習では、1つのアプリを作りながら、ここまでの部品を全部動かします。チャットの上の「作業フォルダ」で「＋ 新しいフォルダ…」を選び、<code>final</code> という名前のフォルダを作ってください。</p>
+
+<div class="step">
+<h3>STEP 1　計画から始める</h3>
+<p class="why">スキルと計画の部品が、作り始める前に働くことを確かめます。</p>
+<p>「単語帳のプログラムを Python で作って。python words.py で動く、文字で操作するものにして。単語を調べる関数と、それを確かめる test_words.py も作って。テストは python test_words.py で動くようにして」と送ります。関数は、計算などのまとまりに名前を付けたものです。plan のスキルが読み込まれ（7）、TODO.md に計画が書かれます（10）。聞きたいことがあれば答えて、作り始めてもらいます。</p>
+</div>
+
+<div class="step">
+<h3>STEP 2　検品をつけて、仕上げを頼む</h3>
+<p class="why">「できた」をあなたの決めた手順で確かめます。</p>
+<p>できあがったら、クリップボードを押して <code>python test_words.py</code> を保存し、［設定］の「上限」でステップ数を <code>20</code> にします（11）。そのあと「単語を消す機能を足して。計画はいらないので、そのまま足して」と送ります。足し終わると検品が動き、カードを許可すると、合格か不合格かが出ます。</p>
+</div>
+
+<div class="step">
+<h3>STEP 3　モデルを替えて、続きを頼む</h3>
+<p class="why">モデルを替えても、ハーネスの部品はそのまま働くことを確かめます。</p>
+<p>画面の上の「モデル」で、別のモデルを選びます（OpenAI につないでいなければ、<code>gemini-3.5-flash-lite</code> など別の Gemini のモデルで構いません）。会話はそのままで、「覚えた単語に『覚えた』と付けられるようにして。計画はいらないので、そのまま足して」と送ります。前のモデルとの会話とファイルを、新しいモデルがそのまま引き継ぎ、柵も検品も同じように働きます。</p>
+</div>
+
+<div class="step">
+<h3>STEP 4　資料の束で、部品を数える</h3>
+<p class="why">コンテキストの内訳が、部品の地図そのものであることを確かめます。</p>
+<p>資料の束を押し、内訳の色を1つずつ見ます。基本ルール、AGENTS.md、メモリ（覚えたことがあれば）、スキルの一覧、サブエージェントの一覧、ツールの定義、読み込んだスキル、人の指示、AI の返事、ツールの結果、検品の結果（不合格が一度でもあれば）。それぞれが、どのレッスンの部品から来たかを、上の表で確かめてください。</p>
+<p>終わったら、クリップボードの欄を空にして <span class="button">保存</span> を押し、検品を止めておきます。ステップ数も <code>10</code> に戻します。</p>
+</div>
+
+<h2>確かめよう</h2>
+<p>1. モデルだけでは、ファイルを書き換えられないのはなぜですか。</p>
+<details class="answer"><summary>答え</summary>
+<p>モデルは文を返すだけだからです。「このファイルをこう書き換えたい」というツール呼び出しを返すと、ハーネス（Rudinex）が柵を通してから、実際にファイルを書きます（レッスン1、2、4）。</p>
+</details>
+<p>2. Claude Code で長い作業をしていたら、途中で会話が要約されました。部屋では、どの物がどう動くことにあたりますか。</p>
+<details class="answer"><summary>答え</summary>
+<p>資料の束が薄くなる、コンパクトです（レッスン5）。会話を要約に替えて、コンテキストを短くしています。細かい中身は消えるので、計画を TODO.md のようなファイルに置いておくと、続きから進めやすくなります（レッスン10）。</p>
+</details>
+<p>3. AI が「テストは全部通りました」と言ったのに、自分で動かすと落ちました。これを防ぐ部品は何ですか。</p>
+<details class="answer"><summary>答え</summary>
+<p>検品（Evaluator）です（レッスン11）。終わったかどうかを、AI の言葉ではなく、あなたが決めたコマンドの終了コードで決めます。AI がテストのほうを書き換えることもあるので、書き込みのカードの差分も読みます。</p>
+</details>
+
+<div class="more">
+<h3>もう一歩</h3>
+<p>ふだん使っている AI エージェント（Claude Code、Codex、Gemini CLI など）を開き、1つ作業を頼んでみます。画面に出る行を見ながら、「いまはツール呼び出し」「いまは承認」「いまはコンパクト」のように、部品の名前で言えるかを試してください。言えなかったところが、そのエージェントで見えにくくなっている部分です。</p>
+<p>Rudinex を改造してみたい人は、README の「改造してみよう」に課題があります。</p>
+</div>
+
+<p class="code-link">コードで確かめたい人へ：<a href="index.html#code">コード編</a>では、ここまでの部品を Rudinex のソースコードで1つずつ読みます。</p>
+
+<nav class="pager">
+  <a rel="prev" href="11-evaluator.html">← 前へ：11 検品（Evaluator）</a>
+</nav>
+</div>
+</main>
+</body>
+</html>
