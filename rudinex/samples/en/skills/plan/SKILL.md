@@ -30,7 +30,7 @@ Write these 5 parts, in this order. Up to 20 lines in all.
 ## Example (when asked "Make a shopping list app")
 
 What to build
-An app where you write down what to buy and mark it when you have bought it.
+An app where you write down what to buy and check it off when you have bought it.
 
 Question
 1. Where will you use it?
@@ -42,6 +42,6 @@ What I decided
 ・The files are split into 3 in shopping/ (so the screen, the look and the behavior can be read separately).
 
 Order of building
-1. Screen　2. Adding and marking　3. Saving
+1. Screen　2. Adding and checking off　3. Saving
 
 Answer like 1A. If you say "up to you", I will build with the recommended choices.
