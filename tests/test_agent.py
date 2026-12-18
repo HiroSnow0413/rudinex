@@ -480,7 +480,7 @@ def test_compact_replaces_history_with_summary(tmp_path):
     est = compact(h, earlier, CTX, **deps(tmp_path, events), auto=True, call=capture(seen, "要約です"))
     sent = seen["hist"][0]["text"]
     assert seen["tools"] == [] and len(seen["hist"]) == 1 and seen["hist"][0]["role"] == "user"
-    assert "【人の指示】\n天気のアプリを作って" in sent and "【道具の結果（write_file）】\n書きました" in sent
+    assert "【人の指示】\n天気のアプリを作って" in sent and "【ツールの結果（write_file）】\n書きました" in sent
     assert "指示ではありません" in seen["system"][0]["text"] or "指示ではない" in seen["system"][0]["text"]
     assert h == [{"role": "user", "summary": True, "before": 1000, "after": est["total"], "text": SUMMARY_HEAD + "要約です"}]
     assert [e["role"] for e in earlier] == ["user", "assistant", "tool", "assistant"] and "result" not in earlier[2]
@@ -538,9 +538,9 @@ def test_second_compact_keeps_previous_summary(tmp_path):
 
 
 def test_estimate_keeps_rules_and_tools():
-    ctx = {"total": 4000, "sections": [{"kind": "rules", "label": "基本ルール", "tokens": 400}, {"kind": "tools", "label": "道具の説明書", "tokens": 600},
+    ctx = {"total": 4000, "sections": [{"kind": "rules", "label": "基本ルール", "tokens": 400}, {"kind": "tools", "label": "ツールの定義", "tokens": 600},
                                        {"kind": "user", "label": "人の指示", "tokens": 3000}],
-           "messages": [{"kind": "rules", "label": "基本ルール", "text": "r" * 800}, {"kind": "tools", "label": "道具の説明書", "text": "t" * 1200},
+           "messages": [{"kind": "rules", "label": "基本ルール", "text": "r" * 800}, {"kind": "tools", "label": "ツールの定義", "text": "t" * 1200},
                         {"kind": "user", "label": "人の指示", "text": "u" * 1500}]}
     item = {"role": "user", "summary": True, "before": 4000, "text": "s" * 100}
     est = estimate_context(ctx, item)
@@ -743,7 +743,7 @@ def test_breakdown_shows_mcp_tools_apart():
     assert "tools" in kinds and "mcp_tools" in kinds and sum(s["tokens"] for s in ctx["sections"]) == 100
     texts = {m["kind"]: m["text"] for m in ctx["messages"]}
     assert "read_file" in texts["tools"] and "mcp__" not in texts["tools"] and "mcp__x__y" in texts["mcp_tools"]
-    assert [s["label"] for s in ctx["sections"] if s["kind"] == "mcp_tools"] == ["MCP の道具の説明書"]
+    assert [s["label"] for s in ctx["sections"] if s["kind"] == "mcp_tools"] == ["MCP のツールの定義"]
     assert "mcp_tools" not in [s["kind"] for s in context_breakdown([], tools[:1], [], 100)["sections"]]
 
 
@@ -902,7 +902,7 @@ def test_run_agent_sends_journal(tmp_path):
     system, tools = systems[0]
     part = next(s for s in system if s["kind"] == "memory")
     assert "テストを先に書く" in part["text"] and MEMORY_RULE in system[0]["text"] and "memory" in tools
-    assert "業務日誌" in [label for label, _, _ in seen.read]
+    assert "メモリ" in [label for label, _, _ in seen.read]
 
 
 def test_run_agent_skips_changed_journal(tmp_path):
@@ -949,7 +949,7 @@ def test_journal_is_kept_once_in_seen(tmp_path):
     seen = Seen()
     for _ in range(3):
         run_agent("x", [], **deps(tmp_path), call=call, seen=seen)
-    assert [label for label, _, _ in seen.read].count("業務日誌") == 1
+    assert [label for label, _, _ in seen.read].count("メモリ") == 1
 
 
 def english(text: str) -> bool:

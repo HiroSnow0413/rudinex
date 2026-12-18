@@ -56,7 +56,7 @@ def _int(description: str) -> dict:
     return {"type": "integer", "description": description}
 
 
-# The "tool declarations" handed to the AI. Written in plain JSON Schema so they can be given to any model.
+# The "tool definitions" handed to the AI. Written in plain JSON Schema so they can be given to any model.
 DECLARATIONS = [
     {
         "name": "list_files",
@@ -137,13 +137,13 @@ DECLARATIONS = [
     },
     {
         "name": "memory",
-        "description": "業務日誌（会話をまたいで覚えておく帳面）に、1項目を足す・直す・消す。書くたびに人が承認する。"
-        "直す・消すときは、old に日誌の項目と同じ文を書く。",
+        "description": "メモリ（会話をまたいで覚えておくメモ）に、1項目を足す・直す・消す。書くたびに人が承認する。"
+        "直す・消すときは、old にメモリの項目と同じ文を書く。",
         "parameters": _params(
             {
                 "action": {"type": "string", "enum": ["add", "change", "remove"], "description": "add（足す）、change（直す）、remove（消す）"},
-                "text": _text("日誌に書く1項目（1行、200 文字まで）。add と change で使う。"),
-                "old": _text("日誌にある今の項目と同じ文。change と remove で使う。"),
+                "text": _text("メモリに書く1項目（1行、200 文字まで）。add と change で使う。"),
+                "old": _text("メモリにある今の項目と同じ文。change と remove で使う。"),
             },
             ["action"],
         ),
@@ -180,11 +180,11 @@ DECLARATIONS_EN = {
                  "The sub-agent works from a clean slate and returns only its final report.",
                  {"task": "What the task is. Write all the information it needs here.",
                   "agent": "Who to hand it to (a name in the list of sub-agents). If left out, it goes to an unnamed sub-agent."}),
-    "memory": ("Add, change or remove one entry in the work journal (a notebook remembered across conversations). A person approves each write. "
-               "To change or remove, write the same text as the journal entry in old.",
+    "memory": ("Add, change or remove one entry in the memory (a notebook remembered across conversations). A person approves each write. "
+               "To change or remove, write the same text as the memory entry in old.",
                {"action": "add (add), change (change), remove (remove)",
-                "text": "One entry to write in the journal (one line, up to 200 characters). Used with add and change.",
-                "old": "The same text as the current entry in the journal. Used with change and remove."}),
+                "text": "One entry to write in the memory (one line, up to 200 characters). Used with add and change.",
+                "old": "The same text as the current entry in the memory. Used with change and remove."}),
 }
 
 
@@ -211,7 +211,7 @@ def custom_tools(root: Path) -> dict[str, dict]:
 
 
 def declarations(root: Path) -> list[dict]:
-    """The tool declarations handed to the AI. The built-in tools (except those turned off, with rewritten descriptions layered on) and the new tools.
+    """The tool definitions handed to the AI. The built-in tools (except those turned off, with rewritten descriptions layered on) and the new tools.
 
     root is the folder that has tools/ (directly under the workspace). Settings are read again for each instruction, so a change takes effect from the next one.
     """
@@ -537,7 +537,7 @@ def _writable(env: ToolEnv, path: str) -> Path:
     target = _open_path(env.workspace, path)
     if _in_tools_folder(env, target):
         # So that the AI cannot rewrite builtin.json to bring back a tool that was turned off, or to make a new tool
-        raise SandboxError(t(f"workspace/tools/ には書けません（道具の設定は、画面の［ツール］で人が変えます）: {path}",
+        raise SandboxError(t(f"workspace/tools/ には書けません（ツールの設定は、画面の［ツール］で人が変えます）: {path}",
                              f"Cannot write to workspace/tools/ (the person changes tool settings in [Tools] on the screen): {path}"))
     return target
 
@@ -565,8 +565,8 @@ def _refuse_marks(*texts: str) -> str | None:
 
 # Files the AI reads as "rules from the person", and where they live. If the AI could rewrite them, an injected line would keep working from the next instruction on
 HANDBOOKS = RULES_FILES | {".mcp.json", ".aider.conf.yml"}
-HANDBOOK_REASON = ("AI への手順書や設定です（次からの AI の動きが変わります）",
-                   "It is a handbook or setting for the AI (it changes how the AI behaves from now on)")
+HANDBOOK_REASON = ("AI へのルールのファイルや設定です（次からの AI の動きが変わります）",
+                   "It is a rules file or setting for the AI (it changes how the AI behaves from now on)")
 
 
 def _handbook(env: ToolEnv, path: str, target: Path) -> bool:
@@ -764,7 +764,7 @@ def run_custom_tool(env: ToolEnv, name: str, tool: dict, args: dict) -> str:
     """
     params = tool["parameters"]
     if set(args) != set(params) or not all(isinstance(v, str) for v in args.values()):
-        return t(f"エラー: 引数が正しくありません。この道具の引数は {', '.join(params) or 'なし'} です（どれも文字）。",
+        return t(f"エラー: 引数が正しくありません。このツールの引数は {', '.join(params) or 'なし'} です（どれも文字）。",
                  f"Error: bad arguments. This tool takes {', '.join(params) or 'no arguments'} (all strings).")
     for key, value in args.items():
         # A value starting with - is read as an option, and a value starting with @ is read by gcc, clang and the like as a "file of options".
@@ -787,7 +787,7 @@ def run_custom_tool(env: ToolEnv, name: str, tool: dict, args: dict) -> str:
     if exe is None:
         return t(f"エラー: {program} というプログラムが見つかりません。", f"Error: the program {program} was not found.")
     if _windows() and exe.lower().endswith((".bat", ".cmd")):
-        return (t("エラー: .bat と .cmd のプログラムは、新しい道具からは動かせません"
+        return (t("エラー: .bat と .cmd のプログラムは、新しいツールからは動かせません"
                   "（引数を cmd.exe が読むので、値の中の & などで、別のコマンドが動いてしまうため）。",
                   "Error: .bat and .cmd programs cannot be run from a new tool "
                   "(cmd.exe reads the arguments, so an & or similar in a value could run another command)."))
@@ -897,9 +897,9 @@ def use_skill(env: ToolEnv, name: str, file: str = "") -> str:
 
 
 def memory(env: ToolEnv, action: str, text: str = "", old: str = "") -> str:
-    """Write to the work journal (rudinex/memory.py). Only the parent can write. It always asks for approval (even with confirmation off, or with [Allow all])."""
+    """Write to the memory (rudinex/memory.py). Only the parent can write. It always asks for approval (even with confirmation off, or with [Allow all])."""
     if env.agent != "main":
-        return t("エラー: 業務日誌に書けるのは、親のエージェントだけです。", "Error: only the parent agent can write to the work journal.")
+        return t("エラー: メモリに書けるのは、親のエージェントだけです。", "Error: only the parent agent can write to the memory.")
     if not all(isinstance(v, str) for v in (action, text, old)):
         return t("エラー: action、text、old は文字で渡してください。", "Error: pass action, text and old as strings.")
     result = journal.edit(action, text, old, limit=limits.get(env.settings, "memory_chars"), ask=lambda detail: env.ask("memory", detail))
@@ -917,7 +917,7 @@ def _hide_place(text: str, env: ToolEnv) -> str:
         for place in {str(folder.resolve()), str(folder)} - {"."}:
             for form in (place.replace("\\", "\\\\"), place):  # In Windows error text, \ is doubled
                 text = text.replace(form + os.sep, "").replace(form, ".")
-    folder = journal.PATH.parent  # Where the work journal lives (outside the work folder; contains the user name)
+    folder = journal.PATH.parent  # Where the memory lives (outside the work folder; contains the user name)
     for place in (str(folder.resolve()), str(folder)):
         text = text.replace(place, journal.PLACE.rsplit("/", 1)[0])
     return text.replace(str(Path.home()), "~")
@@ -938,7 +938,7 @@ def run_tool(name: str, args: dict, env: ToolEnv) -> str:
             return text
     custom = None if func else custom_tools(env.rules or env.workspace).get(name)
     if func is None and custom is None:
-        return t(f"エラー: {name} という道具はありません。", f"Error: there is no tool named {name}.")
+        return t(f"エラー: {name} というツールはありません。", f"Error: there is no tool named {name}.")
     env.touched.clear()
     # After it was chosen, a folder may turn into a link (such as git pull in a borrowed repository). Do not touch a place that was not checked
     if env.project is not None and env.workspace.resolve() != env.workspace:

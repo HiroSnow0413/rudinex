@@ -240,7 +240,7 @@ def test_chatgpt_request_shape(plan):
     assert req["path"] == "/responses" and req["headers"]["Authorization"] == f"Bearer {PLAN_TOKEN}"
     assert req["body"] == {
         "model": "gpt-6-luna", "instructions": "台本", "input": [{"role": "user", "content": "やって"}],
-        "tools": [{"type": "namespace", "name": "rudinex", "description": "Rudinex の道具", "tools": [{"type": "function", **tools[0]}]}],
+        "tools": [{"type": "namespace", "name": "rudinex", "description": "Rudinex のツール", "tools": [{"type": "function", **tools[0]}]}],
         "store": False, "include": ["reasoning.encrypted_content"], "stream": True,
     }
     assert out["text"] == "はい" and out["tool_calls"] == [] and out["finish_reason"] is None and out["plan"] is True

@@ -28,7 +28,7 @@ def write(text):
 @posix
 def test_add_creates_file_with_header():
     result, asked = edit("add", "テストを先に書いてから作る")
-    assert result == "業務日誌に足しました。"
+    assert result == "メモリに足しました。"
     assert memory.PATH.read_text(encoding="utf-8") == memory.HEADER + "\n- テストを先に書いてから作る\n"
     assert memory.PATH.stat().st_mode & 0o777 == 0o600
     assert asked[0]["action"] == "add" and asked[0]["text"] == "テストを先に書いてから作る" and asked[0]["danger"] == []
@@ -39,10 +39,10 @@ def test_change_and_remove_match_trimmed_entry():
     write(memory.HEADER + "\r\n-  前の文  \r\n- 残す\r\n")
     memory.start()
     result, asked = edit("change", "新しい文", "前の文")
-    assert result == "業務日誌の項目を直しました。" and "-" in asked[0]["diff"]
+    assert result == "メモリの項目を直しました。" and "-" in asked[0]["diff"]
     assert memory.PATH.read_bytes().decode() == memory.HEADER + "\r\n- 新しい文\r\n- 残す\r\n"
     result, _ = edit("remove", old="新しい文")
-    assert result == "業務日誌から消しました。"
+    assert result == "メモリから消しました。"
     assert memory.PATH.read_bytes().decode() == memory.HEADER + "\r\n- 残す\r\n"
     assert memory.entries(memory.PATH.read_text(encoding="utf-8")) == ["残す"]
 
@@ -65,7 +65,7 @@ def test_refusals_do_not_ask(action, text, old):
 
 def test_200_chars_is_fine():
     result, _ = edit("add", "あ" * 200)
-    assert result == "業務日誌に足しました。"
+    assert result == "メモリに足しました。"
 
 
 def test_full_journal_refuses_add():
@@ -73,16 +73,16 @@ def test_full_journal_refuses_add():
     memory.start()
     size = len(memory.PATH.read_text(encoding="utf-8"))
     result, asked = edit("add", "いい", limit=size + 4)
-    assert result.startswith("日誌がいっぱいです。") and asked == []
+    assert result.startswith("メモリがいっぱいです。") and asked == []
     result, _ = edit("add", "いい", limit=size + 5)  # a one-entry add is exactly 5 characters
-    assert result == "業務日誌に足しました。"
+    assert result == "メモリに足しました。"
 
 
 def test_change_that_shrinks_is_allowed_over_limit():
     write(memory.HEADER + "\n- " + "あ" * 100 + "\n")
     memory.start()
     result, _ = edit("change", "短く", "あ" * 100, limit=10)
-    assert result == "業務日誌の項目を直しました。"
+    assert result == "メモリの項目を直しました。"
 
 
 def test_denied_and_changed_while_asking():
@@ -118,7 +118,7 @@ def test_external_change_detected():
     old = memory.view(LIMIT)["sha256"]
     memory.accept(old)
     assert not memory.changed()
-    assert edit("add", "新しい")[0] == "業務日誌に足しました。"
+    assert edit("add", "新しい")[0] == "メモリに足しました。"
     assert not memory.changed()  # what we wrote ourselves is not an outside edit
     with pytest.raises(memory.Stale):
         memory.accept(old)
@@ -204,7 +204,7 @@ def test_restart_keeps_an_unchecked_change():
     memory._known = None
     memory.start()
     assert not memory.changed()
-    assert edit("add", "新しい")[0] == "業務日誌に足しました。"
+    assert edit("add", "新しい")[0] == "メモリに足しました。"
     memory._known = None
     memory.start()
     assert not memory.changed()  # what the AI wrote is remembered too
@@ -297,7 +297,7 @@ def test_bom_file_entries_can_be_changed():
     memory.PATH.write_bytes("﻿- 最初の項目\n".encode("utf-8"))
     memory.start()
     assert memory.entries(memory.read()[0]) == ["最初の項目"]
-    assert edit("change", "直した", "最初の項目")[0] == "業務日誌の項目を直しました。"
+    assert edit("change", "直した", "最初の項目")[0] == "メモリの項目を直しました。"
 
 
 def test_change_that_changes_nothing_or_duplicates_is_refused():
@@ -340,7 +340,10 @@ def test_english_journal_gets_english_header(monkeypatch):
 
 
 def test_either_header_alone_is_empty():
-    for header in (memory.HEADER, memory.HEADER_EN):
+    # the headings before "work journal" was renamed "memory" (2026-12) are still read as headings
+    assert memory.HEADER == "# Rudinex のメモリ" and memory.HEADER_EN == "# Rudinex memory"
+    assert memory.OLD_HEADERS == ("# 業務日誌（Rudinex の Memory）", "# Work journal (Rudinex Memory)")
+    for header in (memory.HEADER, memory.HEADER_EN, *memory.OLD_HEADERS):
         write(header + "\n")
         memory.start()
         assert memory.prompt_text(LIMIT) == ""

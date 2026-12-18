@@ -1496,7 +1496,7 @@ def test_memory_tool_always_asks(tmp_path):
     events, asked = [], []
     e = ToolEnv(tmp_path, ask=lambda kind, detail: asked.append((kind, detail)) or True, settings={"confirm_write": False, "limits": {}},
                 emit=lambda name, data: events.append((name, data)))
-    assert run_tool("memory", {"action": "add", "text": "テストを先に書く"}, e) == "業務日誌に足しました。"
+    assert run_tool("memory", {"action": "add", "text": "テストを先に書く"}, e) == "メモリに足しました。"
     assert asked[0][0] == "memory" and asked[0][1]["text"] == "テストを先に書く"
     assert memory.entries(memory.PATH.read_text(encoding="utf-8")) == ["テストを先に書く"]
     assert ("memory_written", {"agent": "main", "action": "add", "text": "テストを先に書く", "old": ""}) in events
@@ -1511,7 +1511,7 @@ def test_memory_refused_for_sub_agent(tmp_path):
 
 def test_memory_uses_the_limit(tmp_path):
     out = run_tool("memory", {"action": "add", "text": "あ" * 200}, env(tmp_path, limits={"memory_chars": 100}))
-    assert out.startswith("日誌がいっぱいです。")
+    assert out.startswith("メモリがいっぱいです。")
 
 
 def test_memory_off_in_tools_screen(tmp_path):

@@ -8,8 +8,9 @@ from rudinex import agent, brain, brain_openai, lang, mcp_servers, safety, tools
 from test_agent import CTX, capture, deps, done_turn
 from test_tools import project_env, run_tool
 
-# SHA-256 of prompt_texts() before English support part 3. Japanese users must get the measured text, unchanged
-JA_SHA256 = "22001a4ffcef3e52234ac0fd296923b118f9669ef425d597e97673cf6341ce53"
+# SHA-256 of prompt_texts(), re-measured with real AIs after the 2026-12 word review (docs/design-words.md).
+# Japanese users must get the measured text, unchanged
+JA_SHA256 = "dd52e100f403f76f9808f21e9360463a30c1c02593f05ab3d7a09f317bc38b3a"
 
 
 def prompt_texts(tmp_path, monkeypatch) -> str:

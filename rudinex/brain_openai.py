@@ -4,7 +4,7 @@ It returns a reply in the same shape as Gemini (brain.py), {text, tool_calls, ra
 so the control loop (agent.py) can run without knowing which provider's model it is.
 
 Here no SDK is used: it sends JSON and receives JSON with the standard library.
-This is so the code shows that "calling the AI" means sending the system prompt, the history and the tool descriptions as JSON.
+This is so the code shows that "calling the AI" means sending the system prompt, the history and the tool definitions as JSON.
 Local LLMs (Ollama, LM Studio) have an API of the same shape, so in the future changing BASE_URL would reach them.
 
 There are two keys to choose from (brain.openai_auth).
@@ -69,7 +69,7 @@ def to_input(history: list[dict], model: str, via: str = "api_key") -> list[dict
 
 # ── Calling ────────────────────────────────────────────
 
-NAMESPACE_DESCRIPTION = ("Rudinex の道具", "Rudinex tools")  # Part of the tool descriptions handed to the AI
+NAMESPACE_DESCRIPTION = ("Rudinex のツール", "Rudinex tools")  # Part of the tool definitions handed to the AI
 
 
 def _explain(status: int, detail: str) -> str:
@@ -214,7 +214,7 @@ def call_openai(system: list[dict], history: list[dict], tools: list[dict], mode
         if not key:
             raise brain.BrainError(t("OpenAI の API キーがありません。画面の右上の［設定］で、OpenAI API キーを入れてください。",
                                      "There is no OpenAI API key. Enter an OpenAI API key in [Settings] at the top right."))
-    functions = [{"type": "function", **t} for t in tools]  # The tool descriptions. The same JSON Schema as Gemini can be passed as it is
+    functions = [{"type": "function", **t} for t in tools]  # The tool definitions. The same JSON Schema as Gemini can be passed as it is
     if via == "chatgpt" and functions:
         functions = [{"type": "namespace", "name": NAMESPACE, "description": t(*NAMESPACE_DESCRIPTION), "tools": functions}]
     body = {

@@ -117,16 +117,18 @@ C に決めた理由：Rudinex は読んで学ぶコードなので、その場�
 
 ## 付録：画面の言葉の対応表
 
-英語の画面と案内は、この名前でそろえる。足したら、ここに書く。
+英語の画面と案内は、この名前でそろえる。足したら、ここに書く。2026-12-18 に言葉を見直した（[design-words.md](design-words.md)）。
 
 | 日本語 | English |
 |---|---|
 | 部屋 | room |
-| 柵 | guard |
-| 業務日誌 | work journal |
-| 資料の束 | context |
-| 台本 | system prompt |
-| 道具 | tool |
+| 柵（ガードレール） | guard (guardrails) |
+| メモリ | memory |
+| コンテキスト（絵は資料の束） | context |
+| システムプロンプト | system prompt |
+| ツール | tool |
+| ツール呼び出し | tool call |
+| ステップ（AI を1回呼ぶこと） | step (one call to the AI) |
 | 道具箱 | toolbox |
 | スキル | skill |
 | サブエージェント | sub-agent |
@@ -136,15 +138,17 @@ C に決めた理由：Rudinex は読んで学ぶコードなので、その場�
 | 上限 | limits |
 | つなぎ方（AI へのつなぎ方） | connection (Connect to AI) |
 | 応援 | support |
-| 外の道具（MCP） | external tools (MCP) |
+| MCP のツール | MCP tools |
 | ［設定］ | [Settings] |
 | ［全て許可］ | [Allow all] |
 | ハーネスの部屋 | Harness Room |
 | 親（親のエージェント） | main agent |
-| 道具の説明書 | tool declaration |
-| コマンドのひな形 | command template |
+| ツールの定義 | tool definition |
+| コマンドのテンプレート | command template |
+| ルールのファイル（AGENTS.md など） | rules file |
+| サンプル | sample |
 | 引数 | arguments |
-| エージェントの上限／道具の上限 | Agent limits / Tool limits |
+| エージェントの上限／ツールの上限 | Agent limits / Tool limits |
 | 推定 | Estimate |
 | 待機中 | Idle |
 | 未実装 | Not yet |

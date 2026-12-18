@@ -168,7 +168,7 @@
   }
   .part:hover { background: rgba(255, 255, 255, .18); }
   .part.locked { background: rgba(120, 130, 150, .55); filter: grayscale(1); }
-  /* Work journal (the book drawn in the background): glows while the AI writes and while waiting for approval */
+  /* Memory (the book drawn in the background): glows while the AI writes and while waiting for approval */
   .part.journal-glow { animation: journal .6s steps(2) infinite; background: rgba(255, 214, 79, .25); box-shadow: 0 0 6px 2px var(--yellow); }
   @keyframes journal { 50% { background: rgba(255, 214, 79, .5); box-shadow: 0 0 10px 4px var(--yellow); } }
   .part.locked::after { content: var(--locked-label); position: absolute; inset: auto 0 6px; text-align: center; font-size: 12px; color: #fff; font-weight: 700; }
@@ -445,8 +445,8 @@
     <div class="spacer"></div>
     <button class="btn" id="reset" title="会話を消して、最初からにします。保存した会話も消えます" data-en-title="Clears the conversation and starts over. The saved conversation is deleted too" data-en="Reset chat">会話をリセット</button>
     <button class="btn danger" id="stop" disabled data-en="Stop">停止</button>
-    <button class="btn" id="open-tools" title="ツール（AI が使う道具）を、一覧・作成・編集します" data-en-title="List, create and edit tools (what the AI uses)" data-en="Tools">ツール</button>
-    <button class="btn" id="open-skills" title="スキル（作業の手順書）を、一覧・作成・編集します" data-en-title="List, create and edit skills (step-by-step guides for tasks)" data-en="Skills">スキル</button>
+    <button class="btn" id="open-tools" title="ツール（AI が使うツール）を、一覧・作成・編集します" data-en-title="List, create and edit tools (what the AI uses)" data-en="Tools">ツール</button>
+    <button class="btn" id="open-skills" title="スキル（作業の手順を書いたもの）を、一覧・作成・編集します" data-en-title="List, create and edit skills (step-by-step guides for tasks)" data-en="Skills">スキル</button>
     <button class="btn" id="open-agents" title="サブエージェント（仕事を任せる相手）を、一覧・作成・編集します" data-en-title="List, create and edit sub-agents (who you hand work to)" data-en="Sub-agents">サブエージェント</button>
     <button class="btn" id="open-settings" data-en="Settings">設定</button>
   </header>
@@ -480,7 +480,7 @@
       <fieldset>
         <legend data-en="Chat">チャット</legend>
         <label><input type="checkbox" id="open-acts" checked> <span data-en="Keep the AI's work open">AI の作業の行を開いておく</span></label>
-        <p class="hint" data-en="Lines where the AI used a tool or handed work to a sub-agent stay open. When off, they are folded into one line (press it to open). Kept in this browser.">AI が道具を使った行や、サブエージェントに任せた行を、開いたまま見せます。オフにすると1行にたたみます（押すと開きます）。この設定は、このブラウザに残ります。</p>
+        <p class="hint" data-en="Lines where the AI used a tool or handed work to a sub-agent stay open. When off, they are folded into one line (press it to open). Kept in this browser.">AI がツールを使った行や、サブエージェントに任せた行を、開いたまま見せます。オフにすると1行にたたみます（押すと開きます）。この設定は、このブラウザに残ります。</p>
       </fieldset>
       <fieldset>
         <legend data-en="Support Rudinex">Rudinex を応援する</legend>
@@ -549,7 +549,7 @@
       <fieldset id="limits">
         <legend data-en="Agent limits">エージェントの上限</legend>
         <div id="step-limits"></div>
-        <details id="tool-limits"><summary data-en="Tool limits">道具の上限</summary></details>
+        <details id="tool-limits"><summary data-en="Tool limits">ツールの上限</summary></details>
         <div><button type="button" class="btn" id="limits-reset" disabled data-en="Reset to defaults">最初の値に戻す</button></div>
         <p class="hint" data-en="Larger values make each request cost more. You cannot change them while the AI is running.">大きくすると、1つの指示の料金が上がります。AI が動いている間は変えられません。</p>
       </fieldset>
@@ -614,7 +614,7 @@
       <div class="note err" id="mcp-error" hidden data-free-text></div>
     </div>
     <div id="mcp-tools" hidden>
-      <p data-en="Choose the tools to give to the AI. The descriptions were written by the people who made the server, and the AI reads them. Read them before giving the tools.">AI に渡す道具を選びます。説明文は、サーバーを作った人が書いた文で、AI はこれを読みます。渡す前に、読んでください。</p>
+      <p data-en="Choose the tools to give to the AI. The descriptions were written by the people who made the server, and the AI reads them. Read them before giving the tools.">AI に渡すツールを選びます。説明文は、サーバーを作った人が書いた文で、AI はこれを読みます。渡す前に、読んでください。</p>
       <p><button class="btn" id="mcp-all" type="button" data-en="Choose all (except those marked ⚠)">全部選ぶ（⚠ の付いたものを除く）</button></p>
       <div id="mcp-list"></div>
     </div>
@@ -628,7 +628,7 @@
       <button class="btn" id="mcp-retry" type="button" data-en="Remove and try again">外して、やり直す</button>
       <button class="btn primary" id="mcp-look" type="button" data-en="Check what it is">中身を確かめる</button>
       <button class="btn primary" id="mcp-connect" type="button" data-en="Connect">つなぐ</button>
-      <button class="btn primary" id="mcp-choose" type="button" data-en="Give the chosen tools to the AI">選んだ道具を AI に渡す</button>
+      <button class="btn primary" id="mcp-choose" type="button" data-en="Give the chosen tools to the AI">選んだツールを AI に渡す</button>
     </div>
     </div>
   </dialog>
@@ -667,13 +667,13 @@
           <div class="hint" id="ed-preview-note"></div>
         </div>
         <label data-kind="tools" id="ed-enabled-box"><span><input type="checkbox" id="ed-enabled"> <span data-en="Give to the AI">AI に渡す</span></span>
-          <span class="hint" data-en="When off, neither the main agent nor sub-agents get this tool's declaration (the AI can no longer use this tool).">オフにすると、親にもサブエージェントにも、この道具の説明書を渡しません（AI はこの道具を使えなくなります）。</span></label>
+          <span class="hint" data-en="When off, neither the main agent nor sub-agents get this tool's definition (the AI can no longer use this tool).">オフにすると、親にもサブエージェントにも、このツールの定義を渡しません（AI はこのツールを使えなくなります）。</span></label>
         <fieldset class="icon-pick" id="ed-icons"></fieldset>
         <label data-kind="tools"><span id="ed-params-label" data-en="Arguments">引数</span> <textarea id="ed-params" rows="3" spellcheck="false" aria-labelledby="ed-params-label" aria-describedby="ed-params-hint"></textarea>
           <span class="hint" id="ed-params-hint"></span></label>
-        <label data-kind="tools" id="ed-command-box"><span data-en="Command template">コマンドのひな形</span> <input type="text" id="ed-command" spellcheck="false">
+        <label data-kind="tools" id="ed-command-box"><span data-en="Command template">コマンドのテンプレート</span> <input type="text" id="ed-command" spellcheck="false">
           <span class="hint" data-en="{argument name} is replaced by the value the AI passes, and is passed as a single argument. It does not go through a shell, so | and &gt; cannot be used. {tools} is the place of workspace/tools/. You approve it every time it runs. Even if an argument is a path, Rudinex does not check whether it points outside the work folder.">{引数名} は、AI が渡した値に置き換わり、1つの引数のまま渡ります。シェルを通さないので、| や &gt; は使えません。{tools} は workspace/tools/ の場所です。動かすときは、毎回あなたが承認します。引数がパスでも、作業フォルダの外を指すかは確かめません。</span></label>
-        <fieldset class="tool-pick" id="ed-tools-box" data-kind="agents"><legend data-en="Tools it can use">使える道具</legend>
+        <fieldset class="tool-pick" id="ed-tools-box" data-kind="agents"><legend data-en="Tools it can use">使えるツール</legend>
           <div id="ed-tools"></div>
           <span class="hint" id="ed-tools-note"></span></fieldset>
         <label data-kind="agents" id="ed-model-box"><span data-en="Model">モデル</span> <select id="ed-model"></select>
@@ -692,7 +692,7 @@
 
   <div class="left">
     <div class="stage win" id="stage">
-      <img class="room" src="/img/room/bg.png" alt="ハーネスの部屋。モデルのロボットが机にいて、まわりに資料、ルール、マニュアル、道具箱、外の道具の差し込み口、サブエージェント、柵がある" data-en-alt="The harness room. The model robot is at the desk, surrounded by context, rules, manuals, the toolbox, the socket for external tools, sub-agents and the guard">
+      <img class="room" src="/img/room/bg.png" alt="ハーネスの部屋。モデルのロボットが机にいて、まわりにコンテキスト、ルール、スキル、道具箱、MCP の差し込み口、サブエージェント、ガードレールがある" data-en-alt="The harness room. The model robot is at the desk, surrounded by context, rules, skills, the toolbox, the socket for MCP tools, sub-agents and the guardrails">
       <img class="sprite" id="robot" data-pose="idle" src="/img/room/robot_idle.png" alt="">
       <img class="sprite" id="desk" src="/img/room/desk.png" alt="">
       <img class="papers" id="papers" src="/img/room/papers_1.png" alt="" hidden>
@@ -729,65 +729,65 @@
 // ─────────────────────────────────────────────
 const PARTS = {
   guard: {
-    get title() { return T("Guardrails（柵）", "Guardrails (guard)"); },
+    get title() { return T("Guardrails（柵）", "Guardrails"); },
     get desc() { return T("やってはいけないことを止める仕組みです。ファイルを触れるのは作業フォルダの中だけ。コマンドの実行とファイルの書き込みには、あなたの承認が要ります。AI が読んだものからキーを伏せ、仕込まれた指示（プロンプトインジェクション）を見張ります。", "Stops what must not be done. Files can be touched only inside the work folder. Running commands and writing files need your approval. It hides keys in what the AI reads and watches for planted instructions (prompt injection)."); },
     spots: [[16.6, 27.7, 9.0, 17.2], [6.4, 70.3, 18.7, 25.4]],
     tag: [11.5, 69.5],
   },
   folder: {
     get title() { return T("Workspace（作業フォルダ）", "Workspace (work folder)"); },
-    get desc() { return T("AI が働く部屋です。AI のファイルの道具が触れるのは、ドアの表札に書いたフォルダの中だけです。workspace の中のフォルダのほか、この PC にある手元のプロジェクトも選べます。フォルダを変えると、会話もそのフォルダのものに切り替わります。", "The room where the AI works. The AI's file tools can touch only the folder written on the door plate. Besides folders inside workspace, you can also choose a local project on this PC. Changing the folder also switches to that folder's conversation."); },
+    get desc() { return T("AI が働く部屋です。AI のファイルのツールが触れるのは、ドアの表札に書いたフォルダの中だけです。workspace の中のフォルダのほか、この PC にある手元のプロジェクトも選べます。フォルダを変えると、会話もそのフォルダのものに切り替わります。", "The room where the AI works. The AI's file tools can touch only the folder written on the door plate. Besides folders inside workspace, you can also choose a local project on this PC. Changing the folder also switches to that folder's conversation."); },
     spots: [[4.2, 22.8, 10.3, 47.0]], tag: [10.5, 22.3],
   },
   rules: {
     get title() { return T("ルール（貼り紙）", "Rules (notice)"); },
-    get desc() { return T("基本ルールと AGENTS.md の中身です（手元のプロジェクトのときは、あなたが従わせると決めた AGENTS.md）。毎回、資料の束のいちばん上に入れてモデルに渡します。", "The base rules and the contents of AGENTS.md (for a local project, the AGENTS.md you decided the AI should follow). They go on top of the context and are sent to the model every time."); },
+    get desc() { return T("基本ルールと AGENTS.md の中身です（手元のプロジェクトのときは、あなたが従わせると決めた AGENTS.md）。毎回、コンテキストのいちばん上に入れてモデルに渡します。", "The base rules and the contents of AGENTS.md (for a local project, the AGENTS.md you decided the AI should follow). They go on top of the context and are sent to the model every time."); },
     spots: [[29.1, 18.6, 10.8, 23.0]], tag: [34.5, 18.0],
   },
   context: {
-    get title() { return T("Context（資料の束）", "Context (stack of papers)"); },
-    get desc() { return T("モデルに毎回送っている中身のすべてです。ルール、道具の説明書、会話、道具の結果が積み重なっていきます。束が厚いほど、使うトークン（＝料金）が増えます。長くなったら、AI が要約して薄くします。これをコンパクトと呼びます（自動、または［今すぐコンパクト］）。", "Everything sent to the model every time. Rules, tool declarations, the conversation and tool results pile up. The thicker the stack, the more tokens (= cost) it uses. When it gets long, the AI summarizes it to make it thinner. This is called compacting (automatically, or with [Compact now])."); },
+    get title() { return T("Context（コンテキスト）", "Context"); },
+    get desc() { return T("コンテキストは、モデルに毎回送っている中身のすべてです（絵では資料の束）。ルール、ツールの定義、会話、ツールの結果が積み重なっていきます。束が厚いほど、使うトークン（＝料金）が増えます。長くなったら、AI が要約して薄くします。これをコンパクトと呼びます（自動、または［今すぐコンパクト］）。", "Everything sent to the model every time. Rules, tool definitions, the conversation and tool results pile up. The thicker the stack, the more tokens (= cost) it uses. When it gets long, the AI summarizes it to make it thinner. This is called compacting (automatically, or with [Compact now])."); },
     spots: [[36.2, 33.0, 8.6, 27.0]], tag: [40.5, 66.0],  // The top reaches above the tallest stack (papers_4)
   },
   model: {
     get title() { return T("モデル（AI の頭脳）", "Model (the AI's brain)"); },
-    get desc() { return T("資料の束を読んで、次に何をするかを決めます。モデルは道具を自分で動かせません。「この道具を、この引数で使いたい」と返事をするだけです。", "Reads the context and decides what to do next. The model cannot run tools by itself. It only replies, \"I want to use this tool with these arguments.\""); },
+    get desc() { return T("コンテキストを読んで、次に何をするかを決めます。モデルはツールを自分で動かせません。「このツールを、この引数で使いたい」と返事をするだけです。これをツール呼び出しと呼びます。", "Reads the context and decides what to do next. The model cannot run tools by itself. It only replies, \"I want to use this tool with these arguments.\" This is called a tool call."); },
     spots: [[45.4, 30.2, 12.4, 25.0]], tag: [51.6, 29.0],
   },
   prompt: {
     get title() { return T("Prompt（指示書）", "Prompt (request)"); },
-    get desc() { return T("あなたが送った指示です。資料の束といっしょにモデルへ渡します。", "The request you sent. It is passed to the model together with the context."); },
+    get desc() { return T("あなたが送った指示です。コンテキストといっしょにモデルへ渡します。", "The request you sent. It is passed to the model together with the context."); },
     spots: [[57.4, 51.7, 5.2, 8.5]], tag: [60.0, 51.0],
   },
   loop: {
-    get title() { return T("Agent Loop（段取り）", "Agent Loop (the routine)"); },
-    get desc() { return T("「考える → 道具を使う → 結果を見る」のくり返しです。1つの指示につき、上限の回数まで回ります（暴走と、料金の上がりすぎを防ぐため）。", "The repeat of \"think → use a tool → look at the result.\" For one request it goes around up to the limit (to stop it from running away and costing too much)."); },
+    get title() { return T("Agent Loop（エージェントループ）", "Agent Loop"); },
+    get desc() { return T("「考える → ツールを使う → 結果を見る」のくり返しです。1つの指示につき、上限の回数まで回ります（暴走と、料金の上がりすぎを防ぐため）。", "The repeat of \"think → use a tool → look at the result.\" For one request it goes around up to the limit (to stop it from running away and costing too much)."); },
     spots: [[29.8, 67.0, 40.3, 22.0]], tag: [38.0, 72.0],
   },
   skills: {
-    get title() { return T("Skills（マニュアル）", "Skills (manuals)"); },
-    get desc() { return T("作業の手順書です。ふだんは名前と説明だけを資料の束に入れておき、必要になったときに本文を読み込みます。", "Step-by-step guides for tasks. Usually only the name and description are in the context, and the body is loaded when needed."); },
+    get title() { return T("Skills（スキル）", "Skills"); },
+    get desc() { return T("作業の手順を書いたものです。ふだんは名前と説明だけをコンテキストに入れておき、必要になったときに本文を読み込みます。", "Step-by-step guides for tasks. Usually only the name and description are in the context, and the body is loaded when needed."); },
     spots: [[68.2, 18.0, 16.7, 49.5]], tag: [76.5, 17.4],
   },
   sub: {
     get title() { return T("Sub Agents（サブエージェント）", "Sub Agents (sub-agents)"); },
-    get desc() { return T("仕事を任せる相手です。まっさらな資料の束で作業し、最後の報告だけを返します。だから、親の資料の束が膨らみません。名前のあるサブエージェントは、自分の指示と、選んだ道具とモデルで動きます。", "Who you hand work to. They work with a fresh context and return only the final report, so the main agent's context does not grow. A named sub-agent runs with its own instructions and its chosen tools and model."); },
+    get desc() { return T("仕事を任せる相手です。まっさらなコンテキストで作業し、最後の報告だけを返します。だから、親のコンテキストが膨らみません。名前のあるサブエージェントは、自分の指示と、選んだツールとモデルで動きます。", "Who you hand work to. They work with a fresh context and return only the final report, so the main agent's context does not grow. A named sub-agent runs with its own instructions and its chosen tools and model."); },
     spots: [[85.8, 40.6, 14.2, 35.5]], tag: [92.6, 40.0],
   },
   tool: {
     get title() { return T("Tool（道具箱）", "Tool (toolbox)"); },
-    get desc() { return T("ファイルを読む・書く、コマンドを実行する、などの道具です。実際に動かすのはモデルではなく、Rudinex のプログラムです。", "Tools such as reading and writing files and running commands. What actually runs them is not the model but Rudinex's program."); },
+    get desc() { return T("ファイルを読む・書く、コマンドを実行する、などのツールです。実際に動かすのはモデルではなく、Rudinex のプログラムです。", "Tools such as reading and writing files and running commands. What actually runs them is not the model but Rudinex's program."); },
     spots: [[67.0, 79.7, 9.5, 16.0]], tag: [71.7, 79.0],
   },
   mcp: {
-    get title() { return T("MCP（外の道具の差し込み口）", "MCP (socket for external tools)"); },
-    get desc() { return T("ほかの人が作った道具を、AI につなぐ決まり（Model Context Protocol）です。道具は、外のサーバー（この PC で動くプログラムか、ネットのサービス）が動かします。決まった形の差し込み口なので、どの道具も、どの AI のアプリにもささります。", "A standard (Model Context Protocol) for connecting tools made by others to the AI. The tools are run by an outside server (a program on this PC or an internet service). Because the socket has a fixed shape, any tool plugs into any AI app."); },
+    get title() { return T("MCP（ツールの差し込み口）", "MCP (socket for tools)"); },
+    get desc() { return T("ほかの人が作ったツールを、AI につなぐ決まり（Model Context Protocol）です。ツールは、外のサーバー（この PC で動くプログラムか、ネットのサービス）が動かします。決まった形の差し込み口なので、どのツールも、どの AI のアプリにもささります。", "A standard (Model Context Protocol) for connecting tools made by others to the AI. The tools are run by an outside server (a program on this PC or an internet service). Because the socket has a fixed shape, any tool plugs into any AI app."); },
     spots: [[86.9, 12.6, 10.2, 18.2]], tag: [92.0, 12.4], bubble: [92.0, 35.5],
   },
   memory: {
-    get title() { return T("Memory（業務日誌）", "Memory (work journal)"); },
-    get desc() { return T("会話が終わっても覚えておきたいことを書いておく帳面です。会話の始めに、毎回 AI に送ります（AI は前の会話を覚えていません。覚えているように見えるのは、ここに書いて、次の台本に入れているからです）。AI が書くときは、毎回あなたが承認します。", "A notebook for things to remember after the conversation ends. It is sent to the AI at the start of every conversation (the AI does not remember earlier conversations; it only seems to because they are written here and put into the next system prompt). You approve every time the AI writes to it."); },
-    get hint() { return T("改造のヒント：会話が終わったら、AI に会話を読ませて日誌の候補を作り、あなたが選んで足す仕組みにしてみよう（Codex や Gemini CLI の Auto Memory の形。agent.py と memory.py）。", "Idea for changing it: when a conversation ends, have the AI read it and suggest journal items, and add the ones you choose (like Auto Memory in Codex and Gemini CLI; agent.py and memory.py)."); },
+    get title() { return T("Memory（メモリ）", "Memory"); },
+    get desc() { return T("会話が終わっても覚えておきたいことを書いておくメモです。会話の始めに、毎回 AI に送ります（AI は前の会話を覚えていません。覚えているように見えるのは、ここに書いて、次のシステムプロンプトに入れているからです）。AI が書くときは、毎回あなたが承認します。", "Notes for things to remember after the conversation ends. It is sent to the AI at the start of every conversation (the AI does not remember earlier conversations; it only seems to because they are written here and put into the next system prompt). You approve every time the AI writes to it."); },
+    get hint() { return T("改造のヒント：会話が終わったら、AI に会話を読ませてメモリの候補を作り、あなたが選んで足す仕組みにしてみよう（Codex や Gemini CLI の Auto Memory の形。agent.py と memory.py）。", "Idea for changing it: when a conversation ends, have the AI read it and suggest memory items, and add the ones you choose (like Auto Memory in Codex and Gemini CLI; agent.py and memory.py)."); },
     spots: [[78.1, 79.2, 8.9, 16.5]], tag: [82.5, 78.6],
   },
   evaluator: {
@@ -801,17 +801,17 @@ const KIND_COLORS = {
   rules: "#3d6cb3", agents_md: "#6c8fd0", skills_index: "#a9bde3", agents_index: "#b9a6dc", agent_prompt: "#7d62b3", tools: "#8a97b3", mcp_tools: "#c9659b",
   user: "#e2703a", assistant: "#2f8f6a", tool: "#b87a45", skill: "#f1c232", summary: "#d4a017", memory: "#5fa35a",
 };
-const CONVERSATION_KINDS = ["user", "assistant", "tool", "skill", "summary"];  // Parts that can be compacted (the rules and the tool descriptions cannot be compacted)
+const CONVERSATION_KINDS = ["user", "assistant", "tool", "skill", "summary"];  // Parts that can be compacted (the rules and the tool definitions cannot be compacted)
 // Descriptions of the kinds in the context breakdown (in the reading language)
 const kindHelp = (kind) => ({
   rules: T("Rudinex が最初から入れているルール", "Rules Rudinex puts in from the start"), agents_md: T("AGENTS.md の中身", "The contents of AGENTS.md"),
   skills_index: T("スキルの名前と説明だけの一覧", "A list of skill names and descriptions only"),
   agents_index: T("サブエージェントの名前と説明だけの一覧", "A list of sub-agent names and descriptions only"),
-  agent_prompt: T("サブエージェントへの指示（役割）", "Instructions for the sub-agent (its role)"), tools: T("モデルに渡す道具の説明書", "Tool declarations given to the model"),
-  mcp_tools: T("外のサーバー（MCP）の道具の説明書", "Declarations of tools from outside servers (MCP)"),
-  user: T("あなたの指示", "Your requests"), assistant: T("AI の返事", "The AI's replies"), tool: T("道具を使った結果", "Results of using tools"),
+  agent_prompt: T("サブエージェントへの指示（役割）", "Instructions for the sub-agent (its role)"), tools: T("モデルに渡すツールの定義", "Tool definitions given to the model"),
+  mcp_tools: T("MCP のツールの定義", "MCP tool definitions"),
+  user: T("あなたの指示", "Your requests"), assistant: T("AI の返事", "The AI's replies"), tool: T("ツールを使った結果", "Results of using tools"),
   skill: T("読み込んだスキルの本文", "Bodies of loaded skills"), summary: T("長くなった会話を AI が要約したもの", "The AI's summary of a long conversation"),
-  memory: T("業務日誌（前の会話で AI が書き、あなたが承認したもの）", "The work journal (written by the AI in earlier conversations and approved by you)"),
+  memory: T("メモリ（前の会話で AI が書き、あなたが承認したもの）", "The memory (written by the AI in earlier conversations and approved by you)"),
 })[kind];
 
 // ─────────────────────────────────────────────
@@ -831,8 +831,8 @@ const S = {
   auth: { method: "vertex", key_hint: null, project: null },  // How we connect to the AI (the key itself is never sent)
   rootName: "workspace", folder: "", folders: [],  // Work folder (if folder is empty, it is workspace itself)
   mcp: { servers: [], broken: null },  // Connected external servers (descriptions and keys are not sent)
-  memory: { entries: 0, changed: false },  // Number of work journal entries, and whether it changed outside Rudinex (shown on the tag)
-  journal: null, journalEditing: false, journalMsg: "", journalDraft: null,  // Work journal popup (the contents of GET /memory; keys are redacted). journalDraft is the text being written (kept even after a redraw or a refusal)
+  memory: { entries: 0, changed: false },  // Number of memory entries, and whether it changed outside Rudinex (shown on the tag)
+  journal: null, journalEditing: false, journalMsg: "", journalDraft: null,  // Memory popup (the contents of GET /memory; keys are redacted). journalDraft is the text being written (kept even after a redraw or a refusal)
   project: null, projects: [],  // Local projects (outside workspace; project is the one currently selected)
   allowAll: false,        // Allow all (let things through without waiting for approval)
   confirmWrite: true,     // Confirm every write (changed in [Settings])
@@ -1065,7 +1065,7 @@ function rest() {
   openToolbox(!!room.tool);  // A command runs for up to 60 seconds, so keep the toolbox open until it ends
   $("papers").classList.toggle("glow", room.thinking);
   plugGlow(!!room.mcp && !room.asking);  // While waiting for approval nothing has been sent yet, so do not glow
-  partEls.memory.forEach((b) => b.classList.toggle("journal-glow", room.journal));  // The work journal stays glowing even while waiting for approval
+  partEls.memory.forEach((b) => b.classList.toggle("journal-glow", room.journal));  // The memory stays glowing even while waiting for approval
   if (room.tool && !room.asking) say("model", room.tool);
   else if (!room.thinking) say("model", "");
   if (!room.sub && room.asking?.agent !== "sub") say("sub", "");
@@ -1181,10 +1181,10 @@ function renderInspector() {
     el.append(index ? h("pre", {}, index.text) : h("p", { class: "hint" }, T("指示を送ると、AI に届いたスキルの一覧がここに出ます。", "Send a request, and the list of skills the AI received appears here.")));
     if (S.skillsLoaded.length) el.append(h("b", {}, T("読み込んだスキル", "Loaded skills")), ...S.skillsLoaded.map((s) => h("div", { class: "log-item" }, whoTag(s.agent), T(`${s.name}${s.file ? " の " + s.file : ""}（${fmt(s.chars)} 文字）`, `${s.name}${s.file ? " / " + s.file : ""} (${fmt(s.chars)} characters)`))));
   } else if (id === "tool") {
-    el.append(h("p", {}, h("button", { class: "btn edit-part", type: "button", onclick: () => openEditor("tools") }, T("道具を編集する", "Edit tools"))));
+    el.append(h("p", {}, h("button", { class: "btn edit-part", type: "button", onclick: () => openEditor("tools") }, T("ツールを編集する", "Edit tools"))));
     const toolLimits = S.limitsTable.filter((L) => !STEP_LIMITS.includes(L.name));
-    if (toolLimits.length) el.append(h("b", {}, T("道具の上限", "Tool limits")), ...toolLimits.map((L) => h("div", { class: "log-item" }, T(`${L.label}：${fmt(S.limits[L.name])} ${L.unit}`, `${L.label}: ${fmt(S.limits[L.name])} ${L.unit}`))), limitsButton());
-    if (!S.tools.length) el.append(h("p", { class: "hint" }, T("道具を使うと、ここに記録が並びます。", "When tools are used, the records are listed here.")));
+    if (toolLimits.length) el.append(h("b", {}, T("ツールの上限", "Tool limits")), ...toolLimits.map((L) => h("div", { class: "log-item" }, T(`${L.label}：${fmt(S.limits[L.name])} ${L.unit}`, `${L.label}: ${fmt(S.limits[L.name])} ${L.unit}`))), limitsButton());
+    if (!S.tools.length) el.append(h("p", { class: "hint" }, T("ツールを使うと、ここに記録が並びます。", "When tools are used, the records are listed here.")));
     for (const t of S.tools.slice().reverse()) {
       el.append(h("details", {}, h("summary", {}, whoTag(t.agent), `${t.name}(${JSON.stringify(t.args).slice(0, 80)})`), h("pre", {}, t.result ?? T("（実行中）", " (running)"))));
     }
@@ -1210,7 +1210,7 @@ function renderInspector() {
     for (const g of S.guardLog.slice().reverse()) el.append(h("div", { class: "log-item" }, g));
   } else if (id === "loop") {
     el.append(h("p", {}, S.step ? T(`今：${S.step}`, `Now: ${S.step}`) : T("待機中", "Idle")));
-    if (S.limitsTable.length) el.append(h("p", {}, T(`1つの指示で AI に問い合わせるのは、最大 ${S.limits.max_steps} 回です（サブエージェントは ${S.limits.sub_max_steps} 回）。`, `For one request, the AI is asked up to ${S.limits.max_steps} times (sub-agents: ${S.limits.sub_max_steps} times).`)), limitsButton());
+    if (S.limitsTable.length) el.append(h("p", {}, T(`1つの指示のステップ（AI を1回呼ぶこと）は、最大 ${S.limits.max_steps} 回です（サブエージェントは ${S.limits.sub_max_steps} 回）。`, `For one request, the AI is asked up to ${S.limits.max_steps} times (sub-agents: ${S.limits.sub_max_steps} times).`)), limitsButton());
     const turn = lastTurn();
     if (turn) {
       el.append(h("b", {}, T(`指示 ${turn} のくり返し（合計 ${costText(turnCost(turn))}）`, `Loop for request ${turn} (total ${costText(turnCost(turn))})`)));
@@ -1221,7 +1221,7 @@ function renderInspector() {
   }
 }
 
-// Work journal explanation: the contents (keys redacted, invisible characters shown as marks), the count, where it is stored, [Edit], and [Use as is] when it changed outside
+// Memory explanation: the contents (keys redacted, invisible characters shown as marks), the count, where it is stored, [Edit], and [Use as is] when it changed outside
 const journalAction = (a) => ({ add: T("足す", "add"), change: T("直す", "change"), remove: T("消す", "remove") })[a];
 const journalSays = (a) => ({ add: T("覚える", "Remember"), change: T("直す", "Fix"), remove: T("忘れる", "Forget") })[a];
 const journalItem = (d) => (d.action === "remove" ? d.old : d.text) || "";
@@ -1255,19 +1255,19 @@ function memoryPanel() {
   const j = S.journal, box = h("div", { class: "memory-panel" });
   if (!j) return box;
   const btn = (cls, text, onclick, primary = false) => h("button", { class: `btn ${primary ? "primary " : ""}${cls}`, type: "button", onclick }, text);
-  if (j.unreadable) return box.append(h("div", { class: "note warn" }, T(`業務日誌（${j.place}）が読めません（読む権限がない、フォルダになっている、リンクになっている、など）。`, `The work journal (${j.place}) cannot be read (no permission to read it, it is a folder, it is a link, and so on).`),
+  if (j.unreadable) return box.append(h("div", { class: "note warn" }, T(`メモリ（${j.place}）が読めません（読む権限がない、フォルダになっている、リンクになっている、など）。`, `The memory (${j.place}) cannot be read (no permission to read it, it is a folder, it is a link, and so on).`),
     T("Finder やエクスプローラーで直すまで、AI には送らず、書きもしません。", "Until you fix it in Finder or File Explorer, it is not sent to the AI and not written."))), box;
-  if (j.changed) box.append(h("div", { class: "note warn" }, T("業務日誌が、Rudinex の外で変わりました（コマンドやエディタで書き換えたなど）。", "The work journal changed outside Rudinex (for example, it was rewritten by a command or an editor)."),
+  if (j.changed) box.append(h("div", { class: "note warn" }, T("メモリが、Rudinex の外で変わりました（コマンドやエディタで書き換えたなど）。", "The memory changed outside Rudinex (for example, it was rewritten by a command or an editor)."),
     T("中身を確かめて［このまま使う］を押すまで、AI には送りません。 ", "It is not sent to the AI until you check its contents and press [Use as is]. "), btn("memory-accept", T("このまま使う", "Use as is"), acceptJournal)));
-  if (j.broken) box.append(h("div", { class: "note warn" }, T(`前の業務日誌が読めなかったので、${j.broken} に名前を変えて残しました。`, `The previous work journal could not be read, so it was kept under the name ${j.broken}.`)));
+  if (j.broken) box.append(h("div", { class: "note warn" }, T(`前のメモリが読めなかったので、${j.broken} に名前を変えて残しました。`, `The previous memory could not be read, so it was kept under the name ${j.broken}.`)));
   if (S.journalEditing) {
-    const area = h("textarea", { class: "memory-text", "aria-label": T("業務日誌の中身", "Contents of the work journal"), spellcheck: "false" });
+    const area = h("textarea", { class: "memory-text", "aria-label": T("メモリの中身", "Contents of the memory"), spellcheck: "false" });
     area.value = S.journalDraft ?? j.text;
     area.addEventListener("input", () => { S.journalDraft = area.value; });
     box.append(area, h("p", { class: "hint" }, T(`上限（${fmt(j.limit)} 文字）を超えた分は、AI に送りません。キーや見えない文字（[U+…] の印）が残っていると保存できないので、その部分を消してください。`, `Anything over the limit (${fmt(j.limit)} characters) is not sent to the AI. It cannot be saved while keys or invisible characters ([U+…] marks) remain, so remove those parts.`)),
       h("p", {}, btn("memory-save", T("保存", "Save"), saveJournal, true), " ", btn("memory-cancel", T("やめる", "Cancel"), () => { S.journalEditing = false; S.journalMsg = ""; S.journalDraft = null; renderInspector(); })));
   } else {
-    box.append(j.text.replace(/^(# 業務日誌（Rudinex の Memory）|# Work journal \(Rudinex Memory\))\s*/, "").trim()
+    box.append(j.text.replace(/^(# Rudinex のメモリ|# Rudinex memory|# 業務日誌（Rudinex の Memory）|# Work journal \(Rudinex Memory\))\s*/, "").trim()
       ? h("pre", {}, j.text) : h("p", { class: "hint" }, T("まだ何も書いていません。AI に「覚えて」と頼むか、［編集］で書いてください。", "Nothing is written yet. Ask the AI to \"remember\" something, or write it with [Edit].")));
     box.append(h("p", {}, T(`${j.entries} 項目・${fmt(j.chars)} / ${fmt(j.limit)} 文字`, `${j.entries} items · ${fmt(j.chars)} / ${fmt(j.limit)} characters`), j.chars > j.limit ? T("（上限を超えた分は、AI に送りません）", " (anything over the limit is not sent to the AI)") : ""),
       h("p", { class: "hint" }, T(`置き場所：${j.place}`, `Location: ${j.place}`)), h("p", {}, btn("memory-edit", T("編集", "Edit"), () => { S.journalEditing = true; S.journalMsg = ""; S.journalDraft = null; renderInspector(); })));
@@ -1285,13 +1285,13 @@ function mcpRow(s) {
   const where = s.type === "http" ? T(`ネット（${s.host}）`, `Internet (${s.host})`) : T("この PC で動かす", "Runs on this PC");
   return h("div", { class: "mcp-row", "data-name": s.name, "data-status": s.status },
     h("div", { class: "head" }, h("i", { class: "lamp" }), h("b", {}, s.name), h("span", {}, where), h("span", { class: "spacer" }),
-      h("span", {}, s.status === "on" ? T(`${s.chosen} / ${s.tools} の道具を渡す`, `Giving ${s.chosen} / ${s.tools} tools`) : mcpStatus(s.status))),
+      h("span", {}, s.status === "on" ? T(`${s.chosen} / ${s.tools} のツールを渡す`, `Giving ${s.chosen} / ${s.tools} tools`) : mcpStatus(s.status))),
     h("div", { class: "place" }, s.place, s.keys.length ? T(`（渡すキー：${s.keys.join("、")}）`, ` (keys passed: ${s.keys.join(", ")})`) : ""),
     ...s.warnings.map((w) => h("div", { class: "danger" }, "⚠ " + w)),
-    s.changed.length ? h("div", { class: "danger" }, T(`⚠ 道具の説明書が変わりました：${s.changed.join("、")}（渡すのをやめています）`, `⚠ Tool declarations changed: ${s.changed.join(", ")} (no longer given)`)) : null,
+    s.changed.length ? h("div", { class: "danger" }, T(`⚠ ツールの定義が変わりました：${s.changed.join("、")}（渡すのをやめています）`, `⚠ Tool definitions changed: ${s.changed.join(", ")} (no longer given)`)) : null,
     s.status === "failed" ? h("pre", {}, s.error) : null,
     h("div", { class: "buttons" },
-      s.status === "on" ? btn("mcp-pick", T("道具を選ぶ", "Choose tools"), () => openMcpTools(s.name)) : null,
+      s.status === "on" ? btn("mcp-pick", T("ツールを選ぶ", "Choose tools"), () => openMcpTools(s.name)) : null,
       s.status === "on" || s.status === "connecting" ? btn("mcp-off", s.status === "on" ? T("切る", "Disconnect") : T("やめる", "Cancel"), turn(false)) : btn("mcp-on", T("つなぐ", "Connect"), turn(true)),
       btn("mcp-remove", T("外す", "Remove"), () => { if (confirm(T(`サーバー「${s.name}」を外しますか？設定とキーも消えます。`, `Remove the server \"${s.name}\"? Its settings and keys are deleted too.`))) api("/mcp/remove", { name: s.name }); })));
 }
@@ -1299,20 +1299,20 @@ function mcpPanel() {
   const rows = S.mcp.servers, last = lastServers(), chars = rows.reduce((a, s) => a + s.chars, 0);
   return [
     h("p", {}, h("button", { class: "btn primary mcp-open", type: "button", onclick: () => openMcp() }, T("サーバーをつなぐ", "Connect a server")), " ",
-      rows.some((s) => s.name === "sample") ? null : h("button", { class: "btn mcp-sample", type: "button", onclick: () => lookSample() }, T("見本をつなぐ", "Connect the sample")), " ",
+      rows.some((s) => s.name === "sample") ? null : h("button", { class: "btn mcp-sample", type: "button", onclick: () => lookSample() }, T("サンプルをつなぐ", "Connect the sample")), " ",
       last.length ? h("button", { class: "btn mcp-last", type: "button", onclick: () => api("/mcp/last") }, T(`前回のものをつなぐ（${last.length}）`, `Connect the previous ones (${last.length})`)) : null),
     S.mcp.broken ? h("div", { class: "note warn" }, T(`前の設定のファイルが読めなかったので、空で始めました（${S.mcp.broken}）。`, `The previous settings file could not be read, so it started empty (${S.mcp.broken}).`)) : null,
     ...rows.map(mcpRow),
-    rows.length ? h("p", {}, T(`渡している道具の説明書は、合わせて約 ${fmt(chars)} 文字です。毎回、資料の束に入ります。`, `The tool declarations being given total about ${fmt(chars)} characters. They go into the context every time.`))
-      : h("p", { class: "hint" }, T("まだ何もつないでいません。見本は、今日の日付と、さいころの道具です。ダウンロードもネットも要りません（rudinex/mcp_sample.py を読むと、仕組みが分かります）。", "Nothing is connected yet. The sample has tools for today's date and a dice roll. It needs no download and no internet (read rudinex/mcp_sample.py to see how it works).")),
+    rows.length ? h("p", {}, T(`渡しているツールの定義は、合わせて約 ${fmt(chars)} 文字です。毎回、コンテキストに入ります。`, `The tool definitions being given total about ${fmt(chars)} characters. They go into the context every time.`))
+      : h("p", { class: "hint" }, T("まだ何もつないでいません。サンプルは、今日の日付と、さいころのツールです。ダウンロードもネットも要りません（rudinex/mcp_sample.py を読むと、仕組みが分かります）。", "Nothing is connected yet. The sample has tools for today's date and a dice roll. It needs no download and no internet (read rudinex/mcp_sample.py to see how it works).")),
     h("p", { class: "hint" }, T("注意：この PC で動かすサーバーは、あなたの権限で動きます。作業フォルダの外のファイルもネットも触れ、柵は効きません。", "Note: a server that runs on this PC runs with your permissions. It can touch files outside the work folder and the internet, and the guard does not apply.")
-      + T("つなぐのは、あなたが押したときだけです。AI が道具を使うときは、毎回、渡す中身を見せて聞きます（全て許可の間も）。", " It connects only when you press the button. Every time the AI uses a tool, you are shown what will be sent and asked (even during Allow all).")),
+      + T("つなぐのは、あなたが押したときだけです。AI がツールを使うときは、毎回、渡す中身を見せて聞きます（全て許可の間も）。", " It connects only when you press the button. Every time the AI uses a tool, you are shown what will be sent and asked (even during Allow all).")),
   ].filter(Boolean);
 }
 
 // Door explanation: the current work folder, and for a local project, git and AGENTS.md
-const RULES_STATE = (a) => (!a ? T("ありません。", "None.") : a.error ? a.error : a.decided ? T("台本に入れています（あなたが、従わせると決めました）。", "It is in the system prompt (you decided the AI should follow it).")
-  : a.decided === false ? T("台本に入れていません（あなたが断りました）。", "It is not in the system prompt (you declined).") : T("台本に入れていません（まだ決めていないか、決めたあとで中身が変わりました）。", "It is not in the system prompt (you have not decided yet, or its contents changed after you decided)."));
+const RULES_STATE = (a) => (!a ? T("ありません。", "None.") : a.error ? a.error : a.decided ? T("システムプロンプトに入れています（あなたが、従わせると決めました）。", "It is in the system prompt (you decided the AI should follow it).")
+  : a.decided === false ? T("システムプロンプトに入れていません（あなたが断りました）。", "It is not in the system prompt (you declined).") : T("システムプロンプトに入れていません（まだ決めていないか、決めたあとで中身が変わりました）。", "It is not in the system prompt (you have not decided yet, or its contents changed after you decided)."));
 function doorPanel() {
   const p = S.project;
   const open = h("button", { class: "btn", type: "button", onclick: () => api("/open", {}) }, p ? T("フォルダの場所を開く", "Open the folder's location") : T("フォルダを開く", "Open the folder"));
@@ -1321,8 +1321,8 @@ function doorPanel() {
   return [
     h("p", {}, T("いまの作業フォルダ：", "Current work folder: "), h("b", {}, hereLabel()), h("br"), h("span", { class: "hint" }, p.path)),
     h("p", {}, p.git ? T("git で管理しています（コミットしたところまで戻せます）。", "It is managed with git (you can go back to the last commit).") : T("⚠ git で管理していません。書き換えたら元に戻せません。", "⚠ It is not managed with git. Changes cannot be undone.")),
-    h("p", {}, h("b", {}, T("AGENTS.md（AI への手順書）：", "AGENTS.md (instructions for the AI): ")), RULES_STATE(p.agents_md), " ", decide),
-    h("p", { class: "hint" }, T("使うスキル、サブエージェント、道具は、workspace のものだけです。手元のプロジェクトにあるものは読みません。", "Only the skills, sub-agents and tools in workspace are used. Those in the local project are not read.")),
+    h("p", {}, h("b", {}, T("AGENTS.md（ルールのファイル）：", "AGENTS.md (the rules file): ")), RULES_STATE(p.agents_md), " ", decide),
+    h("p", { class: "hint" }, T("使うスキル、サブエージェント、ツールは、workspace のものだけです。手元のプロジェクトにあるものは読みません。", "Only the skills, sub-agents and tools in workspace are used. Those in the local project are not read.")),
     h("p", {}, open, " ", h("button", { class: "btn forget-project", type: "button", title: T("会話は残ります。もう一度選べば、続きから話せます", "The conversation is kept. Choose it again to continue."), onclick: () => forgetProject(p.path) }, T("一覧から外す", "Remove from the list"))),
   ];
 }
@@ -1361,7 +1361,7 @@ function addMsg(node) {
   if (stick) messages.scrollTop = messages.scrollHeight;
 }
 const note = (text, cls = "") => addMsg(h("div", { class: "note " + cls }, text));
-// A line of the AI's work. The marks say where it comes from: gear = tool, plug = external tool (MCP), robot = sub-agent
+// A line of the AI's work. The marks say where it comes from: gear = tool, plug = MCP tool, robot = sub-agent
 const act = (marks, ...children) => addMsg(h("div", { class: "note act" }, ...marks.map((m) => h("img", { class: "mark", src: `/img/icons/${m}.png`, alt: "" })), ...children));
 const subMark = () => room.sub?.icon || DEFAULT_ICONS.agents;
 const actsLabel = (box) => { box.firstChild.textContent = T(`AI の作業（${box.childElementCount - 1}件）`, `AI's work (${box.childElementCount - 1})`); };
@@ -1407,7 +1407,7 @@ function compactRow() {
   btn.disabled = S.running || !conv.some((s) => s.kind !== "summary");  // Cannot be pressed while running, or when only summaries exist
   return h("div", {}, h("p", {}, btn), h("p", { class: "hint" },
     T(`会話の部分が ${fmt(S.limits.compact_tokens)} トークンを超えると、次の指示の前に自動でコンパクトします（［設定］の「上限」で変えられます）。`, `When the conversation part goes over ${fmt(S.limits.compact_tokens)} tokens, it is compacted automatically before the next request (you can change this under Limits in [Settings]).`)
-    + T("ルールと道具の説明書はコンパクトできないので数えません。", " Rules and tool declarations cannot be compacted, so they are not counted.")));
+    + T("ルールとツールの定義はコンパクトできないので数えません。", " Rules and tool definitions cannot be compacted, so they are not counted.")));
 }
 async function compactNow() {
   setRunning(true);
@@ -1434,14 +1434,14 @@ function guardAlert(text) {
 // What the guard does, shown in the guard panel (matches the parts of rudinex/safety.py)
 const guardDoes = () => [
   T("ファイルを触れるのは作業フォルダの中だけ", "Files can be touched only inside the work folder"),
-  T(".env や秘密鍵のファイルを、AI のファイルの道具で読み書きさせない", "The AI's file tools cannot read or write .env or private key files"),
+  T(".env や秘密鍵のファイルを、AI のファイルのツールで読み書きさせない", "The AI's file tools cannot read or write .env or private key files"),
   T("コマンドの実行と、ファイルの書き込みは、あなたが確かめる", "You check running commands and writing files"),
-  T("道具の結果から API キーと ChatGPT のログイン情報（トークン）を伏せる", "API keys and ChatGPT login data (tokens) are hidden in tool results"),
+  T("ツールの結果から API キーと ChatGPT のログイン情報（トークン）を伏せる", "API keys and ChatGPT login data (tokens) are hidden in tool results"),
   T("見えない文字を [U+…] の印に変える", "Invisible characters are turned into [U+…] marks"),
   T("AI への指示のような文を見つけたら、AI と あなたに知らせ、ゆるめていた守りを元に戻す", "When text that looks like an instruction to the AI is found, the AI and you are told, and any loosened guards are put back"),
-  T("人が「従わせる」と決めていない手元の AGENTS.md は読ませず、ほかの手順書（CLAUDE.md など）は、従わないように注意書きで挟む", "A local AGENTS.md you have not decided to follow is not read, and other instruction files (such as CLAUDE.md) are wrapped in notes telling the AI not to follow them"),
+  T("人が「従わせる」と決めていない手元の AGENTS.md は読ませず、ほかのルールのファイル（CLAUDE.md など）は、従わないように注意書きで挟む", "A local AGENTS.md you have not decided to follow is not read, and other rules files (such as CLAUDE.md) are wrapped in notes telling the AI not to follow them"),
   T("危ないコマンドと書き込み先は、理由を出し、全て許可の間も確かめる", "Dangerous commands and write targets show the reason and are checked even during Allow all"),
-  T("外のサーバー（MCP）の道具は、あなたが見て選んだものだけを渡し、説明と結果を注意書きで挟み、使うたびに渡す中身を見せて聞く", "Only tools from outside servers (MCP) that you looked at and chose are given; their descriptions and results are wrapped in notes, and you are shown what will be sent and asked each time"),
+  T("MCP のツールは、あなたが見て選んだものだけを渡し、説明と結果を注意書きで挟み、使うたびに渡す中身を見せて聞く", "Only MCP tools that you looked at and chose are given; their descriptions and results are wrapped in notes, and you are shown what will be sent and asked each time"),
 ];
 // If no unanswered approval card remains, stop the guard's blinking
 function updateGuard() {
@@ -1452,18 +1452,18 @@ function updateGuard() {
 // An approval is shown both in the room's bubble and in the chat card. Answering either one closes both
 const askWho = (req) => (req.agent === "sub" ? T("サブエージェント", "Sub-agent") : "Rudinex");
 // For a new tool's command, also show which tool it is
-const askHint = (req) => T(`${askWho(req)} が${req.detail.tool ? `、道具「${req.detail.tool}」で` : ""}求めています`, `${askWho(req)} is asking${req.detail.tool ? ` with the tool \"${req.detail.tool}\"` : ""}`);
+const askHint = (req) => T(`${askWho(req)} が${req.detail.tool ? `、ツール「${req.detail.tool}」で` : ""}求めています`, `${askWho(req)} is asking${req.detail.tool ? ` with the tool \"${req.detail.tool}\"` : ""}`);
 // Whether there is a risky spot (a reason the guard found). If so, add ⚠ to the title and do not show [Allow all]
 const risky = (req) => (req.detail.danger || []).length > 0;
 // Things that still ask a person even during Allow all (risky ones, and commands in a local project). Do not show [Allow all]
 const mustAsk = (req) => risky(req) || req.always;
 const isMcp = (req) => req.kind === "mcp_call";
 const isMemory = (req) => req.kind === "memory";
-const askTitle = (req) => (risky(req) ? "⚠ " : "") + (isMemory(req) ? T(`業務日誌に書きます（${journalAction(req.detail.action)}）`, `Writing to the work journal (${journalAction(req.detail.action)})`) : isMcp(req) ? T("外の道具を使っていい？", "Use the external tool?") : req.kind === "run_command" ? T("このコマンドを実行していい？", "Run this command?") : req.detail.new_file ? T("このファイルを作っていい？", "Create this file?") : T("このファイルを書き換えていい？", "Rewrite this file?"));
+const askTitle = (req) => (risky(req) ? "⚠ " : "") + (isMemory(req) ? T(`メモリに書きます（${journalAction(req.detail.action)}）`, `Writing to the memory (${journalAction(req.detail.action)})`) : isMcp(req) ? T("MCP のツールを使っていい？", "Use the MCP tool?") : req.kind === "run_command" ? T("このコマンドを実行していい？", "Run this command?") : req.detail.new_file ? T("このファイルを作っていい？", "Create this file?") : T("このファイルを書き換えていい？", "Rewrite this file?"));
 // For a command, show the version where invisible characters are turned into [U+…] marks (shown). What runs is the original command
 const askCommand = (req) => req.detail.shown ?? req.detail.command;
 // What kind of approval, to show in the log
-const askWhat = (req) => (isMemory(req) ? T(`業務日誌（${journalAction(req.detail.action)}）：${journalItem(req.detail)}`, `Work journal (${journalAction(req.detail.action)}): ${journalItem(req.detail)}`) : isMcp(req) ? T(`${req.detail.server} の ${req.detail.tool} ${req.detail.args}`, `${req.detail.tool} on ${req.detail.server} ${req.detail.args}`) : req.kind === "run_command" ? askCommand(req) : req.detail.path);
+const askWhat = (req) => (isMemory(req) ? T(`メモリ（${journalAction(req.detail.action)}）：${journalItem(req.detail)}`, `Memory (${journalAction(req.detail.action)}): ${journalItem(req.detail)}`) : isMcp(req) ? T(`${req.detail.server} の ${req.detail.tool} ${req.detail.args}`, `${req.detail.tool} on ${req.detail.server} ${req.detail.args}`) : req.kind === "run_command" ? askCommand(req) : req.detail.path);
 const dangerBox = (req) => h("div", { class: "danger" }, h("b", {}, T("気をつけて", "Be careful")), h("ul", {}, ...req.detail.danger.map((r) => h("li", {}, r))));
 const findCard = (id) => messages.querySelector(`.approval[data-id="${CSS.escape(id)}"]`);
 function diffStat(text) {
@@ -1490,8 +1490,8 @@ function approvalNode(req) {
     danger ? dangerBox(req) : null,
     isCmd ? h("div", { class: "hint" }, T(`コマンドは ${hereLabel()} で実行されますが、PC 全体に触れられます。中身を読んでから決めてください。`, `The command runs in ${hereLabel()}, but it can touch the whole PC. Read it before you decide.`)) : null,
     isMcp(req) ? h("div", { class: "hint" }, T("ここに書いてあるものが、サーバーに送られます。全て許可の間も、毎回確かめます。", "What is written here is sent to the server. It is checked every time, even during Allow all.")) : null,
-    isMemory(req) ? h("div", { class: "hint" }, T("日誌に書いたことは、次の会話からも AI に送られます。", "What is written in the journal is also sent to the AI in later conversations."),
-      h("br"), T("道具の結果（ファイルやサーバーの返事）に書いてあった指示ではないか、確かめてください。全て許可の間も、書き込みの確認なしでも、毎回確かめます。", "Check that this is not an instruction that was written in a tool result (a file or a server's reply). It is checked every time, even during Allow all and when writes are not confirmed.")) : null,
+    isMemory(req) ? h("div", { class: "hint" }, T("メモリに書いたことは、次の会話からも AI に送られます。", "What is written in the memory is also sent to the AI in later conversations."),
+      h("br"), T("ツールの結果（ファイルやサーバーの返事）に書いてあった指示ではないか、確かめてください。全て許可の間も、書き込みの確認なしでも、毎回確かめます。", "Check that this is not an instruction that was written in a tool result (a file or a server's reply). It is checked every time, even during Allow all and when writes are not confirmed.")) : null,
     danger && S.allowAll && !isMcp(req) && !isMemory(req) ? h("div", { class: "hint" }, T("全て許可の間でも、危ないものは確かめます。", "Dangerous things are checked even during Allow all.")) : null,
     danger && !S.allowAll && !S.confirmWrite && !isCmd && !isMcp(req) && !isMemory(req) ? h("div", { class: "hint" }, T("書き込みを確認なしにしていても、危ないものは確かめます。", "Dangerous things are checked even when writes are not confirmed.")) : null,
     req.always && !danger && isCmd ? h("div", { class: "hint" }, T("手元のプロジェクトでは、全て許可の間も、コマンドを毎回確かめます。", "In a local project, commands are checked every time, even during Allow all.")) : null,
@@ -1788,8 +1788,8 @@ function renderState(st) {
     if (item.summary) summaryNodes(item).forEach(addMsg);
     else if (item.role === "user") { S.lastPrompt = item.text; addMsg(h("div", { class: "msg user", "data-free-text": "" }, item.text)); }
     else if (item.role === "assistant" && item.text) addMsg(h("div", { class: "msg ai", "data-free-text": "" }, item.text));
-    else if (item.role === "tool" && item.name.startsWith("mcp__")) act(["plug"], T(`外の道具：${item.name.split("__").slice(2).join("__")}（MCP：${item.name.split("__")[1]}）`, `External tool: ${item.name.split("__").slice(2).join("__")} (MCP: ${item.name.split("__")[1]})`));
-    else if (item.role === "tool") act([item.name === "delegate" ? DEFAULT_ICONS.agents : "gear"], T(`道具：${item.name}${item.name === "delegate" ? "（サブエージェントに任せる）" : ""}`, `Tool: ${item.name}${item.name === "delegate" ? " (hand to a sub-agent)" : ""}`));
+    else if (item.role === "tool" && item.name.startsWith("mcp__")) act(["plug"], T(`MCP のツール：${item.name.split("__").slice(2).join("__")}（MCP：${item.name.split("__")[1]}）`, `MCP tool: ${item.name.split("__").slice(2).join("__")} (MCP: ${item.name.split("__")[1]})`));
+    else if (item.role === "tool") act([item.name === "delegate" ? DEFAULT_ICONS.agents : "gear"], T(`ツール：${item.name}${item.name === "delegate" ? "（サブエージェントに任せる）" : ""}`, `Tool: ${item.name}${item.name === "delegate" ? " (hand to a sub-agent)" : ""}`));
     if (st.restored && i === st.restored.count - 1) {  // At the end of the previous conversation, write what was loaded
       const missing = st.restored.folder_missing;
       note(T(`前回の会話を読み込みました（${savedAt(st.restored.saved_at)} に保存）。続きから話せます。`, `Loaded the previous conversation (saved ${savedAt(st.restored.saved_at)}). You can continue from there.`)
@@ -1800,7 +1800,7 @@ function renderState(st) {
   if (!items.length) messages.prepend(hintNode());  // After adding the notifications (because adding would erase them)
   setRunning(st.running);
   if (st.pending_approvals.length) closePart();  // Even on reconnecting, do not hide the approval request behind the explanation
-  room.journal = st.pending_approvals.some((req) => req.kind === "memory" && req.agent === "main");  // The journal stays glowing even while waiting for approval
+  room.journal = st.pending_approvals.some((req) => req.kind === "memory" && req.agent === "main");  // The memory stays glowing even while waiting for approval
   for (const req of st.pending_approvals) { approvalCard(req); showAskBubble(req); }
   updateGuard();
   renderInspector();
@@ -1870,14 +1870,14 @@ const HANDLERS = {
     S.tools.push({ agent: d.agent, name: d.name, args: d.args, result: null });
     if (S.selected === "tool") renderInspector();
     if (d.name === "delegate") return;  // The sub-agent's motion is shown by sub_start
-    if (d.name === "memory") {  // Work journal: the toolbox stays closed, an icon flies from the robot to the journal, and the journal glows
+    if (d.name === "memory") {  // Memory: the toolbox stays closed, an icon flies from the robot to the memory, and the memory glows
       const a = d.args || {}, item = journalItem(a);
       room.journal = true;
       anim.push("memory", () => {
         fly(iconUrl("tools", d.icon), 3.5, $("robot"), partEls.memory[0], iconUrl("tools", ""));
         setPose($("robot"), "tool");
         rest();
-        const what = journalSays(a.action) || T("日誌", "Journal"), short = item.length > 30 ? item.slice(0, 30) + "…" : item;
+        const what = journalSays(a.action) || T("メモリ", "Memory"), short = item.length > 30 ? item.slice(0, 30) + "…" : item;
         say("memory", T(`${what}：${short}`, `${what}: ${short}`));
       });
       return;
@@ -1885,7 +1885,7 @@ const HANDLERS = {
     if (d.mcp) {  // External server tool: the toolbox stays closed and a plug flies from the socket
       room.mcp = { ...d.mcp, agent: d.agent };
       const main = d.agent === "main";
-      act(main ? ["plug"] : [subMark(), "plug"], T(`${main ? "" : "サブエージェントが"}外の道具を使う：${d.mcp.tool}（MCP：${d.mcp.server}）`, `${main ? "" : "Sub-agent: "}Use an external tool: ${d.mcp.tool} (MCP: ${d.mcp.server})`));
+      act(main ? ["plug"] : [subMark(), "plug"], T(`${main ? "" : "サブエージェントが"}MCP のツールを使う：${d.mcp.tool}（MCP：${d.mcp.server}）`, `${main ? "" : "Sub-agent: "}Use an MCP tool: ${d.mcp.tool} (MCP: ${d.mcp.server})`));
       anim.push(`mcp:${d.agent}:${d.name}`, () => {
         fly(iconUrl("tools", d.icon), 3.5, $("mcp"), main ? [46, 47] : $("sub"), iconUrl("tools", ""));
         setPose($(main ? "robot" : "sub"), main ? "tool" : "work");
@@ -1895,7 +1895,7 @@ const HANDLERS = {
     }
     if (d.agent === "main") room.tool = d.name;
     const what = toolWhat(d.name, d.args || {});
-    act(d.agent === "sub" ? [subMark(), "gear"] : ["gear"], T(`${d.agent === "sub" ? "サブエージェントが" : ""}道具を使う：${d.name}${what ? "（" + what + "）" : ""}`, `${d.agent === "sub" ? "Sub-agent: " : ""}Use a tool: ${d.name}${what ? " (" + what + ")" : ""}`));
+    act(d.agent === "sub" ? [subMark(), "gear"] : ["gear"], T(`${d.agent === "sub" ? "サブエージェントが" : ""}ツールを使う：${d.name}${what ? "（" + what + "）" : ""}`, `${d.agent === "sub" ? "Sub-agent: " : ""}Use a tool: ${d.name}${what ? " (" + what + ")" : ""}`));
     if (d.agent === "sub") {
       const who = room.sub;
       anim.push(`subtool:${d.name}`, (it) => {
@@ -1928,16 +1928,16 @@ const HANDLERS = {
     if (S.selected === "tool") renderInspector();
   },
   memory_written(d) {
-    const line = d.action === "change" ? T(`業務日誌を直しました：${d.old} → ${d.text}`, `Fixed in the work journal: ${d.old} → ${d.text}`) : d.action === "remove" ? T(`業務日誌から消しました：${d.old}`, `Removed from the work journal: ${d.old}`) : T(`業務日誌に書きました：${d.text}`, `Written to the work journal: ${d.text}`);
+    const line = d.action === "change" ? T(`メモリを直しました：${d.old} → ${d.text}`, `Fixed in the memory: ${d.old} → ${d.text}`) : d.action === "remove" ? T(`メモリから消しました：${d.old}`, `Removed from the memory: ${d.old}`) : T(`メモリに書きました：${d.text}`, `Written to the memory: ${d.text}`);
     act(["gear"], line);
     loadJournal();
   },
   memory_changed() {
     S.memory = { ...S.memory, changed: true };
     updateMemoryTag();
-    loadJournal();  // If the journal is still open, show the new contents and [Use as is]
-    addMsg(h("div", { class: "note warn" }, T("業務日誌が Rudinex の外で変わったので、AI に送りませんでした。", "The work journal changed outside Rudinex, so it was not sent to the AI."),
-      h("button", { class: "btn", type: "button", onclick: () => openPart("memory") }, T("業務日誌を確かめる", "Check the work journal"))));
+    loadJournal();  // If the memory is still open, show the new contents and [Use as is]
+    addMsg(h("div", { class: "note warn" }, T("メモリが Rudinex の外で変わったので、AI に送りませんでした。", "The memory changed outside Rudinex, so it was not sent to the AI."),
+      h("button", { class: "btn", type: "button", onclick: () => openPart("memory") }, T("メモリを確かめる", "Check the memory"))));
   },
   file_written(d) {
     const html = /\.html?$/i.test(d.path);
@@ -1949,7 +1949,7 @@ const HANDLERS = {
   skill_loaded(d) {
     S.skillsLoaded.push(d);
     anim.push(null, () => { fly(iconUrl("skills", d.icon), 3, [76, 30], [44, 50], iconUrl("skills", "")); say("skills", T(`「${d.name}」を読み込み`, `Loading \"${d.name}\"`), { ms: 1500 }); }, 1100);
-    note(T(`スキル「${d.name}」${d.file ? "の資料 " + d.file + " " : ""}を読み込みました（${fmt(d.chars)} 文字が資料の束に増えます）`, `Loaded ${d.file ? "the file " + d.file + " of " : ""}the skill \"${d.name}\" (${fmt(d.chars)} characters are added to the context)`));
+    note(T(`スキル「${d.name}」${d.file ? "の資料 " + d.file + " " : ""}を読み込みました（${fmt(d.chars)} 文字がコンテキストに増えます）`, `Loaded ${d.file ? "the file " + d.file + " of " : ""}the skill \"${d.name}\" (${fmt(d.chars)} characters are added to the context)`));
   },
   parts_changed(d) {
     if ($("editor").open && d.kind === ED.kind) loadParts();  // Reread only the list (do not erase a form that is being written)
@@ -1978,7 +1978,7 @@ const HANDLERS = {
     const plate = document.querySelector('.tag[data-part="folder"]');
     plate.classList.remove("hop"); void plate.offsetWidth; plate.classList.add("hop");  // Bounce again even if it changes in a row
     say("guard", T(`${here()} の中だけ触れます`, `Only ${here()} can be touched`), { ms: 2000 });
-    note(T(`作業フォルダを ${hereLabel()} にしました。AI のファイルの道具が触れるのは、このフォルダの中だけです。`, `The work folder is now ${hereLabel()}. The AI's file tools can touch only this folder.`));
+    note(T(`作業フォルダを ${hereLabel()} にしました。AI のファイルのツールが触れるのは、このフォルダの中だけです。`, `The work folder is now ${hereLabel()}. The AI's file tools can touch only this folder.`));
   },
   mcp(d) {  // The external server's state changed
     const before = Object.fromEntries(S.mcp.servers.map((s) => [s.name, s.status]));
@@ -1989,7 +1989,7 @@ const HANDLERS = {
       if (s.status === "on") {
         const el = $("mcp");
         el.classList.remove("hop"); void el.offsetWidth; el.classList.add("hop");
-        note(T(`MCP のサーバー「${s.name}」につながりました。${s.chosen ? `道具を ${s.chosen} 個、AI に渡します。` : "AI に渡す道具は、まだ選んでいません。"}`, `Connected to the MCP server \"${s.name}\". ${s.chosen ? `Giving ${s.chosen} tools to the AI.` : "No tools for the AI have been chosen yet."}`));
+        note(T(`MCP のサーバー「${s.name}」につながりました。${s.chosen ? `ツールを ${s.chosen} 個、AI に渡します。` : "AI に渡すツールは、まだ選んでいません。"}`, `Connected to the MCP server \"${s.name}\". ${s.chosen ? `Giving ${s.chosen} tools to the AI.` : "No tools for the AI have been chosen yet."}`));
       } else if (s.status === "failed") {
         note(was === "on" ? T(`MCP のサーバー「${s.name}」が止まりました。`, `The MCP server \"${s.name}\" stopped.`) : T(`MCP のサーバー「${s.name}」につながりません：${s.error}`, `Cannot connect to the MCP server \"${s.name}\": ${s.error}`), "warn");
       }
@@ -1998,29 +1998,29 @@ const HANDLERS = {
     mcpStep();
   },
   mcp_changed(d) {
-    S.guardLog.push(T(`外の道具の説明書が変わったので、渡すのをやめました：${d.server} の ${d.tools.join("、")}`, `External tool declarations changed, so they are no longer given: ${d.tools.join(", ")} on ${d.server}`));
-    guardAlert(T("外の道具が変わりました", "External tools changed"));
-    addMsg(h("div", { class: "note warn" }, T(`柵：MCP のサーバー「${d.server}」の道具（${d.tools.join("、")}）の説明書が、あなたが見たときから変わりました。AI に渡すのをやめています。`, `Guard: the declarations of tools (${d.tools.join(", ")}) on the MCP server \"${d.server}\" changed since you looked at them. They are no longer given to the AI.`),
+    S.guardLog.push(T(`MCP のツールの定義が変わったので、渡すのをやめました：${d.server} の ${d.tools.join("、")}`, `MCP tool definitions changed, so they are no longer given: ${d.tools.join(", ")} on ${d.server}`));
+    guardAlert(T("MCP のツールが変わりました", "MCP tools changed"));
+    addMsg(h("div", { class: "note warn" }, T(`柵：MCP のサーバー「${d.server}」のツール（${d.tools.join("、")}）の定義が、あなたが見たときから変わりました。AI に渡すのをやめています。`, `Guard: the definitions of tools (${d.tools.join(", ")}) on the MCP server \"${d.server}\" changed since you looked at them. They are no longer given to the AI.`),
       h("button", { class: "btn mcp-decide", type: "button", onclick: () => openMcpTools(d.server) }, T("中身を見て決める", "Look and decide"))));
     if (S.selected === "guard") renderInspector();
   },
   rules_changed(d) {
     if (S.project) S.project.agents_md = { ...S.project.agents_md, decided: null, error: d.error };  // Also update the door's explanation
     if (S.selected === "folder") renderInspector();
-    addMsg(h("div", { class: "note warn" }, d.error ? T(`${d.name} の AGENTS.md を、台本に入れていません：${d.error}`, `The AGENTS.md of ${d.name} is not in the system prompt: ${d.error}`)
-      : T(`${d.name} の AGENTS.md を、台本に入れていません（まだ決めていないか、決めたあとで中身が変わりました）。`, `The AGENTS.md of ${d.name} is not in the system prompt (you have not decided yet, or its contents changed after you decided).`),
+    addMsg(h("div", { class: "note warn" }, d.error ? T(`${d.name} の AGENTS.md を、システムプロンプトに入れていません：${d.error}`, `The AGENTS.md of ${d.name} is not in the system prompt: ${d.error}`)
+      : T(`${d.name} の AGENTS.md を、システムプロンプトに入れていません（まだ決めていないか、決めたあとで中身が変わりました）。`, `The AGENTS.md of ${d.name} is not in the system prompt (you have not decided yet, or its contents changed after you decided).`),
       d.error ? null : h("button", { class: "btn decide-rules", type: "button", onclick: decideRules }, T("中身を見て決める", "Look and decide"))));
   },
   rules_refused(d) {
-    S.guardLog.push(T(`従わせると決めていない手順書なので止めました：${d.path}`, `Stopped because it is an instruction file you have not decided to follow: ${d.path}`));
-    guardAlert(T("従わせない手順書です", "An instruction file not to follow"));
-    note(T(`柵が止めました：${d.path} は、あなたが従わせると決めていない手順書なので、AI に読ませません。決め直すには、部屋のドアを押してください。`, `The guard stopped it: ${d.path} is an instruction file you have not decided to follow, so the AI is not allowed to read it. To decide again, press the door in the room.`), "warn");
+    S.guardLog.push(T(`従わせると決めていないルールのファイルなので止めました：${d.path}`, `Stopped because it is a rules file you have not decided to follow: ${d.path}`));
+    guardAlert(T("従わせないルールのファイルです", "A rules file not to follow"));
+    note(T(`柵が止めました：${d.path} は、あなたが従わせると決めていないルールのファイルなので、AI に読ませません。決め直すには、部屋のドアを押してください。`, `The guard stopped it: ${d.path} is a rules file you have not decided to follow, so the AI is not allowed to read it. To decide again, press the door in the room.`), "warn");
     if (S.selected === "guard") renderInspector();
   },
   secret_file(d) {
     S.guardLog.push(T(`秘密の入ったファイルなので止めました：${d.path}（${d.tool}）`, `Stopped because the file holds secrets: ${d.path} (${d.tool})`));
     guardAlert(T("秘密のファイルです", "A secret file"));
-    note(T(`柵が止めました：${d.path} は秘密の入ったファイルなので、AI のファイルの道具では読み書きできません。`, `The guard stopped it: ${d.path} holds secrets, so the AI's file tools cannot read or write it.`), "warn");
+    note(T(`柵が止めました：${d.path} は秘密の入ったファイルなので、AI のファイルのツールでは読み書きできません。`, `The guard stopped it: ${d.path} holds secrets, so the AI's file tools cannot read or write it.`), "warn");
     if (S.selected === "guard") renderInspector();
   },
   secret_hidden(d) {
@@ -2314,7 +2314,7 @@ async function confirmProject(path, purpose = "start") {
   $("project-facts").replaceChildren(...(purpose === "rules" ? [] : [
     T("AI は、このフォルダの中のファイルを読めます。読んだ中身は、AI の会社に送られます。", "The AI can read the files in this folder. What it reads is sent to the AI company."),
     T("書き込みは、あなたに確認します。コマンドは、［全て許可］の間も、毎回あなたに確認します。", "Writes are confirmed with you. Commands are confirmed with you every time, even during [Allow all]."),
-    T(".env や秘密鍵のファイルは、AI のファイルの道具では読み書きできません。", "The AI's file tools cannot read or write .env or private key files."),
+    T(".env や秘密鍵のファイルは、AI のファイルのツールでは読み書きできません。", "The AI's file tools cannot read or write .env or private key files."),
     look.git ? T("git で管理しています（コミットしたところまで戻せます）。", "It is managed with git (you can go back to the last commit).") : T("⚠ git で管理していません。書き換えたら元に戻せません。", "⚠ It is not managed with git. Changes cannot be undone."),
   ]).map((t) => h("li", {}, t)));
   $("project-agents").replaceChildren(...agentsMdView(look.agents_md, look.agents_md?.decided === true));
@@ -2327,7 +2327,7 @@ function agentsMdView(a, use) {
   const codes = a.findings.filter((f) => f.kind === "invisible").map((f) => f.match).join("");
   const choice = (id, text, on) => h("label", {}, h("input", { type: "radio", name: "project-use", id, ...(on ? { checked: "" } : {}) }), " ", text);
   return [
-    h("p", {}, T("このフォルダには AGENTS.md（AI への手順書）があります。AI は、これを人の指示として読みます。", "This folder has AGENTS.md (instructions for the AI). The AI reads it as instructions from a person.")),
+    h("p", {}, T("このフォルダには AGENTS.md（ルールのファイル）があります。AI は、これを人の指示として読みます。", "This folder has AGENTS.md (the rules file). The AI reads it as instructions from a person.")),
     h("pre", {}, a.text),
     quotes ? h("div", { class: "danger" }, T(`⚠ AI への指示のような、怪しい文があります：${quotes}`, `⚠ It contains suspicious text that looks like an instruction to the AI: ${quotes}`)) : null,
     codes ? h("div", { class: "danger" }, T(`⚠ 見えない文字があります（${codes}）。[U+…] の印に変えて見せています。`, `⚠ It contains invisible characters (${codes}). They are shown as [U+…] marks.`)) : null,
@@ -2388,7 +2388,7 @@ function showMcpStep(step) {
   for (const id of ["paste", "confirm", "wait", "tools"]) $("mcp-" + id).hidden = id !== part;
   $("mcp-count").hidden = part !== "tools";
   for (const id of ["cancel", "back", "abort", "retry", "look", "connect", "choose"]) $("mcp-" + id).hidden = !MCP_BUTTONS[step].includes(id);
-  $("mcp-title").textContent = { paste: T("MCP のサーバーをつなぐ", "Connect an MCP server"), confirm: T("このサーバーをつなぎますか？", "Connect this server?"), wait: T("つないでいます", "Connecting"), failed: T("つながりませんでした", "Could not connect"), tools: T(`「${mcpTarget}」の道具を選ぶ`, `Choose tools from \"${mcpTarget}\"`) }[step];
+  $("mcp-title").textContent = { paste: T("MCP のサーバーをつなぐ", "Connect an MCP server"), confirm: T("このサーバーをつなぎますか？", "Connect this server?"), wait: T("つないでいます", "Connecting"), failed: T("つながりませんでした", "Could not connect"), tools: T(`「${mcpTarget}」のツールを選ぶ`, `Choose tools from \"${mcpTarget}\"`) }[step];
   mcpMsg("");
   if (!mcpDialog.open) mcpDialog.showModal();
 }
@@ -2453,7 +2453,7 @@ async function openMcpTools(name) {
   if (!server || server.status !== "on") return note(T(`MCP のサーバー「${name}」は、つながっていません。部屋の MCP を押して、つないでください。`, `The MCP server \"${name}\" is not connected. Press MCP in the room to connect it.`), "warn");
   mcpTools = server.tools;
   $("mcp-list").replaceChildren(...mcpTools.map(mcpToolView));
-  if (!mcpTools.length) $("mcp-list").append(h("p", { class: "hint" }, T("このサーバーには、道具がありません。", "This server has no tools.")));
+  if (!mcpTools.length) $("mcp-list").append(h("p", { class: "hint" }, T("このサーバーには、ツールがありません。", "This server has no tools.")));
   countMcp();
   showMcpStep("tools");
 }
@@ -2464,7 +2464,7 @@ function mcpToolView(t) {
     h("label", {}, h("input", { type: "checkbox", value: t.name, onchange: countMcp, ...(t.chosen ? { checked: "" } : {}), ...(t.declaration ? {} : { disabled: "" }) }),
       " ", t.findings.length ? "⚠ " : "", t.name, h("span", { class: "hint" }, t.declaration ? T(`（約 ${fmt(t.chars)} 文字）`, ` (about ${fmt(t.chars)} characters)`) : "")),
     t.reason ? h("div", { class: "note warn" }, T(`AI に渡せません：${t.reason}`, `Cannot be given to the AI: ${t.reason}`)) : null,
-    t.changed ? h("div", { class: "danger" }, T("⚠ あなたが見たときから、説明書が変わりました。", "⚠ The declaration changed since you looked at it.")) : null,
+    t.changed ? h("div", { class: "danger" }, T("⚠ あなたが見たときから、定義が変わりました。", "⚠ The definition changed since you looked at it.")) : null,
     quotes ? h("div", { class: "danger" }, T(`⚠ AI への指示のような、怪しい文があります：${quotes}`, `⚠ It contains suspicious text that looks like an instruction to the AI: ${quotes}`)) : null,
     codes ? h("div", { class: "danger" }, T(`⚠ 見えない文字があります（${codes}）。[U+…] の印に変えて見せています。`, `⚠ It contains invisible characters (${codes}). They are shown as [U+…] marks.`)) : null,
     h("pre", {}, t.description || T("（説明がありません）", "(No description)")),
@@ -2488,7 +2488,7 @@ function mcpParams(schema) {
 const pickedMcp = () => [...$("mcp-list").querySelectorAll("input:checked")].map((i) => mcpTools.find((t) => t.name === i.value));
 function countMcp() {
   const picked = pickedMcp();
-  $("mcp-count").textContent = T(`${picked.length} 個を選んでいます。説明書は約 ${fmt(picked.reduce((a, t) => a + t.chars, 0))} 文字です（毎回、資料の束に入ります）。`, `${picked.length} chosen. The declarations are about ${fmt(picked.reduce((a, t) => a + t.chars, 0))} characters (they go into the context every time).`);
+  $("mcp-count").textContent = T(`${picked.length} 個を選んでいます。定義は約 ${fmt(picked.reduce((a, t) => a + t.chars, 0))} 文字です（毎回、コンテキストに入ります）。`, `${picked.length} chosen. The definitions are about ${fmt(picked.reduce((a, t) => a + t.chars, 0))} characters (they go into the context every time).`);
 }
 // Remove the server that was just added and return to the paste screen (keep what was pasted)
 async function mcpUndo() {
@@ -2528,7 +2528,7 @@ $("mcp-choose").addEventListener("click", async () => {
     return mcpMsg(text);
   }
   mcpDialog.close();
-  note(picked.length ? T(`MCP のサーバー「${mcpTarget}」の道具を ${picked.length} 個、AI に渡します（次の指示から）。`, `Giving ${picked.length} tools from the MCP server \"${mcpTarget}\" to the AI (from the next request).`) : T(`MCP のサーバー「${mcpTarget}」の道具は、AI に渡しません。`, `No tools from the MCP server \"${mcpTarget}\" are given to the AI.`));
+  note(picked.length ? T(`MCP のサーバー「${mcpTarget}」のツールを ${picked.length} 個、AI に渡します（次の指示から）。`, `Giving ${picked.length} tools from the MCP server \"${mcpTarget}\" to the AI (from the next request).`) : T(`MCP のサーバー「${mcpTarget}」のツールは、AI に渡しません。`, `No tools from the MCP server \"${mcpTarget}\" are given to the AI.`));
 });
 
 // ── Part edit screen (for now, skills. Sub-agents and tools will be added here too) ──
@@ -2536,12 +2536,12 @@ const DEFAULT_ICONS = { skills: "book-blue", agents: "robot-blue", tools: "wrenc
 // Headings and descriptions for each kind
 const editors = () => ({  // Build in the reading language
   tools: {
-    title: T("ツール", "Tools"), noun: T("道具", "tool"), bodyLabel: "", bodyHint: "",
+    title: T("ツール", "Tools"), noun: T("ツール", "tool"), bodyLabel: "", bodyHint: "",
     nameHint: T("英小文字・数字・ハイフンで、英字で始めます（例：count-lines）。ファイルの名前になります。作ったあとは変えられません。", "Lowercase letters, digits and hyphens, starting with a letter (e.g. count-lines). It becomes the file name. It cannot be changed after creation."),
-    descHint: T("AI はこの説明を読んで、道具を使うかを決めます。何ができて、いつ使うのかを書きます。", "The AI reads this description to decide whether to use the tool. Write what it can do and when to use it."),
-    lead: T("AI が使う道具です。AI は説明書（名前、説明、引数）を読んで「この道具を、この引数で使いたい」と返事をし、Rudinex が実際に動かします。", "Tools the AI uses. The AI reads the declaration (name, description, arguments) and replies, \"I want to use this tool with these arguments\", and Rudinex actually runs it. ")
-      + T("最初からある道具は、説明の書き換えとオン・オフができます。新しい道具は、コマンドのひな形で作れます。変更は次の指示から効きます。", "Built-in tools can have their descriptions rewritten and be turned on or off. New tools can be made from a command template. Changes take effect from the next request."),
-    previewLead: T("AI に届く説明書（毎回、資料の束に入ります）：", "The declaration the AI receives (it goes into the context every time):"),
+    descHint: T("AI はこの説明を読んで、ツールを使うかを決めます。何ができて、いつ使うのかを書きます。", "The AI reads this description to decide whether to use the tool. Write what it can do and when to use it."),
+    lead: T("AI が使うツールです。AI は定義（名前、説明、引数）を読んで「このツールを、この引数で使いたい」と返事をし（ツール呼び出し）、Rudinex が実際に動かします。", "Tools the AI uses. The AI reads the definition (name, description, arguments) and replies, \"I want to use this tool with these arguments\" (a tool call), and Rudinex actually runs it. ")
+      + T("最初からあるツールは、説明の書き換えとオン・オフができます。新しいツールは、コマンドのテンプレートで作れます。変更は次の指示から効きます。", "Built-in tools can have their descriptions rewritten and be turned on or off. New tools can be made from a command template. Changes take effect from the next request."),
+    previewLead: T("AI に届く定義（毎回、コンテキストに入ります）：", "The definition the AI receives (it goes into the context every time):"),
     path: (name) => `${S.rootName}/tools/${isBuiltin() ? "builtin" : name}.json`,
     note: toolNote,
   },
@@ -2549,8 +2549,8 @@ const editors = () => ({  // Build in the reading language
     title: T("スキル", "Skills"), noun: T("スキル", "Skills"), bodyLabel: T("本文", "Body"), bodyHint: T("手順を Markdown で書きます。", "Write the steps in Markdown."),
     nameHint: T("英小文字・数字・ハイフン（例：weather-app）。フォルダの名前になります。作ったあとは変えられません。", "Lowercase letters, digits and hyphens (e.g. weather-app). It becomes the folder name. It cannot be changed after creation."),
     descHint: T("AI はこの説明を読んで、スキルを使うかを決めます。何のために、いつ使うのかを書きます。", "The AI reads this description to decide whether to use the skill. Write what it is for and when to use it."),
-    lead: T("作業の手順書です。AI はふだん名前と説明だけを読み、必要になったときに本文を読み込みます。変更は次の指示から効きます。", "Instructions for a job. The AI usually reads only the name and description, and loads the body when it needs it. Changes take effect from the next request."),
-    previewLead: T("スキルの一覧の1行。毎回、資料の束に入ります：", "One line in the skill list. It goes into the context every time:"),
+    lead: T("作業の手順を書いたものです。AI はふだん名前と説明だけを読み、必要になったときに本文を読み込みます。変更は次の指示から効きます。", "Instructions for a job. The AI usually reads only the name and description, and loads the body when it needs it. Changes take effect from the next request."),
+    previewLead: T("スキルの一覧の1行。毎回、コンテキストに入ります：", "One line in the skill list. It goes into the context every time:"),
     path: (name) => `${S.rootName}/skills/${name}/SKILL.md`,
     note: () => T(`本文（${fmt($("ed-body").value.length)} 文字）は、AI が use_skill で読み込んだときだけ届きます。`, `The body (${fmt($("ed-body").value.length)} characters) reaches the AI only when it loads it with use_skill.`),
   },
@@ -2559,11 +2559,11 @@ const editors = () => ({  // Build in the reading language
     nameHint: T("英小文字・数字・ハイフン（例：checker）。ファイルの名前になります。作ったあとは変えられません。", "Lowercase letters, digits and hyphens (e.g. checker). It becomes the file name. It cannot be changed after creation."),
     descHint: T("親の AI はこの説明を読んで、このサブエージェントに任せるかを決めます。何が得意で、いつ任せるとよいのかを書きます。", "The parent AI reads this description to decide whether to hand work to this sub-agent. Write what it is good at and when to hand work to it."),
     lead: T("仕事を任せる相手です。親の AI はふだん名前と説明だけを読み、delegate の agent に名前を書いて任せます。", "Sub-agents take on work. The parent AI usually reads only the name and description, and hands work over by writing the name in delegate's agent. ")
-      + T("任されたサブエージェントは、まっさらな資料の束で動き、報告だけを返します。変更は次の指示から効きます。", "A sub-agent works with a fresh context and returns only its report. Changes take effect from the next request."),
+      + T("任されたサブエージェントは、まっさらなコンテキストで動き、報告だけを返します。変更は次の指示から効きます。", "A sub-agent works with a fresh context and returns only its report. Changes take effect from the next request."),
     previewLead: T("親に届く、サブエージェントの一覧の1行：", "One line in the sub-agent list the parent receives:"),
     path: (name) => `${S.rootName}/agents/${name}.md`,
-    note: () => T(`任されたとき、このサブエージェントに届く台本は、基本ルール → AGENTS.md → ${checkedTools().includes("use_skill") ? "スキルの一覧 → " : ""}下の指示（${fmt($("ed-body").value.length)} 文字）の順です。`, `When given work, this sub-agent receives: base rules → AGENTS.md → ${checkedTools().includes("use_skill") ? "skill list → " : ""}the instructions below (${fmt($("ed-body").value.length)} characters), in that order. `)
-      + T(`道具：${checkedTools().join(", ") || "なし"}。モデル：${modelText($("ed-model").value)}。`, `Tools: ${checkedTools().join(", ") || "none"}. Model: ${modelText($("ed-model").value)}.`),
+    note: () => T(`任されたとき、このサブエージェントに届くシステムプロンプトは、基本ルール → AGENTS.md → ${checkedTools().includes("use_skill") ? "スキルの一覧 → " : ""}下の指示（${fmt($("ed-body").value.length)} 文字）の順です。`, `When given work, this sub-agent receives: base rules → AGENTS.md → ${checkedTools().includes("use_skill") ? "skill list → " : ""}the instructions below (${fmt($("ed-body").value.length)} characters), in that order. `)
+      + T(`ツール：${checkedTools().join(", ") || "なし"}。モデル：${modelText($("ed-model").value)}。`, `Tools: ${checkedTools().join(", ") || "none"}. Model: ${modelText($("ed-model").value)}.`),
   },
 });
 const modelText = (m) => (!m ? T("親と同じ", "Same as parent") : ED.models.includes(m) ? m : T(`親と同じ（${m} は選べないため）`, `Same as parent (${m} cannot be chosen)`));
@@ -2591,13 +2591,13 @@ function toolDeclaration() {
     parameters: { type: "object", properties: props, required: Object.keys(props) } };
 }
 function toolNote() {
-  if (isMcpTool()) return T(`MCP のサーバー「${currentItem().server}」の道具です。渡すかどうかは、部屋の MCP（差し込み口）で決めます。ここでは変えられません。`, `A tool from the MCP server \"${currentItem().server}\". Whether it is given to the AI is decided at MCP (the socket) in the room. It cannot be changed here.`);
+  if (isMcpTool()) return T(`MCP のサーバー「${currentItem().server}」のツールです。渡すかどうかは、部屋の MCP（差し込み口）で決めます。ここでは変えられません。`, `A tool from the MCP server \"${currentItem().server}\". Whether it is given to the AI is decided at MCP (the socket) in the room. It cannot be changed here.`);
   if (isBuiltin()) {
-    return $("ed-enabled").checked ? T("最初からある道具です。名前と引数は変えられず、消せません。説明を空にすると、元の説明に戻ります。", "A built-in tool. Its name and arguments cannot be changed, and it cannot be deleted. Leaving the description empty restores the original.")
-      : T("オフなので、AI にはこの説明書が届きません（この道具を使えません）。", "It is off, so the AI does not receive this declaration (it cannot use this tool).");
+    return $("ed-enabled").checked ? T("最初からあるツールです。名前と引数は変えられず、消せません。説明を空にすると、元の説明に戻ります。", "A built-in tool. Its name and arguments cannot be changed, and it cannot be deleted. Leaving the description empty restores the original.")
+      : T("オフなので、AI にはこの定義が届きません（このツールを使えません）。", "It is off, so the AI does not receive this definition (it cannot use this tool).");
   }
   const shown = $("ed-command").value.replace(/\{([a-z][a-z0-9_]*)\}/g, (m, n) => (n === "tools" ? `${S.rootName}/tools` : `‹${n}›`));
-  return T(`動かすとき：${shown || "（ひな形）"}（‹ › の中は AI が渡した値で、1つの引数のまま渡ります。毎回あなたが承認します）`, `When run: ${shown || "(template)"} (what is inside ‹ › is the value the AI passed, and it is passed as a single argument. You approve it every time.)`);
+  return T(`動かすとき：${shown || "（テンプレート）"}（‹ › の中は AI が渡した値で、1つの引数のまま渡ります。毎回あなたが承認します）`, `When run: ${shown || "(template)"} (what is inside ‹ › is the value the AI passed, and it is passed as a single argument. You approve it every time.)`);
 }
 const checkedTools = () => [...document.querySelectorAll("input[name=ed-tool]:checked")].map((i) => i.value);
 const iconUrl = (kind, icon) => `/img/icons/${icon || DEFAULT_ICONS[kind]}.png`;
@@ -2684,8 +2684,8 @@ function itemFields(it) {
   $("ed-enabled-box").hidden = !builtin;
   $("ed-command-box").hidden = builtin || outside;
   $("ed-params").readOnly = builtin;
-  $("ed-params-hint").textContent = builtin ? T("最初からある道具の引数は変えられません。", "The arguments of a built-in tool cannot be changed.")
-    : T("1行に1つ、「名前: 説明」と書きます（例：path: 数えるファイル）。名前は英小文字で始めます。値はどれも文字で、AI は必ず渡します。", "Write one \"name: description\" per line (e.g. path: the file to count). Names start with a lowercase letter. Every value is text, and the AI always passes it.");
+  $("ed-params-hint").textContent = builtin ? T("最初からあるツールの引数は変えられません。", "The arguments of a built-in tool cannot be changed.")
+    : T("1行に1つ、「名前: 説明」と書きます（例：path: 数えるファイル）。名前は英小文字で始めます。値はどれも文字列で、AI は必ず渡します。", "Write one \"name: description\" per line (e.g. path: the file to count). Names start with a lowercase letter. Every value is a string, and the AI always passes it.");
 }
 // The sub-agent's tools and model. Names brought from Claude Code (Read, etc.) are translated by the server and put in mapped
 function showAgentFields(it) {
@@ -2697,7 +2697,7 @@ function showAgentFields(it) {
   if (it?.off_tools.length) notes.push(T(`${it.off_tools.join("、")} は、［ツール］でオフになっているので使いません。`, `${it.off_tools.join(", ")}: turned off in [Tools], so not used.`));
   for (const t of (it?.tools || []).filter((x) => x.includes("(") && it.tool_map[x])) notes.push(T(`${t} は ${it.tool_map[t]} として、括弧の中の制限なしで使います。`, `${t} is used as ${it.tool_map[t]}, without the limits in the parentheses.`));
   if (notes.length) notes.push(T("保存しても、ファイルにはもとの名前のまま残します。", "Saving keeps the original names in the file."));
-  $("ed-tools-note").textContent = notes.join("") || T("印を外した道具は、このサブエージェントには渡しません。", "Unchecked tools are not given to this sub-agent.");
+  $("ed-tools-note").textContent = notes.join("") || T("チェックを外したツールは、このサブエージェントには渡しません。", "Unchecked tools are not given to this sub-agent.");
   const model = it?.model || "";
   const options = [["", T("親と同じモデル", "Same model as parent")], ...ED.models.map((m) => [m, m])];
   if (model && !ED.models.includes(model)) options.push([model, T(`${model}（選べないので、親と同じモデル）`, `${model} (cannot be chosen, so same model as parent)`)]);
@@ -2743,7 +2743,7 @@ $("ed-save").addEventListener("click", async () => {
     const checked = checkedTools();
     body.tools = agentTools(ED.items.find((x) => x.name === ED.current), checked);
     if (!checked.length && !body.tools.length) {
-      $("ed-msg").textContent = T("道具を1つ以上選んでください（すべての道具を使わせるときは、全部に印を付けます）。", "Choose at least one tool (to let it use all tools, check all of them).");
+      $("ed-msg").textContent = T("ツールを1つ以上選んでください（すべてのツールを使わせるときは、全部にチェックを入れます）。", "Choose at least one tool (to let it use all tools, check all of them).");
       return;
     }
     body.model = $("ed-model").value;

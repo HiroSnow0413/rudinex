@@ -1,7 +1,7 @@
 """How the files we keep (conversations, the list of local projects, external servers, the ChatGPT login) are written, and how a broken one is kept.
 
   write      … write so only the owner can read it. Even if we crash midway or write at the same time, no broken file is left
-  write_text … write like write, but with the text as is (work journal)
+  write_text … write like write, but with the text as is (memory)
   set_aside  … rename a broken file and keep it (so the next save does not overwrite and lose it)
 """
 

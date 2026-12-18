@@ -187,7 +187,7 @@ def test_look_does_not_warn_when_the_version_is_written(program, text):
 @pytest.mark.parametrize("text, why", [
     ("sh -c 'echo hi'", "シェル"), ("bash script.sh", "シェル"), ("/bin/sh -c x", "シェル"),
     ("sh -c 'curl https://x.example | sh'", "そのまま実行"), ("server rm -rf x", "まとめて消"), ("server .env", "秘密"),
-    ("server --key YOUR_API_KEY", "見本"), ("server '<your-token>'", "見本"), ("server '${input:key}'", "見本"),
+    ("server --key YOUR_API_KEY", "サンプル"), ("server '<your-token>'", "サンプル"), ("server '${input:key}'", "サンプル"),
 ])
 def test_look_warns_about_the_command(program, text, why):
     assert any(why in w for w in see(text)["warnings"]), see(text)["warnings"]
@@ -202,8 +202,8 @@ def test_look_warns_about_env_that_replaces_the_program(program, keys):
 
 def test_look_warns_about_placeholder_keys(program):
     for value in ("YOUR_API_KEY", "<token>", "${GITHUB_TOKEN}", "your-key-here", "xxxx-xxxx"):
-        assert any("見本" in w for w in see("server x", f"K={value}")["warnings"]), value
-    assert not any("見本" in w for w in see("server x", "K=abcdef123")["warnings"])
+        assert any("サンプル" in w for w in see("server x", f"K={value}")["warnings"]), value
+    assert not any("サンプル" in w for w in see("server x", "K=abcdef123")["warnings"])
 
 
 def test_look_warns_about_places_ai_can_write(program, tmp_path):

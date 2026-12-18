@@ -478,7 +478,7 @@ def load_builtin(root: Path) -> dict[str, dict]:
 def save_builtin(root: Path, *, name: str, description: str, enabled: bool, builtin_names: list[str]) -> None:
     """Write the description and on/off state of a built-in tool. If the description is empty and it is on, restore the original (remove it from the file)."""
     if name not in builtin_names:
-        raise PartError(404, t(f"{name} という、最初からある道具はありません。", f"There is no built-in tool named {name}."))
+        raise PartError(404, t(f"{name} という、最初からあるツールはありません。", f"There is no built-in tool named {name}."))
     description = description.strip()
     if len(description) > MAX_DESCRIPTION:
         raise PartError(400, t(f"説明は {MAX_DESCRIPTION} 文字までにしてください。", f"Keep the description to {MAX_DESCRIPTION} characters."))
@@ -514,13 +514,13 @@ def check_template(command, parameters: dict) -> list[str]:
     - The program is a name (wc), {tools}/..., or an absolute path. Files in the work folder are not allowed, because the AI can rewrite them
     """
     if not isinstance(command, str) or not command.strip():
-        raise PartError(400, t("コマンドのひな形を書いてください（例：wc -l {path}）。", "Write a command template (for example: wc -l {path})."))
+        raise PartError(400, t("コマンドのテンプレートを書いてください（例：wc -l {path}）。", "Write a command template (for example: wc -l {path})."))
     if len(command) > MAX_COMMAND:
-        raise PartError(400, t(f"コマンドのひな形は {MAX_COMMAND} 文字までです。", f"A command template can be up to {MAX_COMMAND} characters."))
+        raise PartError(400, t(f"コマンドのテンプレートは {MAX_COMMAND} 文字までです。", f"A command template can be up to {MAX_COMMAND} characters."))
     try:
         words = shlex.split(command)
     except ValueError:
-        raise PartError(400, t("コマンドのひな形の引用符が閉じていません。", "A quote in the command template is not closed.")) from None
+        raise PartError(400, t("コマンドのテンプレートの引用符が閉じていません。", "A quote in the command template is not closed.")) from None
     program = words[0] if words else ""
     if ("/" in program or "\\" in program) and not (program.startswith(("{tools}", "/")) or os.path.isabs(program)):
         raise PartError(400, t("動かすプログラムは、名前（例：wc）か、{tools}/…（workspace/tools/ の中）か、絶対パスで書いてください。"
@@ -533,7 +533,7 @@ def check_template(command, parameters: dict) -> list[str]:
             if name == "tools":
                 continue
             if name not in parameters:
-                raise PartError(400, t(f"ひな形の {{{name}}} は、引数にありません。", f"{{{name}}} in the template is not an argument."))
+                raise PartError(400, t(f"テンプレートの {{{name}}} は、引数にありません。", f"{{{name}}} in the template is not an argument."))
             if word != f"{{{name}}}":
                 raise PartError(400, t(f"{{{name}}} は、語の一部には書けません（{word}）。前後をスペースで区切って、1つの語にしてください。",
                                        f"{{{name}}} cannot be part of a word ({word}). Put spaces around it so it is a word by itself."))
@@ -542,7 +542,7 @@ def check_template(command, parameters: dict) -> list[str]:
             used.add(name)
     unused = [p for p in parameters if p not in used]
     if unused:
-        raise PartError(400, t(f"引数 {', '.join(unused)} が、ひな形で使われていません。",
+        raise PartError(400, t(f"引数 {', '.join(unused)} が、テンプレートで使われていません。",
                                f"The arguments {', '.join(unused)} are not used in the template."))
     return words
 
@@ -575,12 +575,12 @@ def save_custom_tool(root: Path, *, name: str, description: str, parameters: dic
                      create: bool, reserved: list[str]) -> None:
     """Write a new tool to root/tools/<name>.json. reserved is the names of the built-in tools."""
     if name in reserved or name == "builtin":
-        raise PartError(409, t(f"{name} は、最初からある道具の名前なので使えません。", f"{name} is the name of a built-in tool, so it cannot be used."))
+        raise PartError(409, t(f"{name} は、最初からあるツールの名前なので使えません。", f"{name} is the name of a built-in tool, so it cannot be used."))
     if valid_name(name) and not name[0].isalpha():
-        raise PartError(400, t("道具の名前は、英字で始めてください（AI に渡す道具の名前の決まり）。",
+        raise PartError(400, t("ツールの名前は、英字で始めてください（AI に渡すツールの名前の決まり）。",
                                "Start the tool name with a letter (a rule for tool names given to the AI)."))
     old = load_custom_tools(root).get(name) if valid_name(name) else None
-    description = _check(("道具", "tool"), name, description, create, old)
+    description = _check(("ツール", "tool"), name, description, create, old)
     _check_params(parameters)
     check_template(command, parameters)
     path = root / "tools" / f"{name}.json"
@@ -598,7 +598,7 @@ def save_custom_tool(root: Path, *, name: str, description: str, parameters: dic
 def delete_custom_tool(root: Path, name: str) -> None:
     tool = load_custom_tools(root).get(name)
     if tool is None:
-        raise PartError(404, t(f"{name} という道具はありません。最初からある道具は消せません（オフにはできます）。",
+        raise PartError(404, t(f"{name} というツールはありません。最初からあるツールは消せません（オフにはできます）。",
                                f"There is no tool named {name}. Built-in tools cannot be deleted (you can turn them off)."))
     if tool["path"].is_symlink():
         raise PartError(400, t(*LINKED))

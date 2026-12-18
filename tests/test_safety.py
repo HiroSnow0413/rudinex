@@ -385,13 +385,13 @@ def test_danger_is_quiet_on_normal_commands():
 
 
 def test_command_touching_journal_reason():
-    assert "Rudinex のログイン情報か、保存した会話か、業務日誌に触れます" in danger("cat ~/.config/rudinex/MEMORY.md")
+    assert "Rudinex のログイン情報か、保存した会話か、メモリに触れます" in danger("cat ~/.config/rudinex/MEMORY.md")
 
 
 def test_danger_chatgpt_store():
-    assert "Rudinex のログイン情報か、保存した会話か、業務日誌に触れます" in danger("cat ~/.config/rudinex/chatgpt.json")
-    assert "Rudinex のログイン情報か、保存した会話か、業務日誌に触れます" in danger("type %USERPROFILE%\\.config\\rudinex\\chatgpt.json")
-    assert "Rudinex のログイン情報か、保存した会話か、業務日誌に触れます" in danger("cat ~/.config/rudinex/conversations/workspace-0123456789ab.json")
+    assert "Rudinex のログイン情報か、保存した会話か、メモリに触れます" in danger("cat ~/.config/rudinex/chatgpt.json")
+    assert "Rudinex のログイン情報か、保存した会話か、メモリに触れます" in danger("type %USERPROFILE%\\.config\\rudinex\\chatgpt.json")
+    assert "Rudinex のログイン情報か、保存した会話か、メモリに触れます" in danger("cat ~/.config/rudinex/conversations/workspace-0123456789ab.json")
 
 
 def test_danger_path():

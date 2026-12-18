@@ -174,7 +174,7 @@ class Session:
         self.sub: dict | None = None  # {name, icon} of the sub-agent running now (so that after a reload it does not go back to looking asleep in its room)
         if self.settings["lang"]:  # samples follow the saved language (English chosen before they did). Edited ones are left as they are
             switch_samples(self.root, self.settings["lang"])
-        memory.start()  # trust the work journal as it was at startup. If it changes outside after this, it is not put in the system prompt until a person confirms it
+        memory.start()  # trust the memory as it was at startup. If it changes outside after this, it is not put in the system prompt until a person confirms it
         self._restore()
 
     def _restore(self) -> None:
@@ -432,7 +432,7 @@ class Session:
                 "git": folders.has_git(self.workspace), "agents_md": {k: v for k, v in rules.items() if k != "text"} if rules else None}
 
     def memory_view(self) -> dict:
-        """The number of work journal entries shown on the room's sign, and whether it changed outside Rudinex."""
+        """The number of memory entries shown on the room's sign, and whether it changed outside Rudinex."""
         view = memory.view(limits.get(self.settings, "memory_chars"))
         return {"entries": view["entries"], "changed": view["changed"]}
 
@@ -570,7 +570,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(HTTPStatus.NOT_FOUND)
 
     def _memory(self, path: str, body: dict) -> None:
-        """A person saves the work journal (/memory), or confirms and uses content that changed outside Rudinex (/memory/accept)."""
+        """A person saves the memory (/memory), or confirms and uses content that changed outside Rudinex (/memory/accept)."""
         text, sha = body.get("text"), body.get("sha256")
         if not isinstance(sha, str) or (path == "/memory" and not isinstance(text, str)):
             return self._send(HTTPStatus.BAD_REQUEST, t("text と sha256 は文字で送ってください", "Send text and sha256 as strings").encode())
@@ -775,7 +775,7 @@ class Handler(BaseHTTPRequestHandler):
             if action == "look":  # look only. Change nothing
                 return self._json(mcp_servers.look(self._mcp_config(body), writable=session.writable(), port=session.port))
             if not session.begin():
-                return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、MCP のサーバーと道具を変えられません",
+                return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、MCP のサーバーとツールを変えられません",
                                                          "You cannot change MCP servers or tools while the AI is running").encode())
             try:
                 actions[action](session.mcp, body)
@@ -801,7 +801,7 @@ class Handler(BaseHTTPRequestHandler):
     def _mcp_tools(servers: mcp_servers.Servers, body: dict) -> None:
         tools = body.get("tools")
         if not isinstance(tools, dict) or not all(isinstance(v, str) for v in tools.values()):
-            raise mcp_servers.SetupError(t("渡す道具を、名前と SHA-256 で送ってください。", "Send the tools to hand over, by name and SHA-256."))
+            raise mcp_servers.SetupError(t("渡すツールを、名前と SHA-256 で送ってください。", "Send the tools to hand over, by name and SHA-256."))
         servers.choose(str(body.get("name", "")), tools)
 
     def _parts_save(self, path: str, body: dict) -> None:
@@ -820,7 +820,7 @@ class Handler(BaseHTTPRequestHandler):
             if action == "delete":
                 name = str(body.get("name", ""))
                 if kind == "tools" and name in builtin_names:
-                    return bad(t("最初からある道具は消せません（オフにはできます）", "Built-in tools cannot be deleted (you can turn them off)"))
+                    return bad(t("最初からあるツールは消せません（オフにはできます）", "Built-in tools cannot be deleted (you can turn them off)"))
                 {"skills": delete_skill, "agents": delete_agent, "tools": delete_custom_tool}[kind](session.root, name)
             else:
                 fields = {k: body.get(k, "") for k in ("name", "description", "body", "icon")}
@@ -842,7 +842,7 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     tools, model = body.get("tools", []), body.get("model", "")
                     if not isinstance(tools, list) or not all(isinstance(t, str) and TOOL_NAME.fullmatch(t) and t.strip() == t for t in tools):
-                        return bad(t("道具は、名前のリストで送ってください（名前にカンマや改行は使えません）",
+                        return bad(t("ツールは、名前のリストで送ってください（名前にカンマや改行は使えません）",
                                      "Send tools as a list of names (names cannot contain commas or line breaks)"))
                     if not isinstance(model, str) or (model and not MODEL_NAME.fullmatch(model)):
                         return bad(t("そのモデルの名前は使えません", "That model name cannot be used"))
@@ -1074,7 +1074,7 @@ class Handler(BaseHTTPRequestHandler):
                                                          "You cannot change the connection while the AI is running").encode())
             project = project.strip() if isinstance(project, str) else ""
             if project == PLACEHOLDER_PROJECT:
-                return bad(t("それは見本のプロジェクト ID です。Google Cloud のコンソールで、自分のプロジェクトの ID を確かめてください",
+                return bad(t("それはサンプルのプロジェクト ID です。Google Cloud のコンソールで、自分のプロジェクトの ID を確かめてください",
                              "That is the sample project ID. Check your own project ID in the Google Cloud console"))
             if not PROJECT_FORM.fullmatch(project):
                 return bad(t("プロジェクト ID の形が正しくありません。小文字の英字で始まる 6〜30 文字（小文字、数字、-）です。名前ではなく ID を入れてください",

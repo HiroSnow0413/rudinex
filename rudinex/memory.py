@@ -1,4 +1,4 @@
-"""Work journal (Memory): a notebook of things to remember after a conversation ends (~/.config/rudinex/MEMORY.md).
+"""Memory: a notebook of things to remember after a conversation ends (~/.config/rudinex/MEMORY.md).
 
 The AI does not remember earlier conversations. It only seems to, because the harness writes here and puts this into the next conversation's system prompt.
 
@@ -23,22 +23,23 @@ from rudinex.lang import t
 
 PATH = Path.home() / ".config" / "rudinex" / "MEMORY.md"  # Outside Rudinex's folder (the work folder). The AI's file tools cannot reach it
 PLACE = "~/.config/rudinex/MEMORY.md"  # The form shown in the screen and in error text (does not show the user name)
-HEADER = "# 業務日誌（Rudinex の Memory）"
-HEADER_EN = "# Work journal (Rudinex Memory)"  # chosen by the language when the file is first made; an existing heading is kept
+HEADER = "# Rudinex のメモリ"
+HEADER_EN = "# Rudinex memory"  # chosen by the language when the file is first made; an existing heading is kept
+OLD_HEADERS = ("# 業務日誌（Rudinex の Memory）", "# Work journal (Rudinex Memory)")  # headings from before "work journal" became "memory" (2026-12)
 ITEM_CHARS = 200
 # Each text is a (Japanese, English) pair. At the point of use, t(*TOO_LONG) picks the language in effect then
 TOO_LONG = ("（長すぎるので、ここから先は送っていません）", "(too long; the rest was not sent)")
-FULL = ("日誌がいっぱいです。古いものを remove するか、似たものを change でまとめてから足してください。",
-        "The journal is full. remove old items, or merge similar ones with change, before adding.")
-CHANGED = (f"エラー: 業務日誌が Rudinex の外で変わりました（{PLACE}）。"
-           "人が画面で中身を確かめるまで書けません。人に、部屋の業務日誌を開いて確かめるよう頼んでください。",
-           f"Error: the work journal was changed outside Rudinex ({PLACE}). "
-           "It cannot be written until the person checks it on the screen. Ask them to open the work journal in the room and check it.")
-CHANGED_WHILE_ASKING = ("エラー: 承認を待つあいだに業務日誌が変わりました。書き込みをやめました。",
-                        "Error: the work journal changed while waiting for approval. Nothing was written.")
-DONE = {"add": ("業務日誌に足しました。", "Added to the work journal."),
-        "change": ("業務日誌の項目を直しました。", "Changed the item in the work journal."),
-        "remove": ("業務日誌から消しました。", "Removed from the work journal.")}
+FULL = ("メモリがいっぱいです。古いものを remove するか、似たものを change でまとめてから足してください。",
+        "The memory is full. remove old items, or merge similar ones with change, before adding.")
+CHANGED = (f"エラー: メモリが Rudinex の外で変わりました（{PLACE}）。"
+           "人が画面で中身を確かめるまで書けません。人に、部屋のメモリを開いて確かめるよう頼んでください。",
+           f"Error: the memory was changed outside Rudinex ({PLACE}). "
+           "It cannot be written until the person checks it on the screen. Ask them to open the memory in the room and check it.")
+CHANGED_WHILE_ASKING = ("エラー: 承認を待つあいだにメモリが変わりました。書き込みをやめました。",
+                        "Error: the memory changed while waiting for approval. Nothing was written.")
+DONE = {"add": ("メモリに足しました。", "Added to the memory."),
+        "change": ("メモリの項目を直しました。", "Changed the item in the memory."),
+        "remove": ("メモリから消しました。", "Removed from the memory.")}
 SENTENCE_ENDS = "。.．!！?？"  # Punctuation dropped from the end when comparing for overlap
 
 _lock = threading.Lock()  # Makes writes happen one at a time (the AI's tool and the person's save)
@@ -47,7 +48,7 @@ _lock = threading.Lock()  # Makes writes happen one at a time (the AI's tool and
 # Writing both with a command gets around this, but it works against ordinary prompt injection)
 _known: str | None = None
 _broken = ""  # Name of the file kept under a new name because it could not be read (shown on the screen until a person checks)
-UNREADABLE = "unreadable"  # Mark for an unreadable journal (never equal to any SHA-256)
+UNREADABLE = "unreadable"  # Mark for an unreadable memory file (never equal to any SHA-256)
 
 
 class JournalError(Exception):
@@ -55,7 +56,7 @@ class JournalError(Exception):
 
 
 class Stale(JournalError):
-    """The journal changed after the screen read it."""
+    """The memory changed after the screen read it."""
 
 
 @dataclass(frozen=True)
@@ -163,20 +164,23 @@ def accept(sha256: str) -> None:
         if look.sha == UNREADABLE:
             raise JournalError(t(*UNREADABLE_TEXT))
         if sha256 != look.sha:
-            raise Stale(t("業務日誌が、画面に出したあとで変わりました。読み直してから確かめてください。",
-                          "The work journal changed after it was shown. Reload it, then check it."))
+            raise Stale(t("メモリが、画面に出したあとで変わりました。読み直してから確かめてください。",
+                          "The memory changed after it was shown. Reload it, then check it."))
         _trust(sha256)
         _broken = ""
 
 
-UNREADABLE_TEXT = (f"業務日誌（{PLACE}）が読めません（読む権限がない、フォルダになっている、リンクになっている、など）。"
+UNREADABLE_TEXT = (f"メモリ（{PLACE}）が読めません（読む権限がない、フォルダになっている、リンクになっている、など）。"
                    "Finder やエクスプローラーで直してください。",
-                   f"Cannot read the work journal ({PLACE}) (no permission, it is a folder, it is a link, etc.). "
+                   f"Cannot read the memory ({PLACE}) (no permission, it is a folder, it is a link, etc.). "
                    "Fix it in Finder or File Explorer.")
 
 
 def _cut(text: str, limit: int) -> str:
-    if not text.replace(HEADER, "", 1).replace(HEADER_EN, "", 1).strip():
+    rest = text
+    for head in (HEADER, HEADER_EN, *OLD_HEADERS):
+        rest = rest.replace(head, "", 1)
+    if not rest.strip():
         return ""
     if len(text) <= limit:
         return text.rstrip()
@@ -203,14 +207,14 @@ def prompt_text(limit: int) -> str:
 
 
 def _refusal(text: str) -> str | None:
-    """The reason if the text cannot be written to the journal. Used both when the AI writes and when a person saves."""
+    """The reason if the text cannot be written to the memory. Used both when the AI writes and when a person saves."""
     try:
         text.encode("utf-8")
     except UnicodeEncodeError:
         return t("UTF-8 で書けない文字が入っています。", "It contains characters that cannot be written as UTF-8.")
     if safety.redact(text)[0] != text:
-        return t("キーやトークンのような文字が入っています。秘密は日誌に書けません。",
-                 "It contains something that looks like a key or token. Secrets cannot go in the journal.")
+        return t("キーやトークンのような文字が入っています。秘密はメモリに書けません。",
+                 "It contains something that looks like a key or token. Secrets cannot go in the memory.")
     codes = safety.reveal(text)[1]
     if codes:
         return t(f"見えない文字が入っています（{', '.join(codes)}）。", f"It contains invisible characters ({', '.join(codes)}).")
@@ -226,12 +230,12 @@ def _check_args(action: str, text: str, old: str) -> str | None:
     if action == "add" and old:
         return t("add には old を付けません（直すときは change）。", "add does not take old (use change to edit an item).")
     if action != "add" and not old.strip():
-        return t(f"{action} には old（日誌にある今の項目と同じ文）を付けてください。",
-                 f"{action} needs old (the same text as the current item in the journal).")
+        return t(f"{action} には old（メモリにある今の項目と同じ文）を付けてください。",
+                 f"{action} needs old (the same text as the current item in the memory).")
     if action == "remove":
         return None
     if not text.strip():
-        return t("text（日誌に書く1項目）が空です。", "text (the item to write in the journal) is empty.")
+        return t("text（メモリに書く1項目）が空です。", "text (the item to write in the memory) is empty.")
     if re.search(r"[\r\n\x0b\x0c\x1c-\x1e\x85  ]", text):
         return t("1項目は1行で書いてください（改行は入れられません）。", "Write each item on one line (no line breaks).")
     if len(text.strip()) > ITEM_CHARS:
@@ -250,7 +254,7 @@ class _Refused(Exception):
 
 
 def _after(before: str, action: str, text: str, old: str) -> str:
-    """The journal after writing. _Refused if it cannot be written."""
+    """The memory after writing. _Refused if it cannot be written."""
     lines = _lines(before)
     found = [i for i, line in enumerate(lines) if line.startswith("- ") and line[2:].strip() == old.strip()]
     if action == "add":
@@ -260,8 +264,8 @@ def _after(before: str, action: str, text: str, old: str) -> str:
         head = before if before else t(HEADER, HEADER_EN) + "\n"
         return head + ("" if head.endswith("\n") else "\n") + f"- {text}\n"
     if not found:
-        raise _Refused(t(f"エラー: 「{old.strip()[:60]}」という項目が日誌にありません。日誌の項目と同じ文を old に書いてください。",
-                         f"Error: there is no item \"{old.strip()[:60]}\" in the journal. Write the same text as the journal item in old."))
+        raise _Refused(t(f"エラー: 「{old.strip()[:60]}」という項目がメモリにありません。メモリの項目と同じ文を old に書いてください。",
+                         f"Error: there is no item \"{old.strip()[:60]}\" in the memory. Write the same text as the memory item in old."))
     if len(found) > 1:
         raise _Refused(t(f"エラー: 「{old.strip()[:60]}」という項目が {len(found)} つあります。1つずつ直せないので、人に画面で直すよう頼んでください。",
                          f"Error: there are {len(found)} items \"{old.strip()[:60]}\". They cannot be edited one by one, so ask the person to fix them on the screen."))
@@ -284,8 +288,8 @@ def edit(action: str, text: str, old: str, *, limit: int, ask: Callable[[dict], 
     if _outside(look):
         return t(*CHANGED)
     if _broken != broken:
-        return t(f"エラー: 業務日誌が UTF-8 で読めなかったので、{_broken} に名前を変えて残しました。もう一度書いてください。",
-                 f"Error: the work journal could not be read as UTF-8, so it was kept under the name {_broken}. Write it again.")
+        return t(f"エラー: メモリが UTF-8 で読めなかったので、{_broken} に名前を変えて残しました。もう一度書いてください。",
+                 f"Error: the memory could not be read as UTF-8, so it was kept under the name {_broken}. Write it again.")
     before = look.text
     if action == "change":
         if _same(text) == _same(old):
@@ -321,8 +325,8 @@ def save(text: str, sha256: str) -> None:
         if look.sha == UNREADABLE:
             raise JournalError(t(*UNREADABLE_TEXT))
         if sha256 != look.sha:
-            raise Stale(t("業務日誌が、画面で開いたあとで変わりました。読み直してから直してください。",
-                          "The work journal changed after you opened it. Reload it, then edit it."))
+            raise Stale(t("メモリが、画面で開いたあとで変わりました。読み直してから直してください。",
+                          "The memory changed after you opened it. Reload it, then edit it."))
         if problem:
             raise JournalError(problem)
         store.write_text(PATH, text)

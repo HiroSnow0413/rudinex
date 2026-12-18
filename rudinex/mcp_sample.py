@@ -80,7 +80,7 @@ def main() -> None:
         try:
             reply["result"] = answer(request["method"], request.get("params") or {})
         except LookupError:
-            reply["error"] = {"code": -32601, "message": f"{request['method']} という要求か、その道具はありません。"}
+            reply["error"] = {"code": -32601, "message": f"{request['method']} という要求か、そのツールはありません。"}
         print(json.dumps(reply, ensure_ascii=False), flush=True)
 
 

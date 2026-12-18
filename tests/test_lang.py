@@ -201,7 +201,7 @@ def test_html_static_text_has_english():
 
 # Japanese strings allowed outside T() in the screen's JS (a part of that line). They match text the server writes
 JS_ALLOWED: dict[str, str] = {
-    "/^(# 業務日誌（Rudinex の Memory）|": "Matches the journal heading the server writes (memory.HEADER, with its English); not shown to the person.",
+    "/^(# Rudinex のメモリ|": "Matches the memory heading the server writes (memory.HEADER, its English and the old headings); not shown to the person.",
     "/^(（ここまでの会話を、AI が要約したものです。[^）]*）|": "Matches the summary marker the server writes (agent.SUMMARY_HEAD, with its English); not shown.",
     "/^(【柵からの注意】外のサーバー|": "Matches the guard note on an MCP result (mcp_servers.RESULT_HEAD, with its English); not shown.",
     "/^(（サーバーの説明）|": "Strips the SCHEMA_NOTE mark (with its English) from a server's description; not shown.",

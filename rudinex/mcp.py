@@ -102,7 +102,7 @@ class Stopped(McpError):
 
 
 OLD_OR_NEW = ("Rudinex が対応していない版の MCP のサーバーです。", "This MCP server uses a version that Rudinex does not support.")
-NO_INPUT = ("この道具は、途中で人の入力を求めました。Rudinex は対応していません。",
+NO_INPUT = ("このツールは、途中で人の入力を求めました。Rudinex は対応していません。",
             "This tool asked for input from the person partway through. Rudinex does not support that.")
 STILL_RUNNING = ("サーバーの中では、まだ動いているかもしれません。", "It may still be running inside the server.")
 

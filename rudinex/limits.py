@@ -25,19 +25,19 @@ class Limit:
 
 
 LIMITS = {
-    "max_steps": Limit("1つの指示で AI に問い合わせる回数", "回", 10, 1, 100, "RUDINEX_MAX_STEPS", "AI calls per request", "calls"),
-    "sub_max_steps": Limit("サブエージェントが AI に問い合わせる回数", "回", 5, 1, 50, "RUDINEX_SUB_MAX_STEPS", "AI calls per sub-agent", "calls"),
-    "result_chars": Limit("道具の結果の長さ", "文字", 10_000, 1_000, 100_000, "RUDINEX_RESULT_CHARS", "Length of a tool result", "characters"),
+    "max_steps": Limit("1つの指示のステップ数（AI を呼ぶ回数）", "回", 10, 1, 100, "RUDINEX_MAX_STEPS", "Steps per request (calls to the AI)", "calls"),
+    "sub_max_steps": Limit("サブエージェントのステップ数（AI を呼ぶ回数）", "回", 5, 1, 50, "RUDINEX_SUB_MAX_STEPS", "Steps per sub-agent (calls to the AI)", "calls"),
+    "result_chars": Limit("ツールの結果の長さ", "文字", 10_000, 1_000, 100_000, "RUDINEX_RESULT_CHARS", "Length of a tool result", "characters"),
     "list_files": Limit("一覧に出すファイルの数", "件", 200, 10, 5_000, "RUDINEX_LIST_FILES", "Files shown in a listing", "items"),
     "search_matches": Limit("検索で出す件数", "件", 100, 10, 1_000, "RUDINEX_SEARCH_MATCHES", "Search matches shown", "items"),
     "line_chars": Limit("検索の結果の1行の長さ", "文字", 200, 50, 500, "RUDINEX_LINE_CHARS", "Length of a search result line", "characters"),
     "search_file_mb": Limit("検索で読むファイルの大きさ", "MB", 1, 1, 100, "RUDINEX_SEARCH_FILE_MB", "Largest file searched", "MB"),
     "command_seconds": Limit("コマンドを止めるまでの時間", "秒", 60, 5, 600, "RUDINEX_COMMAND_SECONDS", "Time before a command is stopped", "seconds"),
-    "mcp_seconds": Limit("外の道具（MCP）を待つ時間", "秒", 60, 5, 600, "RUDINEX_MCP_SECONDS", "Time to wait for external tools (MCP)", "seconds"),
+    "mcp_seconds": Limit("MCP のツールを待つ時間", "秒", 60, 5, 600, "RUDINEX_MCP_SECONDS", "Time to wait for MCP tools", "seconds"),
     # Once the conversation part (the person's instructions, the AI's replies, tool results) goes past this, the AI summarizes it to make it shorter before the next instruction
     "compact_tokens": Limit("会話を自動でコンパクトするトークン数（会話の部分）", "トークン", 40_000, 10_000, 1_000_000, "RUDINEX_COMPACT_TOKENS", "Tokens before the conversation is compacted (conversation part)", "tokens"),
-    # How much of the work journal (~/.config/rudinex/MEMORY.md) is sent to the AI each time. Anything past it is not sent, and the AI cannot add new entries
-    "memory_chars": Limit("業務日誌の長さ", "文字", 4_000, 1_000, 25_000, "RUDINEX_MEMORY_CHARS", "Length of the work journal", "characters"),
+    # How much of the memory (~/.config/rudinex/MEMORY.md) is sent to the AI each time. Anything past it is not sent, and the AI cannot add new entries
+    "memory_chars": Limit("メモリの長さ", "文字", 4_000, 1_000, 25_000, "RUDINEX_MEMORY_CHARS", "Length of the memory", "characters"),
 }
 
 
