@@ -146,7 +146,7 @@
   .left { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 14px; min-height: 0; }
 
   /* ── Room ── */
-  .stage { position: relative; aspect-ratio: 1376 / 768; width: min(100%, calc(62vh * 1376 / 768)); margin: 0 auto; overflow: hidden; }
+  .stage { position: relative; aspect-ratio: 1376 / 768; width: min(100%, calc(62vh * 1376 / 768)); margin: 0 auto; overflow: hidden; container-type: inline-size; }
   .stage img.room { display: block; width: 100%; height: 100%; image-rendering: pixelated; user-select: none; }
   /* Pictures of the room's parts. Positions are % of the single full-room picture used so far (1376x768) */
   .sprite { position: absolute; height: auto; image-rendering: pixelated; pointer-events: none; user-select: none; }
@@ -186,7 +186,7 @@
     background: var(--paper);
     border: 2px solid var(--ink);
     padding: 0 6px;
-    font-size: clamp(10px, 1vw, 13px);
+    font-size: clamp(9px, 1.55cqw, 13px);  /* follows the room's width (a small room gets small tags, so they do not overlap) */
     white-space: nowrap;
     pointer-events: none;
     line-height: 1.5;
@@ -806,7 +806,7 @@ const PARTS = {
     get title() { return T("Evaluator（検品）", "Evaluator (inspection)"); },
     get desc() { return T("できたかどうかを確かめる部品です。AI が「終わりました」と言ったら、あなたが決めた確かめるコマンド（テストなど）を、Rudinex が実行します。失敗したら、その出力を AI に返して直してもらい、合格するまで（上限の回数まで）ループを続けます。", "The part that checks whether the work is done. When the AI says it has finished, Rudinex runs the check command you chose (such as the tests). If it fails, the output goes back to the AI to fix, and the loop goes on until it passes (up to the limit)."); },
     get hint() { return T("改造のヒント：テストがない作業のために、別の AI に「頼まれたことができているか」を判定させる形を足してみよう（evaluator.py の check と、agent.py）。", "Idea for changing it: for work with no tests, have another AI judge whether the request was done (check in evaluator.py, and agent.py)."); },
-    spots: [[88.8, 76.8, 10.0, 18.9]], tag: [93.8, 76.2],
+    spots: [[88.8, 76.8, 10.0, 18.9]], tag: [93.8, 72.8],
   },
 };
 const KIND_COLORS = {

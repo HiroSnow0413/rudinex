@@ -4037,6 +4037,45 @@ def check_evaluator_approval_and_history(r: Room):
     r.shot()
 
 
+# ── Tags on the room's picture do not overlap ──
+
+# The longest text each status tag can show (set directly: this check is about where the tags sit, not what fills them)
+LONG_TAGS = {"ja": {"model": "モデル：ChatGPT プラン", "todo": "TODO 10/12", "memory": "Memory 12", "evaluator": "Evaluator ✓", "folder": "weekend_planner"},
+             "en": {"model": "Model: ChatGPT plan", "todo": "TODO 10/12", "memory": "Memory 12", "evaluator": "Evaluator ✓", "folder": "weekend_planner"}}
+TAG_OVERLAPS = """(longest) => {
+  for (const [id, text] of Object.entries(longest)) document.querySelector(`.tag[data-part="${id}"]`).textContent = text;
+  const tags = [...document.querySelectorAll('.tag[data-part]')].filter((e) => e.textContent.trim() && e.getClientRects().length);
+  const out = [], room = document.querySelector('#stage').getBoundingClientRect();
+  for (const e of tags) {  // the room hides what sticks out
+    const r = e.getBoundingClientRect();
+    if (r.left < room.left || r.right > room.right || r.top < room.top || r.bottom > room.bottom) out.push(e.dataset.part + ' outside');
+  }
+  for (let i = 0; i < tags.length; i++) for (let j = i + 1; j < tags.length; j++) {
+    const a = tags[i].getBoundingClientRect(), b = tags[j].getBoundingClientRect();
+    if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) out.push(tags[i].dataset.part + ' × ' + tags[j].dataset.part);
+  }
+  return out; }"""
+
+
+@check
+def check_tags_do_not_overlap(r: Room):
+    # at common window widths, in both languages, with the longest status text, no two tags on the picture overlap
+    found = {}
+    for lang in ("ja", "en"):
+        r.session.settings["lang"] = lang
+        os.environ["RUDINEX_LANG"] = lang
+        r.open()
+        for width, height in ((1440, 900), (1280, 900), (1100, 900), (1000, 900), (900, 900), (1440, 650)):  # the last: a short window makes a small room
+            r.page.set_viewport_size({"width": width, "height": height})
+            r.page.wait_for_timeout(200)
+            if hit := r.page.evaluate(TAG_OVERLAPS, LONG_TAGS[lang]):
+                found[f"{lang} {width}x{height}"] = hit
+                r.shot(f"-{lang}-{width}x{height}")
+            if (lang, width) == ("ja", 1000):
+                r.shot("-small")  # the smallest room: the tags should still be readable
+    assert not found, f"札が重なっているか、部屋からはみ出している: {found}"
+
+
 def main(names: list[str]) -> int:
     with sync_playwright() as p:
         browser = p.chromium.launch()
