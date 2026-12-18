@@ -12,7 +12,7 @@ Rudinex は、LLM（頭脳）とローカルの道具（手足）を最小限の
 ## フォルダ
 
 - `rudinex/`：本体。入口は `server.py`、AI とのやりとりは `agent.py`、柵は `safety.py`、スキルとサブエージェントは `parts.py`、言語は `lang.py`。
-- `rudinex/samples/{ja,en}/`：サンプルのスキルとサブエージェントの元。`ja/` は `workspace/` と1バイトも違わない（テストで見る）。
+- `rudinex/samples/{ja,en}/`：サンプルのスキルとサブエージェントと AGENTS.md の元。`ja/` は `workspace/` と1バイトも違わない（テストで見る）。
 - `workspace/`：Rudinex の AI が作業する場所。`workspace/AGENTS.md` は Rudinex の AI への指示で、Claude Code への指示ではない。
 - `docs/`：`design-<名前>.md`（設計）と `plan-<名前>.md`（計画）。
 - `tests/`、`dev/`（開発の道具）、`dev/out/`（作業用、git の管理外）。

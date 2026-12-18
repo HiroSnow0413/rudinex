@@ -600,7 +600,7 @@ def test_parts_errors_in_english(tmp_path, monkeypatch):
 # ── Sample descriptions and steps follow the language ──
 
 SAMPLE_FILES = ["skills/commit-message/SKILL.md", "skills/plan/SKILL.md", "skills/todo-app/SKILL.md",
-                "skills/weather-app/SKILL.md", "agents/checker.md"]
+                "skills/weather-app/SKILL.md", "agents/checker.md", "AGENTS.md"]
 
 
 def _git_samples(root):
@@ -672,6 +672,24 @@ def test_switch_samples_keeps_edited(tmp_path):
     assert switch_samples(tmp_path, "en", reset=["plan", "todo-app"]) == ["checker"]  # only the names that were shown in the dialog
     assert _now(tmp_path, "plan") == _sample("en", "plan") and _now(tmp_path, "todo-app") == _sample("en", "todo-app")
     assert "別のタブで書いた説明" in checker.read_text(encoding="utf-8")
+
+
+def test_switch_samples_rewrites_agents_md(tmp_path):
+    # the rules file in every system prompt follows the language too (English users must not be told to comment in Japanese)
+    from rudinex import lang
+    from rudinex.parts import SAMPLES, switch_samples
+    files = _git_samples(tmp_path)
+    rules = tmp_path / "AGENTS.md"
+    assert switch_samples(tmp_path, "en") == []
+    assert rules.read_bytes() == (SAMPLES / "en" / "AGENTS.md").read_bytes()
+    assert not lang.JAPANESE.search(rules.read_text(encoding="utf-8"))
+    rules.write_text(rules.read_text(encoding="utf-8") + "- Use tabs.\n", encoding="utf-8")
+    assert switch_samples(tmp_path, "ja") == ["AGENTS.md"]  # edited: kept, and asked about
+    assert rules.read_text(encoding="utf-8").endswith("- Use tabs.\n")
+    assert switch_samples(tmp_path, "ja", reset=["AGENTS.md"]) == []
+    assert rules.read_bytes() == files["AGENTS.md"]
+    rules.write_bytes(files["AGENTS.md"].replace(b"\n", b"\r\n"))  # a checkout with CRLF is not an edit
+    assert switch_samples(tmp_path, "en") == [] and rules.read_bytes() == (SAMPLES / "en" / "AGENTS.md").read_bytes()
 
 
 def test_switch_samples_skips_links(tmp_path):

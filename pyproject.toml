@@ -1,7 +1,7 @@
 [project]
 name = "rudinex"
 version = "0.1.0"
-description = "LLM（頭脳）とローカルツール（手足）を最小限のルールで結びつける、教育用の AI コーディングエージェント"
+description = "An educational AI coding agent that connects an LLM (the brain) and local tools (the hands and feet) with a minimal set of rules"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"

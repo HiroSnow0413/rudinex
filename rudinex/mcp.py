@@ -140,7 +140,8 @@ def _wait(box: queue.Queue, deadline: float, stop: threading.Event | None):
 
 
 def base_env() -> dict[str, str]:
-    return {k: v for k, v in os.environ.items() if k.upper() in ENV_NAMES}
+    """The environment every server gets: only ENV_NAMES (no keys), plus Rudinex's language (the sample server follows it)."""
+    return {k: v for k, v in os.environ.items() if k.upper() in ENV_NAMES or k == "RUDINEX_LANG"}
 
 
 def sample_command() -> list[str]:

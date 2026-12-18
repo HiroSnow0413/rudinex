@@ -415,7 +415,7 @@ def _samples(lang: str) -> dict[tuple[str, str], tuple[str, str]]:
 
 
 def switch_samples(root: Path, lang: str, reset: list[str] = ()) -> list[str]:
-    """Rewrite the samples' description and steps (instructions for the agent) into lang.
+    """Rewrite the samples' description and steps (instructions for the agent), and AGENTS.md, into lang.
     Return the names the user changed (left as is unless named in reset)."""
     skills, agents = load_skills(root), load_agents(root)
     ja, en = _samples("ja"), _samples("en")
@@ -438,6 +438,18 @@ def switch_samples(root: Path, lang: str, reset: list[str] = ()) -> list[str]:
                            tools=part["tools"], model=part["model"], create=False)
         except (PartError, OSError):
             pass  # a link, an old-form clash or a file that cannot be written: leave it, as the edit screen would refuse it too
+    rules = root / "AGENTS.md"  # the rules in every system prompt: compared as a whole file (CRLF from a checkout is not an edit)
+    if rules.is_file() and not rules.is_symlink():
+        now = rules.read_bytes().replace(b"\r\n", b"\n")
+        want = (SAMPLES / lang / "AGENTS.md").read_bytes()
+        other = (SAMPLES / ("ja" if lang == "en" else "en") / "AGENTS.md").read_bytes()
+        if now != want and now != other and "AGENTS.md" not in reset:
+            edited.append("AGENTS.md")
+        elif now != want:
+            try:
+                rules.write_bytes(want)
+            except OSError:
+                pass
     return edited
 
 

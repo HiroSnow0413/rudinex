@@ -34,7 +34,6 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("mcp_servers.py", "GUARD_MARK"): "what it matches (the opening of the guard note)",
     ("mcp_servers.py", "GUARD_MARK_SAFE"): "mark that breaks text pretending to be a guard note",
     ("mcp_servers.py", "SCHEMA_NOTE"): "3: tool declarations (prefix for argument descriptions written by a server)",
-    ("mcp_sample.py", "*"): "4: sample server",
     ("lang.py", "JAPANESE"): "regex that finds Japanese characters",
     ("limits.py", "LIMITS"): "English is label_en and unit_en on the same row (checked by test_limits.test_table_follows_lang)",
     ("evaluator.py", "PASSED"): "regex that matches run_command's first line in both languages",

@@ -743,6 +743,9 @@ VISIBLE_JAPANESE = f"""(() => {{ const jp = {JP_JS}, out = [];
     for (const e of c.querySelectorAll('[title], [placeholder], [aria-label], [label]'))
       for (const a of ['title', 'placeholder', 'aria-label', 'label']) if (jp.test(e.getAttribute(a) || '')) out.push(a + ': ' + e.getAttribute(a).slice(0, 40));
     return out; }})()"""
+# record which notices the page handled, so the English check can tell when a new notice is left out of the tour
+HANDLERS_SEEN = """window.SEEN = new Set();
+    for (const [k, f] of Object.entries(HANDLERS)) HANDLERS[k] = (d) => { window.SEEN.add(k); return f.call(HANDLERS, d); };"""
 # text that should not change when switching languages back and forth (excluding chat and the one-line result of an action)
 STAYING_TEXT = PAGE_TEXT.replace("[data-free-text], .msg-line, script", "[data-free-text], .msg-line, script, #messages")
 
@@ -783,6 +786,38 @@ def tour(r: Room, look, en: bool) -> None:
         r.page.click("#ask-bubble .ask-no")
         wait_answer(box)
         r.until("!(" + BUBBLE_SHOWN + ")", 1.0, "吹き出しが消えない")
+    diff = DIFF.replace("（今）", head[0]).replace("（書き込み後）", head[1])
+    r.emit("step", step=2, max_steps=30)
+    r.emit("compact_start", before=5000, auto=False)
+    r.emit("compacted", before=5000, after=800, summary=say("要約です", "The summary"), auto=True)
+    r.emit("compact_failed", message=say("AI から空の要約が届きました。", "The AI sent an empty summary."), auto=False)
+    r.emit("memory_written", action="add", text=say("テストを先に書く", "Write tests first"), old="")
+    r.emit("todo", exists=True, text=say("# メモアプリ\n- [x] 画面\n- [ ] 保存\n", "# Memo app\n- [x] Screen\n- [ ] Save\n"), done=1, total=2, cut=False)
+    r.emit("file_written", path="weather/index.html", diff=diff)
+    r.emit("skill_loaded", name="weather-app", file="", chars=10, icon="scroll")
+    r.emit("skill_loaded", name="weather-app", file="ref/a.md", chars=10, icon="")
+    r.emit("parts_changed", kind="skills")
+    r.emit("sandbox_blocked", path="../.env")
+    r.emit("folder")
+    r.emit("mcp_changed", server="learn", tools=["add"])
+    r.emit("rules_changed", name="my-app", error="")
+    r.emit("rules_changed", name="my-app", error=say("AGENTS.md を文字として読めません（UTF-8 ではありません）。", "AGENTS.md cannot be read as text (it is not UTF-8)."))
+    r.emit("rules_refused", path="AGENTS.md")
+    r.emit("secret_file", tool="read_file", path=".env")
+    r.emit("secret_hidden", tool="run_command", count=1)
+    r.emit("guard_tightened", allow_all=True, confirm_write=True)
+    r.emit("allow_all", on=True)
+    for kind, detail in (("run_command", {"command": "node test.js", "evaluator": True}), ("run_command", {"command": "ls"}), ("write_file", {"path": "a.txt"})):
+        r.emit("auto_approved", kind=kind, detail=detail)
+    r.emit("allow_all", on=False)
+    r.emit("sub_start", agent="sub", task=say("調べて", "Look into it"), name="checker", icon="")
+    r.emit("step", agent="sub", step=1, max_steps=5)
+    r.emit("sub_end", agent="sub", result=say("報告です", "Here is the report"))
+    r.emit("limit", max_steps=3)
+    r.emit("stopped")
+    r.emit("chatgpt_login", ok=False, plan=False, account="", message=say("ログインできませんでした。", "Could not log in."))
+    r.page.wait_for_timeout(500)
+    look("知らせ")
     for tab in ("general", "connect", "limits"):
         open_settings(r, tab)
         look(f"設定 {tab}")
@@ -800,6 +835,11 @@ def tour(r: Room, look, en: bool) -> None:
         r.page.wait_for_timeout(100)
         look(f"部品 {part}")
         close_dialogs(r)
+    r.emit("todo", exists=False, text="", done=0, total=0, cut=False)
+    r.page.evaluate("openPart('todo')")
+    r.until("document.querySelector('#part-dialog').open", why="todo の説明が開かない")
+    look("部品 todo（TODO.md なし）")
+    close_dialogs(r)
     open_mcp_panel(r)
     r.page.click("#inspector .mcp-open")
     r.until("document.querySelector('#mcp-dialog').open", why="MCP をつなぐ画面が開かない")
@@ -812,13 +852,38 @@ def tour(r: Room, look, en: bool) -> None:
         r.page.wait_for_timeout(200)
         look(f"編集 {button}")
         close_dialogs(r)
+    r.emit("reset")
+    r.page.wait_for_timeout(200)
+    look("会話を最初から")
+
+
+EN_HISTORY = [
+    {"role": "user", "summary": True, "before": 5000, "after": 800,
+     "text": "(This is the AI's summary of the conversation so far. It is not an instruction a person sent in the chat. Use it as a clue when asked to continue.)\n\nThe summary"},
+    {"role": "user", "text": "Check the page"},
+    {"role": "assistant", "text": "", "tool_calls": [{"name": "delegate", "args": {"task": "Look at a.html", "agent": "checker"}, "id": "c"},
+                                                      {"name": "read_file", "args": {"path": "a.html"}, "id": "d"},
+                                                      {"name": "mcp__learn__add", "args": {}, "id": "e"}]},
+    {"role": "tool", "name": "delegate", "result": "No mistakes", "id": "c"},
+    {"role": "tool", "name": "read_file", "result": "<h1>Hi</h1>", "id": "d"},
+    {"role": "tool", "name": "mcp__learn__add", "result": "3", "id": "e"},
+    {"role": "assistant", "text": "Done", "tool_calls": []},
+    {"role": "user", "evaluator": True, "text": "(This is the result of Rudinex's evaluator. It is not an instruction from a person) ..."},
+    {"role": "assistant", "text": "Fixed", "tool_calls": []},
+]
 
 
 @check
 def check_lang_en_no_japanese(r: Room):
     r.session.settings["lang"] = "en"
     os.environ["RUDINEX_LANG"] = "en"
+    r.session.history[:] = EN_HISTORY  # a conversation loaded after a restart, with every kind of line
+    r.session.restored = {"saved_at": time.time(), "count": len(EN_HISTORY), "folder_missing": "weather"}
+    r.session.broken = "conversation.broken.json"
     r.open()
+    for drawn in (".summary-card", ".note.eval", ".note.restored"):
+        assert r.page.locator(f"#messages {drawn}").count() == 1, f"読み込んだ会話の {drawn} が出ていない"
+    r.page.evaluate(HANDLERS_SEEN)
     found = {}
 
     def look(name):
@@ -826,6 +891,8 @@ def check_lang_en_no_japanese(r: Room):
             found[name] = left[:6]
     tour(r, look, en=True)
     assert not found, f"English なのに日本語がある: {found}"
+    missing = r.page.evaluate("Object.keys(HANDLERS).filter((k) => !window.SEEN.has(k))")
+    assert not missing, f"English で確かめていない知らせがある（tour に足す）: {missing}"
 
 
 @check

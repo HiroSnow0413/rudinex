@@ -346,6 +346,26 @@ def test_sample_server(monkeypatch, modern):
         c.close()
 
 
+def test_sample_server_follows_the_language(monkeypatch):
+    # Rudinex passes its language, so an English user sees English descriptions and results
+    from rudinex.lang import JAPANESE
+    monkeypatch.setenv("RUDINEX_LANG", "en")
+    c = mcp.Client(mcp.Stdio(mcp.sample_command(), {}))
+    try:
+        c.connect()
+        tools = c.list_tools(3)[0]
+        today = text_of(c.call_tool("today", {}, seconds=3))
+        rolled = text_of(c.call_tool("dice", {"count": 3}, seconds=3))
+        failed = text_of(c.call_tool("dice", {"count": 0}, seconds=3))
+        with pytest.raises(mcp.RpcError) as missing:
+            c.call_tool("nothing", {}, seconds=3)
+    finally:
+        c.close()
+    assert time.strftime("%A") in today and "total" in rolled
+    for text in (json.dumps(tools, ensure_ascii=False), today, rolled, failed, str(missing.value)):
+        assert not JAPANESE.search(text), text
+
+
 def test_sample_server_is_short():
     assert len(Path(mcp.__file__).with_name("mcp_sample.py").read_text().splitlines()) <= 100
 
