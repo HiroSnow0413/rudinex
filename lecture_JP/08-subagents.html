@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>レッスン8 サブエージェント | Rudinex で学ぶ AI エージェント</title>
+<link rel="icon" href="../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="index.html"><img src="../rudinex/web/img/logo.png" alt="">Rudinex で学ぶ AI エージェント</a>
+  <a rel="index" href="index.html">目次</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">レッスン 8</p>
+<h1>サブエージェント</h1>
+
+<p class="lead"><strong>サブエージェントは、親のエージェントが仕事を任せる相手です。まっさらなコンテキストで作業し、最後の報告だけを親に返します。</strong>だから、任せた仕事でたくさんのファイルを読んでも、親のコンテキストは報告の分しか厚くなりません。</p>
+
+<div class="term">
+<h3>サブエージェントとは</h3>
+<p><strong>サブエージェント（sub-agent）は、親のエージェントに呼ばれて、1つの仕事だけをする AI エージェントです。</strong>英語の sub は「下の」「副の」という意味です。任せる側を、親（親エージェント）と呼びます。</p>
+<p>人に調べ物を頼むときに似ています。頼まれた人は資料をたくさん読みますが、こちらに戻ってくるのは、結論を書いたメモ1枚です。読んだ資料の山は、こちらの机には来ません。</p>
+<p>任せるのも、ツール呼び出しです（レッスン2）。親は delegate というツールを使い、task に仕事の内容を、agent に任せる相手の名前を書きます。サブエージェントは、受け取った task から、親と同じエージェントループ（レッスン1）を回します。</p>
+</div>
+
+<h2>任せるときの流れ</h2>
+<p><strong>サブエージェントが受け取るのは、親が task に書いた文だけです。親の会話は見えません。</strong>delegate の定義にも、task の説明として「必要な情報はすべてここに書く」とあります。</p>
+
+<figure>
+<svg class="flow" viewBox="0 0 650 310" role="img" aria-labelledby="sub-title">
+  <title id="sub-title">親とサブエージェントのコンテキストの図。親は delegate で task をサブエージェントに渡す。サブエージェントのコンテキストには、task とツールの結果が積み重なる。親のコンテキストに戻るのは、サブエージェントの最後の返事（報告）だけ。</title>
+  <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#26355e"/></marker></defs>
+  <text x="155" y="34" text-anchor="middle">親のコンテキスト</text>
+  <text x="495" y="34" text-anchor="middle">サブエージェントのコンテキスト</text>
+  <rect class="box" x="20" y="50" width="270" height="34"/>
+  <text x="155" y="72" text-anchor="middle">基本ルール、AGENTS.md など</text>
+  <rect class="box" x="20" y="92" width="270" height="34"/>
+  <text x="155" y="114" text-anchor="middle">スキルとサブエージェントの一覧</text>
+  <rect class="box" x="20" y="134" width="270" height="34"/>
+  <text x="155" y="156" text-anchor="middle">ツールの定義</text>
+  <rect class="box" x="20" y="176" width="270" height="34"/>
+  <text x="155" y="198" text-anchor="middle">会話（指示、返事、ツールの結果）</text>
+  <rect class="box end" x="20" y="218" width="270" height="34"/>
+  <text x="155" y="240" text-anchor="middle">delegate の結果（報告）</text>
+  <rect class="box" x="360" y="50" width="270" height="34"/>
+  <text x="495" y="72" text-anchor="middle">基本ルール、AGENTS.md など</text>
+  <rect class="box" x="360" y="92" width="270" height="34"/>
+  <text x="495" y="114" text-anchor="middle">サブエージェントの指示</text>
+  <rect class="box" x="360" y="134" width="270" height="34"/>
+  <text x="495" y="156" text-anchor="middle">ツールの定義（選んだものだけ）</text>
+  <rect class="box" x="360" y="176" width="270" height="34"/>
+  <text x="495" y="198" text-anchor="middle">task（親が書いた仕事）</text>
+  <rect class="box" x="360" y="218" width="270" height="34"/>
+  <text x="495" y="240" text-anchor="middle">ツールの結果（読んだファイルなど）</text>
+  <rect class="box end" x="360" y="260" width="270" height="34"/>
+  <text x="495" y="282" text-anchor="middle">最後の返事（報告）</text>
+  <line class="line" x1="290" y1="193" x2="358" y2="193" marker-end="url(#arrow)"/>
+  <text class="small" x="325" y="185" text-anchor="middle">task</text>
+  <polyline class="line back" points="360,277 325,277 325,235 292,235" marker-end="url(#arrow)"/>
+  <text class="small" x="325" y="302" text-anchor="middle">報告だけ</text>
+</svg>
+<figcaption>点線が親に戻るもの。サブエージェントが読んだファイルやツールの結果は、親のコンテキストに入りません。</figcaption>
+</figure>
+
+<ol>
+  <li><strong>任せる。</strong>親が delegate のツール呼び出しを返します。agent を省くと、名前のないサブエージェント（親と同じモデル）に任せます。</li>
+  <li><strong>まっさらなコンテキストで作業する。</strong>サブエージェントの会話は、task の1つだけから始まります。ステップの上限は、はじめは 5 回です。上限に達したら、そこまでの返事を「ステップの上限に達したので、ここまでの報告です」と添えて親に返します。</li>
+  <li><strong>報告だけを返す。</strong>サブエージェントの最後の返事が、delegate の結果として親の会話に入ります。親はそれを読んで、次のステップに進みます。</li>
+</ol>
+<p>サブエージェントには、delegate と memory のツールを渡しません。さらに別のサブエージェントに任せることも、メモリに書くこともできません（メモリを読むことはできます）。</p>
+<p><strong>任せても、サブエージェントが読んだ分の料金はかかります。減るのは、親のコンテキストの厚さです。</strong>親はこのあとも、ステップごとに同じコンテキストを送ります。ここが薄いほど、後のステップが安くなります。サブエージェントのトークンと料金は、親とは別に数えます。指示が終わったときの「この指示で使った量」の行に、「うちサブエージェント 〇〇 トークン」と出ます。</p>
+
+<h2>名前のあるサブエージェント</h2>
+<p><strong>名前のあるサブエージェントは、自分の指示と、選んだツールとモデルで動きます。</strong>1つのファイル <code>workspace/agents/〈名前〉.md</code> に、名前、説明、使えるツール、モデル、アイコンと、指示（役割）を書きます。</p>
+<p>親がふだん読むのは、サブエージェントごとの名前と説明の1行だけです（コンテキストの内訳では「サブエージェントの一覧」）。スキル（レッスン7）と同じで、親は説明を読んで、誰に任せるかを決めます。指示の全文は、任されたときにだけ、そのサブエージェントのコンテキストに入ります。</p>
+<p>サンプルの checker は、作ったアプリのファイルを読んで、まちがいを指摘します。使えるツールは list_files、read_file、search_files だけなので、ファイルを書き換えられません。</p>
+
+<h2>部屋で見る</h2>
+<p><strong>隣の席のロボットがサブエージェントです。ふだんは寝ていて、仕事の紙が飛んでくると起きて働きます。</strong></p>
+<div class="poses">
+  <figure><img src="../rudinex/web/img/room/sub_sleep.png" alt="机で寝ているロボット"><figcaption>寝ている（任された仕事がない）</figcaption></figure>
+  <figure><img src="../rudinex/web/img/room/sub_work.png" alt="机で働いているロボット"><figcaption>働いている</figcaption></figure>
+</div>
+<figure><img src="img/08-sub-room.jpg" alt="隣の席のロボットが起きてパソコンに向かい、吹き出しに checker：Step 1 / 5 と出ている。チャットに、サブエージェント「checker」に任せた行が出ている" loading="lazy">
+<figcaption>checker に任せたところ。隣の席のロボットが働いています。写真の数値は例です。</figcaption></figure>
+<p>任されると、吹き出しに「引き受けました」と出て、そのあと「Step 1 / 5」のように、サブエージェント自身のステップの数が出ます。名前のあるサブエージェントなら、吹き出しに名前とアイコンが付きます（「checker：Step 2 / 5」）。ツールを使うと、道具箱からサブエージェントへアイコンが飛びます。終わると報告の紙が机に戻り、「報告しました」と出て、また寝ます。</p>
+<p>チャットでは、ロボットの印の付いた行に「サブエージェント「checker」に任せました：…」と「サブエージェントからの報告：…」が出ます。チャットの「サブエージェント」の文字を押すと、隣の席のロボットを押したときと同じ説明が開きます。サブエージェントがファイルを書いたり、コマンドを実行したりするときは、承認の吹き出しが隣の席のロボットの上に出ます。</p>
+
+<h2>やってみる</h2>
+
+<div class="step">
+<h3>STEP 1　checker の中身と、親に届く形を見る</h3>
+<p class="why">親が読むもの（一覧の1行）と、サブエージェントが受け取るもの（指示の全文）が別だと確かめます。</p>
+<p>画面の上の <span class="button">サブエージェント</span> を押し、左の一覧から checker を選びます。「使えるツール」で3つにだけチェックが入っていること、「モデル」が「親と同じモデル」になっていることを見ます。</p>
+<p>「AI に届く形」には、「親に届く、サブエージェントの一覧の1行：」として「- checker: 作ったアプリのファイルを読んで、…」が出ます。その下に、任されたときに checker に届くシステムプロンプトの順番（基本ルール → AGENTS.md → 下の指示）と、ツールとモデルが出ます。</p>
+</div>
+
+<div class="step">
+<h3>STEP 2　ツールを減らしたサブエージェントを作る</h3>
+<p class="why">渡すツールを選ぶことで、サブエージェントにできることを決められると確かめます。</p>
+<p><span class="button">＋ 新しく作る</span> を押します。名前に <code>explainer</code>、説明に「作ったアプリのファイルを読んで、どのファイルが何をしているかを、初めての人向けに説明する。ファイルは書き換えない」と書きます。「使えるツール」はチェックを外して、list_files と read_file だけを残します。「指示（役割）」には、次のように書きます。</p>
+<pre><code>あなたは、作ったアプリを初めての人に説明する係です。
+1. list_files で、作業フォルダのファイルを確かめる。
+2. read_file で、ファイルを読む。
+3. ファイルごとに、何をしているかを1行で報告する。
+ファイルは書き換えない。</code></pre>
+<p>「AI に届く形」の下に「ツール：list_files, read_file。モデル：親と同じ。」と出たら、<span class="button">保存</span> を押して閉じます。</p>
+</div>
+
+<div class="step">
+<h3>STEP 3　任せる様子を見る</h3>
+<p class="why">親が説明を読んで相手を選び、task を書いて任せる流れを、部屋とチャットで追います。</p>
+<p>「作業フォルダ」で、レッスン1で作った <code>weather</code> を選びます（ほかのアプリを作ったフォルダでもかまいません）。「explainer に、このフォルダのファイルが何をしているか説明してもらって」と送ります。</p>
+<p>隣の席のロボットが起きて、吹き出しに explainer の名前とステップの数が出ます。チャットの「サブエージェント「explainer」に任せました：」のあとに、親が task に書いた文が出ます。親がどこまで詳しく書いたかを読んでください。報告が戻ると、親はそれを読んで、あなたへの返事を書きます。</p>
+</div>
+
+<div class="step">
+<h3>STEP 4　2つのコンテキストを比べる</h3>
+<p class="why">サブエージェントが読んだものが、親のコンテキストに入っていないことを、自分の目で確かめます。</p>
+<p>隣の席のロボットを押します。説明欄に、サブエージェントが最後にモデルへ送ったコンテキストが出ます。「AI に送っている中身」を開くと、「サブエージェント explainer の指示」と、親が書いた task（名前は「人の指示」）と、読んだファイルの中身（「ツールの結果（read_file）」）が入っています。</p>
+<figure><img src="img/08-sub.png" alt="サブエージェントの説明欄。内訳の帯に、基本ルール、AGENTS.md、サブエージェントの指示、ツールの定義、人の指示、AI の返事、ツールの結果が並ぶ。下に報告と任された仕事" loading="lazy">
+<figcaption>checker に任せたあとで隣の席のロボットを押した説明欄。「人の指示」の中身は、親が書いた task です。写真の数値は例です。</figcaption></figure>
+<p>次に、資料の束を押します。こちらは親のコンテキストです。「ツールの結果（delegate）」には報告の文だけが入っていて、explainer が読んだファイルの中身はありません。2つの合計のトークン数も比べてください。</p>
+</div>
+
+<h2>ほかのエージェントでは</h2>
+<p><strong>Claude Code、Codex、Gemini CLI にも、サブエージェントがあります。</strong>どれも、サブエージェントは自分のコンテキストで作業し、結果を親に返します。名前のあるサブエージェントは、Claude Code では <code>.claude/agents/</code>、Gemini CLI では <code>.gemini/agents/</code> に Markdown のファイルで置きます。Codex では <code>.codex/agents/</code> に TOML（設定を書くための書き方の1つ）のファイルで置きます。</p>
+<p>Rudinex のファイルの形は、Claude Code のサブエージェントと同じです。Claude Code のファイルを <code>workspace/agents/</code> に置けば、そのまま使えます。ツールの名前は読み替えます（Read は read_file、Bash は run_command、など）。Rudinex にないツールと、選べないモデルは使いません。</p>
+
+<h2>確かめよう</h2>
+<p>1. サブエージェントに任せると、親のコンテキストが膨らまないのはなぜですか。</p>
+<details class="answer"><summary>答え</summary>
+<p>親の会話に入るのは、サブエージェントの最後の返事（報告）だけだからです。サブエージェントが読んだファイルやツールの結果は、サブエージェントのコンテキストにだけ入り、親には渡りません。</p>
+</details>
+<p>2. 親が task に「さっきのファイルを直して」とだけ書いて任せました。何が困りますか。</p>
+<details class="answer"><summary>答え</summary>
+<p>サブエージェントは親の会話を見られないので、「さっきのファイル」がどれか分かりません。task には、ファイルの名前や直したいことなど、要ることを全部書く必要があります。</p>
+</details>
+<p>3. explainer に write_file を渡さなかったのは、なぜよいのですか。</p>
+<details class="answer"><summary>答え</summary>
+<p>説明する係には、ファイルを書く必要がないからです。渡していないツールは使えないので、説明のつもりでファイルを書き換えてしまうことがありません。checker も同じ考えで、直すのは親の仕事にしています。</p>
+</details>
+
+<div class="more">
+<h3>もう一歩</h3>
+<p><span class="button">サブエージェント</span> で explainer を開き、「モデル」を親と違うモデル（たとえば <code>gemini-3.5-flash-lite</code>）にして保存します。STEP 3 と同じ頼みごとをして、「うちサブエージェント」の料金を比べます。読んで説明するだけの仕事なら安いモデルで足りるかを、報告の中身で確かめてください。</p>
+</div>
+
+<p class="code-link">コードで確かめたい人へ：コード編（準備中）では、親がサブエージェントに任せるところと、サブエージェントのファイルを読むところを Rudinex のソースコードで読みます。</p>
+
+<nav class="pager">
+  <a rel="prev" href="07-skills.html">← 前へ：7 スキル</a>
+  <a class="next" rel="next" href="09-mcp.html">次へ：9 MCP →</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

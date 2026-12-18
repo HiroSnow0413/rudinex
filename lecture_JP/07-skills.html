@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>レッスン7 スキル | Rudinex で学ぶ AI エージェント</title>
+<link rel="icon" href="../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="index.html"><img src="../rudinex/web/img/logo.png" alt="">Rudinex で学ぶ AI エージェント</a>
+  <a rel="index" href="index.html">目次</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">レッスン 7</p>
+<h1>スキル</h1>
+
+<p class="lead"><strong>スキルは、作業の手順を書いたファイルです。AI がふだん読むのは、スキルごとの名前と説明の1行だけです。手順の本文は、AI が要ると決めたときにだけ読み込みます。</strong>だから、スキルを増やしても、コンテキストは1つにつき1行ずつしか厚くなりません。</p>
+
+<div class="term">
+<h3>スキルとは</h3>
+<p><strong>スキル（skill）は、AI に渡す作業の手順を、1つのフォルダにまとめたものです。</strong>英語の skill は「技能」のことです。フォルダの中の SKILL.md というファイルに、名前と説明と手順を書きます。</p>
+<p>本棚の料理の本にたとえられます。背表紙を見れば、何の本かが分かります。料理をするときは、今日の料理に要る1冊だけを開きます。</p>
+<p>レッスン3で見たとおり、コンテキストに入れたものは毎回モデルに送られ、そのたびに料金がかかります。メモリ（レッスン6）は、毎回まるごと送りました。スキルは、ふだん1行だけを送り、本文は use_skill というツールで読み込んだときにだけ送ります。初めは目次だけを見せて、要るところだけを開くこのやり方を、段階的開示（progressive disclosure）と呼びます。</p>
+</div>
+
+<h2>SKILL.md に書くこと</h2>
+<p><strong>AI は説明を読んで、そのスキルを使うかを決めます。だから説明には、何のために、いつ使うのかを書きます。</strong>本文は、読み込まれる前の AI には見えません。</p>
+<div class="table">
+<table>
+  <tr><th>部分</th><th>書くこと</th><th>AI に届くとき</th></tr>
+  <tr><td>名前（name）</td><td>英小文字、数字、ハイフン。フォルダの名前になる（例：plan）</td><td>毎回（スキルの一覧の1行）</td></tr>
+  <tr><td>説明（description）</td><td>何のためのスキルで、どんな頼みごとのときに使うか</td><td>毎回（スキルの一覧の1行）</td></tr>
+  <tr><td>本文</td><td>手順（Markdown）</td><td>AI が use_skill で読み込んだときだけ</td></tr>
+</table>
+</div>
+<p>フォルダには、資料のファイルも置けます。AI は use_skill の file で、その資料も読めます。書き換えはできません。</p>
+
+<h2>部屋で見る</h2>
+<p><strong>本棚がスキルです。AI がスキルを読み込むと、そのスキルのアイコンが本棚から机へ飛びます。</strong></p>
+<figure><img src="img/07-skill-fly.jpg" alt="本棚の上に「weather-app」を読み込み の吹き出し。黄色い本のアイコンが本棚から机へ飛んでいる。チャットに、スキルを読み込んだ行が出ている" loading="lazy">
+<figcaption>「お天気アプリを作って」と送った直後。weather-app のアイコン（黄色い本）が本棚から机へ飛んでいます。写真の数値は例です。</figcaption></figure>
+<p>Rudinex には、サンプルのスキルが4つ入っています。読み込んだときに飛ぶのは、次のアイコンです。</p>
+<div class="poses">
+  <figure><img src="../rudinex/web/img/icons/scroll.png" alt="巻物"><figcaption>plan：作り始める前の軽い計画</figcaption></figure>
+  <figure><img src="../rudinex/web/img/icons/book-blue.png" alt="青い本"><figcaption>commit-message：git のコミットメッセージ（変更を記録するときに付ける説明）の書き方</figcaption></figure>
+  <figure><img src="../rudinex/web/img/icons/book-yellow.png" alt="黄色い本"><figcaption>weather-app：お天気アプリの作り方</figcaption></figure>
+  <figure><img src="../rudinex/web/img/icons/book-green.png" alt="緑の本"><figcaption>todo-app：ToDo アプリの作り方</figcaption></figure>
+</div>
+<p>本棚を押すと、説明欄に、AI に毎回渡しているスキルの一覧と、この会話で読み込んだスキル（名前と文字数）が出ます。<span class="button">スキルを編集する</span> を押すと、編集画面が開きます。</p>
+<p>読み込んだときは、チャットに「スキル「plan」を読み込みました（〇〇 文字がコンテキストに増えます）」のように出ます。資料の束を押すと、コンテキストの内訳に、黄色の「読み込んだスキル」が足されています。</p>
+
+<h2>やってみる</h2>
+
+<div class="step">
+<h3>STEP 1　本棚で、AI に毎回届く一覧を見る</h3>
+<p class="why">本文を読み込む前の AI が知っているのは、名前と説明だけだと確かめます。</p>
+<p>本棚を押します。「使えるスキル（必要になったら use_skill で本文を読み込むこと）:」のあとに、4つのスキルが1行ずつ並んでいます。指示のたびに AI に届くスキルの情報は、これで全部です。何も出ていなければ、何か1つ指示を送ってから、もう一度押します。</p>
+</div>
+
+<div class="step">
+<h3>STEP 2　plan が読み込まれる様子を見る</h3>
+<p class="why">説明に合う頼みごとをすると、AI が自分で本文を読み込み、その手順どおりに動くことを見ます。</p>
+<p>チャットの上の「作業フォルダ」で「＋ 新しいフォルダ…」を選び、<code>books</code> というフォルダを作ります。「読書の記録アプリを作って」と送ります。</p>
+<p>plan の説明には「新しいアプリや機能を作り始める前に使う」と書いてあります。AI はこれを読んで、plan を読み込みます。巻物のアイコンが本棚から机へ飛び、チャットに読み込んだ文字数が出ます。読み込まれなかったときは、「計画して」と書き足して送り直します。</p>
+<p>AI は計画を見せて、そこで止まります。「聞きたいこと」（あなたにしか分からないこと。2つまで）と、「私が決めたこと」（AI が理由を付けて決めたこと）が分かれていることを確かめてください。plan の本文に、そう書く手順があるからです。TODO.md を書く承認が出たら、<span class="button">許可する</span> を押します（TODO.md はレッスン10で扱います）。</p>
+</div>
+
+<div class="step">
+<h3>STEP 3　「おまかせ」と、決めたことを1つ変えたときを比べる</h3>
+<p class="why">作り始める前に決めたことを直せば、作り直さずに済むことを確かめます。plan の手順は、そのために人と AI の分担を分けています。</p>
+<p><code>books</code> では「おまかせ」と送ります。AI は、おすすめのほうで作り始めます。ファイルを書くたびに承認を求めるので、<span class="button">許可する</span> で進めます。</p>
+<p>次に、新しいフォルダ <code>books2</code> を作り、同じ「読書の記録アプリを作って」を送ります。計画が出たら、「聞きたいこと」への答え（例：<code>1A</code>）のあとに、「私が決めたこと」から1つ選んで「ただし、〇〇は△△にして」と続けて送ります。聞きたいことが「ありません」なら、「〇〇は△△にして」だけを送ります。</p>
+<p>できた2つのアプリを、チャットの <span class="button">開く</span> でブラウザに出して比べます。作り終えたときに AI が「計画から変えたところ」を伝えるのも、plan の手順です。</p>
+</div>
+
+<div class="step">
+<h3>STEP 4　自分のスキルを作る</h3>
+<p class="why">説明が「いつ読み込むか」を決め、本文が「どう動くか」を決めることを、自分の書いたスキルで確かめます。</p>
+<p>画面の上の <span class="button">スキル</span> を押し、<span class="button">＋ 新しく作る</span> を押します。名前に <code>haiku</code>、説明に「俳句を作るときに使う。俳句を頼まれたら、必ず読み込む」と書きます。本文には、次のように書きます。</p>
+<pre><code>1. 季語を1つ選ぶ。
+2. 五七五で書く。
+3. 俳句の下に「季語：〇〇（季節）」と1行で添える。</code></pre>
+<p>書いている間、「AI に届く形」の欄に「- haiku: 俳句を作るときに使う。…」の1行が出ます。その下には「本文（〇〇 文字）は、AI が use_skill で読み込んだときだけ届きます。」と出ます。<span class="button">保存</span> を押して閉じます。</p>
+<p>「秋の俳句を1つ作って」と送ります。本棚から机へ本のアイコンが飛び、返事の最後に季語の行が付けば、本文の手順が効いています。読み込まれなかったときは、説明を書き直して、もう一度送ります。</p>
+</div>
+
+<h2>ほかのエージェントでは</h2>
+<p><strong>Claude Code、Codex、Gemini CLI も、同じ SKILL.md の形のスキルを読みます。</strong>この形は Agent Skills という公開された決まり（<a href="https://agentskills.io">agentskills.io</a>）で、Rudinex もこれに合わせています。ふだんは名前と説明だけを持ち、使うと決めたときに本文を読むところも同じです。</p>
+<p>そのため、ほかのエージェント用に作られたスキルのフォルダを <code>workspace/skills/</code> に置けば、Rudinex でも使えます。人から借りたスキルは、置く前に中身を読んでください。本文は、AI が従う手順になります。</p>
+
+<h2>確かめよう</h2>
+<p>1. スキルを10個に増やしても、コンテキストがあまり厚くならないのはなぜですか。</p>
+<details class="answer"><summary>答え</summary>
+<p>ふだん AI に届くのは、スキルごとの名前と説明の1行だけだからです。本文は、AI が use_skill で読み込んだときだけ、そのスキルの分が増えます。</p>
+</details>
+<p>2. 自分で作ったスキルが、頼んでも読み込まれません。まずどこを直しますか。</p>
+<details class="answer"><summary>答え</summary>
+<p>説明です。AI は説明だけを読んで、使うかどうかを決めます。何のためのスキルで、どんな頼みごとのときに使うのかを、はっきり書きます。本文をいくら直しても、読み込む前の AI には見えません。</p>
+</details>
+<p>3. AI が <code>skills/</code> の中にファイルを書こうとすると、［全て許可］の間も承認を聞かれます。なぜですか。</p>
+<details class="answer"><summary>答え</summary>
+<p>スキルは、AI があとで手順として読み、従うものだからです。ツールの結果に紛れた指示で AI がスキルを書き換えると、次の会話からも AI の動きが変わってしまいます。そのため柵（レッスン4）は、<code>skills/</code> への書き込みを危ないものとして、毎回あなたに確かめます。</p>
+</details>
+
+<div class="more">
+<h3>もう一歩</h3>
+<p>haiku の説明を「メモ」の2文字だけに書き換えて保存します。<span class="button">会話をリセット</span> を押してから（前の会話に本文が残っているため）、もう一度「秋の俳句を1つ作って」と送ります。読み込まれるか、返事に季語の行が付くかを比べてください。説明が、スキルの入り口になっていることが分かります。</p>
+</div>
+
+<p class="code-link">コードで確かめたい人へ：コード編（準備中）では、スキルの一覧を作るところと、use_skill で本文を読み込むところを Rudinex のソースコードで読みます。</p>
+
+<nav class="pager">
+  <a rel="prev" href="06-memory.html">← 前へ：6 メモリ</a>
+  <a class="next" rel="next" href="08-subagents.html">次へ：8 サブエージェント →</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

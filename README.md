@@ -8,6 +8,8 @@ An AI coding agent for learning, which you can use while watching what goes on i
 
 (The screen is an example.)
 
+**Lessons**: learn the parts of an AI agent one at a time while running Rudinex. → [Learn AI agents with Rudinex](https://hirosnow0413.github.io/rudinex/lecture_JP/) (in Japanese for now; the English version is in progress. No Python needed.)
+
 ## What is Rudinex
 
 AI coding agents such as Claude Code and Antigravity are handy, but you cannot see what happens inside them.
@@ -201,7 +203,7 @@ uv run rudinex                   # with pip: rudinex
 
 With pip, every time you open a new terminal, type the `activate` from step 2 (`Activate.ps1` on Windows), then type `rudinex`.
 
-Whichever folder you start it from, it uses the `.env` and `workspace/` in the rudinex folder. If another program is using port 8765, write something like `RUDINEX_PORT=8766` in `.env`, or start it with `uv run rudinex --port 8766`. A browser opens and the room appears. If it does not open, paste the URL shown in the terminal (the one ending in `?token=`) into the browser. Once it is open, the part from `?token=` on is removed from the URL. To open it in another tab, use the URL from the terminal again. To quit, press Ctrl+C in the terminal.
+Whichever folder you start it from, it uses the `.env` and `workspace/` in the rudinex folder. If another program is using port 8765, write something like `RUDINEX_PORT=8766` in `.env`, or start it with `uv run rudinex --port 8766`. A browser opens and the room appears. If it does not open, paste the URL shown in the terminal (the one with `?token=…` in it) into the browser. Once it is open, the part from `?token=` on is removed from the URL. To open it in another tab, use the URL from the terminal again. To quit, press Ctrl+C in the terminal.
 
 To check that it works, write "Hello. Reply in one sentence." in the box at the bottom right and press [Send]. If a reply appears with the tokens and cost used for this request below it, you are ready.
 

@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>レッスン2 ツール | Rudinex で学ぶ AI エージェント</title>
+<link rel="icon" href="../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="index.html"><img src="../rudinex/web/img/logo.png" alt="">Rudinex で学ぶ AI エージェント</a>
+  <a rel="index" href="index.html">目次</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">レッスン 2</p>
+<h1>ツール</h1>
+
+<p class="lead"><strong>モデルは、自分ではファイルに触れません。「このツールを、この引数で使いたい」と返事をするだけで、実際にファイルを読み書きするのは Rudinex です。</strong>モデルが使えるツールは、Rudinex が渡すツールの定義で決まります。</p>
+
+<div class="term">
+<h3>ツールとは</h3>
+<p><strong>ツール（tool）は、AI がファイルを読んだり書いたり、コマンドを実行したりするための機能です。</strong>tool は英語で「工具」のことです。</p>
+<p>電話で料理を教える人を思い浮かべてください。教える人は台所に手が届かないので、「冷蔵庫から卵を2つ出して」と頼みます。台所にいる人が卵を出して、「出したよ。1つ割れてた」と答えます。モデルは電話の向こうの教える人で、台所にいる人が Rudinex です。</p>
+<p>モデルが返す「このツールを、この引数で使いたい」という返事を、<strong>ツール呼び出し</strong>（tool call）と呼びます。API の資料では function calling（関数呼び出し）とも書かれます。<strong>引数</strong>（ひきすう）は、ツールに渡す値のことです。ファイルを読むツールなら、読むファイルの場所が引数です。</p>
+<p>レッスン1のループの図で「② Rudinex がツールを動かす」と書いたところを、このレッスンでくわしく見ます。</p>
+</div>
+
+<h2>ツール呼び出しの1往復</h2>
+<p><strong>モデルが返すのは、ツールの名前と引数だけです。ツールを動かし、結果をモデルに返すのは Rudinex の仕事です。</strong></p>
+
+<figure>
+<svg class="flow" viewBox="0 0 650 220" role="img" aria-labelledby="call-title">
+  <title id="call-title">ツール呼び出しの図。モデルが Rudinex に「read_file を、path は index.html で」というツール呼び出しを返す。Rudinex がファイルを読み、その中身をツールの結果としてモデルに返す。</title>
+  <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#26355e"/></marker></defs>
+  <text x="205" y="38" text-anchor="middle">① ツール呼び出し</text>
+  <text class="small" x="205" y="60" text-anchor="middle">read_file（path: index.html）</text>
+  <text x="445" y="38" text-anchor="middle">② 動かす</text>
+  <rect class="box end" x="10" y="80" width="150" height="60"/>
+  <text x="85" y="115" text-anchor="middle">モデル</text>
+  <rect class="box" x="250" y="80" width="150" height="60"/>
+  <text x="325" y="115" text-anchor="middle">Rudinex</text>
+  <rect class="box end" x="490" y="80" width="150" height="60"/>
+  <text x="565" y="115" text-anchor="middle">作業フォルダ</text>
+  <line class="line" x1="160" y1="95" x2="248" y2="95" marker-end="url(#arrow)"/>
+  <line class="line" x1="400" y1="95" x2="488" y2="95" marker-end="url(#arrow)"/>
+  <line class="line back" x1="490" y1="125" x2="402" y2="125" marker-end="url(#arrow)"/>
+  <line class="line back" x1="250" y1="125" x2="162" y2="125" marker-end="url(#arrow)"/>
+  <text x="205" y="175" text-anchor="middle">③ ツールの結果</text>
+  <text class="small" x="205" y="197" text-anchor="middle">ファイルの中身や、コマンドの出力</text>
+</svg>
+<figcaption>モデルがするのは①だけです。②と③は Rudinex がします。③を受け取ったら、次のステップでまたモデルを呼びます。</figcaption>
+</figure>
+
+<p>結果は、うまくいかなかったときも文で返します。たとえば読もうとしたファイルがなければ、「エラー: …」で始まる文がモデルに届きます。モデルはそれを読んで、別のファイルを探すなど、次の手を考えます。</p>
+
+<h2>ツールの定義</h2>
+<p><strong>モデルがどのツールを使えるかは、ツールの定義で決まります。</strong>ツールの定義は、ツールの名前、説明、引数を書いたものです。Rudinex は、ステップごとに会話といっしょにモデルへ送ります。</p>
+<p>モデルは説明を読んで、どのツールを使うかを決めます。定義に書いていないツールは、モデルにとって無いのと同じです。もしモデルが渡していないツールを呼んでも、Rudinex は動かさず、「エラー: 〇〇 は、渡されていないツールなので使えません。」を結果として返します。</p>
+<p>Rudinex には、最初から9つのツールがあります。ファイルとコマンドを扱う6つ（list_files、search_files、read_file、edit_file、write_file、run_command）は、下の「部屋で見る」で紹介します。残りの3つは、あとのレッスンで扱います（memory はレッスン6、use_skill はレッスン7、delegate はレッスン8）。</p>
+
+<h2>書き込みとコマンドの承認</h2>
+<p><strong>ファイルを書くツールと、コマンドを実行するツールは、動かす前にあなたの承認を待ちます。</strong>読むだけのツール（list_files、search_files、read_file）は、確かめずに動かします。</p>
+<p>AI がファイルを書こうとすると、ロボットが手を挙げ、頭の上の吹き出しとチャットに「このファイルを書き換えていい？」（新しいファイルなら「このファイルを作っていい？」）のカードが出ます。「変更を見る」を開くと、どの行がどう変わるか（差分）が読めます。読んでから <span class="button">許可する</span> か <span class="button">拒否する</span> を押します。コマンドなら「このコマンドを実行していい？」と、実行するコマンドが出ます。</p>
+<figure><img src="img/02-diff.png" alt="「このファイルを書き換えていい？」のカード。app.js の差分で、赤い行が1行、緑の行が1行ある。下に許可する、拒否する、全て許可のボタン" loading="lazy">
+<figcaption>「変更を見る」を開いたカード（app.js の1行を書き換える例）。赤が消える行、緑が足す行です。</figcaption></figure>
+<p>拒否すると、「ユーザーが書き込みを拒否しました。」という文が、ツールの結果としてモデルに返ります。承認の仕組みと、それでも防げないことは、レッスン4でくわしく見ます。</p>
+
+<h2>部屋で見る</h2>
+<p><strong>AI がツールを使うと、道具箱のふたが開き、そのツールのアイコンがロボットの手へ飛びます。</strong>ロボットの頭の上の吹き出しには、ツールの名前が出ます。</p>
+<div class="poses">
+  <figure><img src="../rudinex/web/img/room/toolbox_closed.png" alt="ふたの閉じた道具箱"><figcaption>ふだん</figcaption></figure>
+  <figure><img src="../rudinex/web/img/room/toolbox_open.png" alt="ふたの開いた道具箱"><figcaption>ツールを使っている</figcaption></figure>
+</div>
+<p>飛ぶアイコンで、どのツールかが分かります。</p>
+<div class="poses">
+  <figure><img src="../rudinex/web/img/icons/folder.png" alt="フォルダの絵"><figcaption>list_files<br>ファイルの一覧を見る</figcaption></figure>
+  <figure><img src="../rudinex/web/img/icons/magnifier.png" alt="虫めがね"><figcaption>search_files<br>ファイルの中身を探す</figcaption></figure>
+  <figure><img src="../rudinex/web/img/icons/scroll.png" alt="巻物"><figcaption>read_file<br>ファイルを読む</figcaption></figure>
+  <figure><img src="../rudinex/web/img/icons/scissors.png" alt="はさみ"><figcaption>edit_file<br>ファイルの一部を書き換える</figcaption></figure>
+  <figure><img src="../rudinex/web/img/icons/pencil.png" alt="鉛筆"><figcaption>write_file<br>ファイルを丸ごと書く</figcaption></figure>
+  <figure><img src="../rudinex/web/img/icons/terminal.png" alt="ターミナルの画面"><figcaption>run_command<br>コマンドを実行する</figcaption></figure>
+</div>
+<p>チャットには、歯車の印の付いた「ツールを使う：read_file（index.html）」のような行が出ます。道具箱を押すと、説明欄に <span class="button">ツールを編集する</span> のボタンと、ツールの上限（結果の長さなど）と、使ったツールの記録が新しい順に出ます。記録を開くと、Rudinex がモデルに返したツールの結果が読めます。</p>
+<figure><img src="img/02-tool-room.jpg" alt="ファイルの一覧を頼んだ直後の部屋。道具箱のふたが開き、ロボットがスパナを持ち、フォルダのアイコンが机のそばを飛んでいる。上の札に list_files と出ている" loading="lazy">
+<figcaption>「このフォルダのファイルを読んで…」と頼んだ直後。list_files のアイコン（フォルダ）が、道具箱からロボットへ飛んでいます。写真の数値は例です。</figcaption></figure>
+<figure><img src="img/02-toolbox.png" alt="道具箱の説明欄。ツールを編集するボタン、ツールの上限の一覧、いちばん下に使ったツールの記録（read_file と list_files）が並ぶ" loading="lazy">
+<figcaption>道具箱を押した説明欄。いちばん下が、この会話で使ったツールの記録です。</figcaption></figure>
+
+<h2>やってみる</h2>
+
+<div class="step">
+<h3>STEP 1　ツール呼び出しを見る</h3>
+<p class="why">モデルが返すのはツールの名前と引数だけで、結果は Rudinex が返していることを確かめます。</p>
+<p>チャットの上の「作業フォルダ」で、レッスン1で作った <code>weather</code> を選びます。「このフォルダのファイルを読んで、どんなアプリか1文で教えて」と送ります。</p>
+<p>AI はたいてい、先に list_files（フォルダの絵）でファイルの一覧を見て、次に read_file（巻物）でファイルを読みます。チャットの歯車の行で、使ったツールと、どのファイルを読んだかを追ってください。</p>
+<p>終わったら道具箱を押します。記録に <code>read_file({"path":"index.html"})</code> のような行が並びます。これがツール呼び出しの中身で、<code>path</code> が引数です。<code>{ }</code> の中は JSON という、データを書く決まった形で、「名前: 値」を並べます。行を開くと、Rudinex がモデルに返したファイルの中身が出ます。</p>
+</div>
+
+<div class="step">
+<h3>STEP 2　1か所だけ直してもらう</h3>
+<p class="why">ファイルの一部だけを書き換える edit_file と、書き込みの承認の流れを見ます。</p>
+<p>同じ <code>weather</code> で、「画面の見出しを『きょうの天気』に変えて」と送ります。AI は edit_file を使います（その前に、read_file で今の中身を読み直すこともあります）。はさみのアイコンが飛び、チャットに「ツールを使う：edit_file（index.html の一部）」のような行が出ます。</p>
+<p>ロボットが手を挙げたら、カードの「変更を見る」を開きます。赤い行が消える行、緑の行が足す行です。1行だけ変わっていることを確かめて、<span class="button">許可する</span> を押します。</p>
+<p>書き終わると、チャットに「ファイルを書きました：…」と <span class="button">開く</span> が出ます。<span class="button">開く</span> でブラウザに出し、見出しが変わったことを確かめます。</p>
+<p>AI が write_file（鉛筆）でファイルを丸ごと書き直すこともあります。そのときは、差分がどれだけ大きくなるかを見比べてください。</p>
+</div>
+
+<div class="step">
+<h3>STEP 3　読む範囲を決める</h3>
+<p class="why">必要なところだけを読むと、ツールの結果が短くなることを見ます。ツールの結果は、このあと毎回モデルに送る中身に積み重なります（レッスン3）。</p>
+<p>STEP 1 の list_files の結果から、50 行より長そうな <code>.js</code> か <code>.html</code> のファイルを1つ選びます。ここでは <code>app.js</code> とします。</p>
+<p>「app.js の 1〜50 行目だけ読んで、何をしているか教えて」と送ります。チャットに「ツールを使う：read_file（app.js の 1〜50 行目）」と出ます。範囲を決めて読んだ結果の最後には、「全 120 行のうち 1〜50 行目」のような行が付きます。</p>
+<p>続けて「app.js を全部読んで、何をしているか教えて」と送ります。</p>
+<p>終わったら机の上の資料の束を押し、「AI に送っている中身」に並ぶ2つの「ツールの結果（read_file）」を比べます。見出しのかっこの中の数が、その結果の文字数です。</p>
+</div>
+
+<div class="step">
+<h3>STEP 4　run_command をオフにする</h3>
+<p class="why">AI が使えるツールは、渡したツールの定義で決まることを確かめます。</p>
+<p>画面の上の <span class="button">ツール</span> を押します。左の一覧から run_command を選び、「AI に渡す」のチェックを外して <span class="button">保存</span> を押します。一覧の名前が「run_command（オフ）」になり、「AI に届く形」の下に「オフなので、AI にはこの定義が届きません（このツールを使えません）。」と出ます。<span class="button">閉じる</span> で閉じます。</p>
+<p>「＋ 新しいフォルダ…」で <code>sum</code> を作り、「1 から 100 までの合計を出す Python のファイルを作って、実行して答えを教えて」と送ります。AI はファイルを書けますが、実行はできません。返事で何と言うかを読んでください。</p>
+<p>次に、run_command の「AI に渡す」にチェックを入れて保存し、新しいフォルダ <code>sum2</code> で同じことを頼みます。今度は「このコマンドを実行していい？」のカードが出るはずです。</p>
+<p>ツールのオン・オフは <code>workspace/tools/builtin.json</code> に残り、起動し直しても戻りません。最後に run_command がオンになっていることを確かめておきます。</p>
+</div>
+
+<h2>ほかのエージェントでは</h2>
+<p><strong>Claude Code、Codex、Gemini CLI も、ツール呼び出しで動いています。</strong>OpenAI、Google、Anthropic の API には、どれもツールの定義を渡してツール呼び出しを受け取る仕組みがあり、function calling や tool use と呼ばれています。</p>
+<p>ツールの名前は、エージェントごとに違います。Claude Code の Read、Edit、Bash は、Rudinex の read_file、edit_file、run_command にあたります。Rudinex の edit_file は、Claude Code の Edit と同じ「この文字を、この文字に置き換える」の形です。Gemini CLI には read_file、write_file、run_shell_command という名前のツールがあります。</p>
+<p>ファイルの書き込みやコマンドの実行の前に人に確かめる仕組みも、3つとも持っています。どこまで確かめるかは、設定で変えられます。</p>
+
+<h2>確かめよう</h2>
+<p>1. モデルが「read_file を、path は index.html で使いたい」と返しました。ファイルを実際に読むのは誰ですか。</p>
+<details class="answer"><summary>答え</summary>
+<p>Rudinex です。モデルはツール呼び出しを返しただけです。Rudinex がファイルを読み、その中身をツールの結果としてモデルに返します。</p>
+</details>
+<p>2. ［ツール］で run_command をオフにすると、AI がコマンドを使えなくなるのはなぜですか。</p>
+<details class="answer"><summary>答え</summary>
+<p>run_command の定義がモデルに届かなくなり、モデルはそのツールがあることを知らないからです。それでもモデルが run_command を呼んだときは、Rudinex が動かさずに「渡されていないツールなので使えません」とエラーを返します。</p>
+</details>
+<p>3. 1行だけ直すとき、write_file より edit_file がよいのはなぜですか。</p>
+<details class="answer"><summary>答え</summary>
+<p>write_file はファイルの全文を書き直すので、AI の返事が長くなって料金が上がり、関係のない行を書きまちがえることもあります。edit_file は変える部分だけを書くので、返事が短く、承認のときの差分も小さくて読みやすくなります。</p>
+</details>
+
+<div class="more">
+<h3>もう一歩</h3>
+<p>自分でツールを作ります。画面の上の <span class="button">ツール</span> を押し、<span class="button">＋ 新しく作る</span> を押して、次のように書きます。</p>
+<ul>
+  <li>名前：<code>count-lines</code></li>
+  <li>説明：ファイルの行数を数える。</li>
+  <li>引数：<code>path: 数えるファイル</code></li>
+  <li>コマンドのテンプレート：<code>wc -l {path}</code></li>
+</ul>
+<p>書いている間に、「AI に届く形」の中身が変わっていきます。これが、モデルに届くツールの定義です。<span class="button">保存</span> を押したら、<code>weather</code> で「index.html は何行ある？」と送ります。AI が count-lines を選ぶと、「このコマンドを実行していい？」のカードに、ツールの名前と、<code>{path}</code> を AI の渡した値に置き換えたコマンドが出ます。</p>
+<p>Windows には <code>wc</code> がないので、AI に「エラー: wc というプログラムが見つかりません。」が返ります。そのエラーを読んだ AI が次にどうするかを見てください。</p>
+</div>
+
+<p class="code-link">コードで確かめたい人へ：コード編（準備中）では、ツールの定義と、ツール呼び出しを受けてツールを動かすところを、Rudinex のソースコードで読みます。</p>
+
+<nav class="pager">
+  <a rel="prev" href="01-agent-loop.html">← 前へ：1 エージェントループ</a>
+  <a class="next" rel="next" href="03-context.html">次へ：3 コンテキスト →</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

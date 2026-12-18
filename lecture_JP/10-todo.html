@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>レッスン10 計画（TODO.md） | Rudinex で学ぶ AI エージェント</title>
+<link rel="icon" href="../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="index.html"><img src="../rudinex/web/img/logo.png" alt="">Rudinex で学ぶ AI エージェント</a>
+  <a rel="index" href="index.html">目次</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">レッスン 10</p>
+<h1>計画（TODO.md）</h1>
+
+<p class="lead"><strong>いくつもの手順がある作業では、AI は計画を <code>TODO.md</code> というファイルに書き、終わった手順にチェックを入れていきます。</strong>チャットは作業が進むと流れていきますが、ファイルは残ります。どこまで進んだかが、人にも AI にも、いつでも分かります。</p>
+
+<div class="term">
+<h3>TODO.md とは</h3>
+<p><strong><code>TODO.md</code> は、やること（to do）を1行に1つずつ並べたチェックリストのファイルです。</strong>まだの手順は <code>- [ ] 手順</code>、終わった手順は <code>- [x] 手順</code> と書きます。この書き方は Markdown のチェックリストで、GitHub などでもチェックボックスとして表示されます。</p>
+<p>料理のレシピに、終わった手順へ鉛筆でチェックを入れるのと同じです。途中で手を止めても、チェックを見れば続きから始められます。</p>
+<p>レッスン5のコンパクトでは、会話が要約されて細かいところが消えました。会話をリセットすれば、全部消えます。計画を会話の外のファイルに置いておけば、どちらのあとでも残ります。</p>
+</div>
+
+<h2>AI に計画を書かせる仕組み</h2>
+<p><strong>Rudinex は、毎回送る基本ルール（システムプロンプト）で、計画を TODO.md に書くように AI に頼んでいます。</strong>実際に送っている文はこれです。</p>
+<blockquote class="note"><p>いくつもの手順がある作業では、作業フォルダの TODO.md に計画を「- [ ] 手順」の形で書き、終わった手順を「- [x]」にしてください。続きを頼まれたら、まず TODO.md を読んでください。</p></blockquote>
+<p>「いくつもの手順がある作業では」と書いてあるので、1か所だけの小さな直しでは TODO.md を作りません。作りすぎると、かえって散らかるからです。</p>
+<p>スキルの plan（レッスン7）も、作る順番を TODO.md に書き、チャットにも計画を見せて止まるように書いてあります。返事をすると作り始め、1つ終えるたびに <code>- [x]</code> にします。</p>
+<p>TODO.md の中身を、Rudinex が毎回 AI に送ることはしません。AI が読む必要があると判断したときに、read_file で読みます。読んだ分だけコンテキストに入ります。</p>
+
+<h2>部屋で見る</h2>
+<p><strong>ロボットの頭の上の壁にある板が、TODO.md です。</strong>札には「TODO 2/3」のように、済んだ項目の数と全部の数が出ます。TODO.md がないときは「TODO」とだけ出て、板が薄くなります。TODO.md が変わると、板が光ります。</p>
+<figure><img src="img/10-todo-room.jpg" alt="部屋の画面。ロボットの頭の上の板が光り、札に TODO 1/3 と出ている。チャットには、TODO.md を書き換える承認のカードが並んでいる" loading="lazy">
+<figcaption>1つ目の手順を終えて TODO.md にチェックを入れ、次の手順を考えているところ。TODO.md が変わったので、板が光っている。写真の数値は例です。</figcaption></figure>
+<p>板を押すと、説明欄に中身がチェックボックスの形で出ます。<span class="button">開く</span> を押すと、Finder（Windows はエクスプローラー）で TODO.md の場所が開きます。</p>
+<figure><img src="img/10-todo.png" alt="TODO の説明欄。メモアプリの3つの手順がチェックボックスで並び、1つ目にチェックが入っている。下に 1 / 3 項目が済み と出ている" loading="lazy">
+<figcaption>板を押して <span class="button">大きく見る</span> を押した画面。</figcaption></figure>
+
+<h2>やってみる</h2>
+
+<div class="step">
+<h3>STEP 1　TODO.md がないときの板を見る</h3>
+<p class="why">板が、作業フォルダのどのファイルを見ているかを知ります。</p>
+<p>作業フォルダで「＋ 新しいフォルダ…」を選び、<code>memo</code> というフォルダを作ります。板を押すと、「作業フォルダに、まだ TODO.md がありません。作り方は2つです。」と出て、AI に頼む方法と、自分で書く方法が並びます。</p>
+</div>
+
+<div class="step">
+<h3>STEP 2　AI に計画を書かせる</h3>
+<p class="why">計画が、チャットとファイルの両方に出ることを見ます。</p>
+<p>「メモアプリを作って」と送ります。plan のスキルが読み込まれ、AI が TODO.md を書こうとします。承認のカードの「変更を見る」で、書こうとしている計画を読めます。<span class="button">許可する</span> を押すと、チャットに計画が出て、AI はそこで止まります。板の札は「TODO 0/3」のようになります。</p>
+<p>plan が読み込まれず、AI が計画を見せずに作り始めたら、画面の上の <span class="button">停止</span> を押し、「計画してから作って」と送り直します。</p>
+</div>
+
+<div class="step">
+<h3>STEP 3　進み具合を板で追う</h3>
+<p class="why">チャットを読まなくても、進み具合が分かることを確かめます。</p>
+<p>「おまかせで進めて」と送ります。AI がファイルを作るたびに、TODO.md の項目が <code>- [x]</code> になり、札の数が増えていきます。チャットを上へ戻らずに、板だけを見て進み具合を追ってみてください。</p>
+</div>
+
+<div class="step">
+<h3>STEP 4　会話を消しても、続きから進める</h3>
+<p class="why">計画が会話の外にあるので、会話が消えても続きができることを見ます。</p>
+<p>板の <span class="button">開く</span> で TODO.md の場所を開き、テキストエディット（Windows はメモ帳。<a href="00-setup.html#open-files">開き方</a>）で最後に <code>- [ ] 文字を大きくする</code> の1行を足して保存します。板を押すと、読み直して「3 / 4 項目が済み」のようになります。</p>
+<p>画面の上の <span class="button">会話をリセット</span> を押して、会話を消します。そのあと「続きをやって」と送ります。AI は最初に TODO.md を読み、残っている「文字を大きくする」に取りかかります。</p>
+</div>
+
+<h2>ほかのエージェントでは</h2>
+<p>Claude Code は、長い作業の手順を To-do リストにして画面に出し、終わった手順にチェックを入れていきます。Codex も、作業の計画を手順の一覧にして出します。どちらも、計画を会話の流れから分けて見せるための仕組みです。</p>
+<p>長い作業を AI に任せる人の多くは、計画や進み具合をファイル（<code>TODO.md</code>、<code>PLAN.md</code> など）に書かせています。会話がコンパクトされても、別の日に続きを頼んでも、ファイルを読めば同じところから始められるからです。</p>
+
+<h2>確かめよう</h2>
+<p>1. 計画をチャットに書くだけでなく、TODO.md というファイルにも書くのはなぜですか。</p>
+<details class="answer"><summary>答え</summary>
+<p>チャットは作業が進むと流れていき、会話はコンパクトで要約されたり、リセットで消えたりするからです。ファイルは残るので、人は進み具合をいつでも見られ、AI は続きを頼まれたときに読み直せます。</p>
+</details>
+<p>2. Rudinex は、TODO.md の中身を毎回 AI に送っていますか。</p>
+<details class="answer"><summary>答え</summary>
+<p>送っていません。基本ルールで「続きを頼まれたら、まず TODO.md を読んで」と頼んでいるだけです。AI が read_file で読んだときだけ、中身がコンテキストに入ります。</p>
+</details>
+<p>3. 「ボタンの色を青にして」と頼んだとき、AI は TODO.md を作りますか。</p>
+<details class="answer"><summary>答え</summary>
+<p>ふつうは作りません。基本ルールが「いくつもの手順がある作業では」と書いているからです。1か所の直しにまで計画を書くと、ファイルが散らかり、トークンも余分に使います。</p>
+</details>
+
+<div class="more">
+<h3>もう一歩</h3>
+<p>新しいフォルダに、自分で TODO.md を書いてから頼んでみます。たとえば「# 単語帳アプリ」の下に、作りたい手順を <code>- [ ]</code> で5つ書き、「TODO.md の順に作って」と送ります。人が書いた計画でも、AI が同じようにチェックを入れて進めるかを見てください。</p>
+</div>
+
+<p class="code-link">コードで確かめたい人へ：コード編（準備中）では、TODO.md を読み直して板に出す仕組みを Rudinex のソースコードで読みます。</p>
+
+<nav class="pager">
+  <a rel="prev" href="09-mcp.html">← 前へ：9 MCP</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

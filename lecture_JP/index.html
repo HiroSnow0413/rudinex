@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rudinex で学ぶ AI エージェント</title>
+<link rel="icon" href="../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="index.html"><img src="../rudinex/web/img/logo.png" alt="">Rudinex で学ぶ AI エージェント</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">目次</p>
+<h1>Rudinex で学ぶ AI エージェント</h1>
+
+<p class="lead"><strong>AI エージェントは、モデル（LLM）に部品をつないだものです。このコースでは、その部品を1つずつ、動かしながら学びます。</strong></p>
+
+<p>Claude Code、Codex、Gemini CLI のような AI エージェントは、ファイルを読み、コードを書き、コマンドを実行します。便利ですが、中で何が起きているかは見えません。Rudinex は、その中身を「ハーネスの部屋」として画面に出す、学ぶための AI エージェントです。指示を出すと、ロボットが考え、道具箱からツールを取り出し、資料の束が厚くなっていきます。</p>
+
+<div class="term">
+<h3>ハーネスとは</h3>
+<p><strong>モデルのまわりで、くり返しを回し、ツールを渡し、危ないことを止める仕組みの全体を、ハーネス（harness）と呼びます。</strong>英語の harness は、馬に付ける馬具のことです。力の強い馬も、馬具がなければ畑を耕せません。モデルも同じで、文を返すことしかできません。ハーネスがあって初めて、ファイルを書き、テストを動かす「エージェント」になります。</p>
+<p>Rudinex の部屋の物は、どれもハーネスの部品です。最後のレッスン12で、全部の部品がどうつながっているかをまとめます。</p>
+</div>
+
+<h2>進め方</h2>
+<ul>
+  <li>レッスン0から順に進めます。どのレッスンも、前のレッスンまでの知識だけで読めます。</li>
+  <li>Python が読めなくても最後まで進めます。コードで仕組みを確かめたい人のために、上級者向けの「コード編」を別に用意します。</li>
+  <li>各レッスンの「やってみる」は、Rudinex を動かして確かめる演習です。AI を呼ぶので、少し料金がかかります（料金の見方はレッスン0で説明します）。</li>
+</ul>
+
+<h2>基本編</h2>
+<ol class="lessons">
+  <li><span class="num">0</span><a href="00-setup.html">準備</a>
+    <p>Rudinex を自分の PC で動かし、AI から返事をもらう</p></li>
+  <li><span class="num">1</span><a href="01-agent-loop.html">エージェントループ</a>
+    <p>考える → ツールを使う → 結果を見る、のくり返し。いつ止まるか</p></li>
+  <li><span class="num">2</span><a href="02-tools.html">ツール</a>
+    <p>モデルは自分ではファイルを触れない。ツール呼び出しと、承認</p></li>
+  <li><span class="num">3</span><a href="03-context.html">コンテキスト</a>
+    <p>AI に毎回送っている中身のすべて。トークンと料金</p></li>
+  <li><span class="num">4</span><a href="04-guardrails.html">ガードレール</a>
+    <p>作業フォルダの外に出さない、秘密を読ませない、仕込まれた指示に気付く</p></li>
+  <li><span class="num">5</span><a href="05-compact.html">コンパクト</a>
+    <p>厚くなったコンテキストを要約して薄くする。何が残り、何が消えるか</p></li>
+  <li><span class="num">6</span><a href="06-memory.html">メモリ</a>
+    <p>会話が終わっても覚えておくこと</p></li>
+  <li><span class="num">7</span><a href="07-skills.html">スキル</a>
+    <p>作業の手順を、必要になったときだけ読み込む</p></li>
+  <li><span class="num">8</span><a href="08-subagents.html">サブエージェント</a>
+    <p>仕事を任せる相手。まっさらなコンテキストで作業し、報告だけを返す</p></li>
+  <li><span class="num">9</span><a href="09-mcp.html">MCP</a>
+    <p>ほかの人が作ったツールを、AI につなぐ</p></li>
+  <li><span class="num">10</span><a href="10-todo.html">計画（TODO.md）</a>
+    <p>長い作業の計画を、チャットから独立させて見えるようにする</p></li>
+  <li><span class="num">11</span><span class="soon">Evaluator（準備中）</span>
+    <p>テストで確かめ、合格するまで直させる</p></li>
+  <li><span class="num">12</span><span class="soon">これがハーネス（準備中）</span>
+    <p>全部の部品がどうつながっているか</p></li>
+</ol>
+
+<h2>コード編（上級者向け）</h2>
+<p>基本編の同じ番号の部品を、Rudinex のソースコード（Python）で確かめます。基本編を終えてから読むことをすすめます。（準備中）</p>
+
+<h2>ほかの言語</h2>
+<p>英語版は準備中です。Rudinex 本体の使い方は <a href="https://github.com/HiroSnow0413/rudinex/blob/main/README.ja.md">README</a> にあります。</p>
+</div>
+</main>
+</body>
+</html>

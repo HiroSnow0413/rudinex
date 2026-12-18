@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>レッスン3 コンテキスト | Rudinex で学ぶ AI エージェント</title>
+<link rel="icon" href="../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="index.html"><img src="../rudinex/web/img/logo.png" alt="">Rudinex で学ぶ AI エージェント</a>
+  <a rel="index" href="index.html">目次</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">レッスン 3</p>
+<h1>コンテキスト</h1>
+
+<p class="lead"><strong>モデルは、前に呼ばれたときのことを何も覚えていません。そのため Rudinex は、ルール、ツールの定義、それまでの会話とツールの結果を、ステップごとに全部まとめて送ります。この送る中身の全体を、コンテキストと呼びます。</strong></p>
+
+<div class="term">
+<h3>コンテキストとは</h3>
+<p><strong>コンテキスト（context）は、モデルを1回呼ぶときに送る中身のすべてです。</strong>context は英語で、話の前後の事情のことです。</p>
+<p>毎回、前のことを何も知らない助っ人に、仕事の続きを頼むところを考えてください。続けてもらうには、決まりごと、使える工具の一覧、これまでのやりとりを、毎回まとめて渡すしかありません。Rudinex の部屋では、この渡す中身を、机の上の資料の束として描いています。</p>
+<p>レッスン1の STEP 3 で、後のステップほど送ったトークンが多くなっていました。レッスン2で見たツールの定義とツールの結果も、コンテキストに入っています。</p>
+</div>
+
+<h2>コンテキストの中身</h2>
+<p><strong>コンテキストは、毎回同じものを送る部分と、会話が進むと増えていく部分でできています。</strong></p>
+<p>毎回同じものを送る部分の中心は、システムプロンプトです。<strong>システムプロンプト</strong>（system prompt）は、会話の前に置く、AI への基本の指示です。Rudinex では、Rudinex が最初から入れている基本ルールと、<code>workspace/AGENTS.md</code> の中身がこれにあたります。AGENTS.md は、人が書いて AI に守らせる、ルールのファイルです。</p>
+<div class="table">
+<table>
+  <tr><th>送るもの</th><th>束の内訳での名前</th><th>変わるとき</th></tr>
+  <tr><td>システムプロンプト</td><td>基本ルール、AGENTS.md</td><td>ふだんは同じ。AGENTS.md を書き換えると、次の指示から変わる</td></tr>
+  <tr><td>ツールの定義</td><td>ツールの定義</td><td>ふだんは同じ。［ツール］で変えると、次の指示から変わる</td></tr>
+  <tr><td>会話</td><td>人の指示、AI の返事</td><td>指示を送るたびと、AI が返事をするたびに増える</td></tr>
+  <tr><td>ツールの結果</td><td>ツールの結果</td><td>ツールを使うたびに増える</td></tr>
+</table>
+</div>
+<p>AI の返事には、前に返したツール呼び出しも入っています。束を押すと、表にないもの（スキルの一覧、サブエージェントの一覧、メモリなど）も見えます。それぞれ、あとのレッスンで扱います。</p>
+
+<h2>ステップごとに全部送る理由</h2>
+<p><strong>モデルは、呼ばれるたびに、そのとき送られたものだけを読んで返事をします。</strong>前のステップで何を読み、何をしたかは覚えていません。Rudinex が会話とツールの結果を送らなければ、モデルは、自分がさっき書いたファイルのことも知りません。</p>
+<p>そのため、ステップが進むほどコンテキストは長くなり、1ステップの料金も上がります。入力の料金は、送ったトークン（AI が文を読む単位。レッスン0）の数に、モデルごとの単価をかけて決まるからです。前に送った分を使い回した入力は、キャッシュとして安くなります。机のロボットを押すと出る表の「うちキャッシュ」が、その数です。</p>
+<p>どのモデルにも、1回に読めるトークン数の上限があります。これをコンテキストウィンドウと呼びます。束が厚くなりすぎたときに、会話を要約して薄くするのが、レッスン5のコンパクトです。</p>
+
+<h2>部屋で見る</h2>
+<p><strong>机の上の資料の束がコンテキストです。</strong>直前にモデルへ送ったトークンの数で、束の絵が4段階で変わります。AI が読んでいる間（モデルを呼んでいる間）は、束が光ります。</p>
+<div class="poses">
+  <figure><img src="../rudinex/web/img/room/papers_1.png" alt="薄い資料の束"><figcaption>4,000 トークン未満</figcaption></figure>
+  <figure><img src="../rudinex/web/img/room/papers_2.png" alt="少し厚い資料の束"><figcaption>12,000 トークン未満</figcaption></figure>
+  <figure><img src="../rudinex/web/img/room/papers_3.png" alt="厚い資料の束"><figcaption>30,000 トークン未満</figcaption></figure>
+  <figure><img src="../rudinex/web/img/room/papers_4.png" alt="とても厚い資料の束"><figcaption>30,000 トークン以上</figcaption></figure>
+</div>
+<p>束を押すと、説明欄に次のものが出ます。</p>
+<ul>
+  <li>いちばん上に、直前にモデルへ送ったトークン数。</li>
+  <li>色分けした帯と、その下に内訳の名前とトークン数。名前にマウスを乗せると、短い説明が出ます（「ツールの定義」なら「モデルに渡すツールの定義」）。</li>
+  <li>「AI に送っている中身」：送った文が、1つずつたたまれて並びます。見出しのかっこの中が文字数で、開くと全文が読めます。</li>
+</ul>
+<p>内訳のトークン数は、文字数の割合から出した概算です。合計だけが、API が返した実際の数です。</p>
+<figure><img src="img/03-context.png" alt="資料の束の説明欄。合計のトークン数、内訳の色の帯と凡例、その下に「AI に送っている中身」の一覧" loading="lazy">
+<figcaption>資料の束を押した説明欄。写真の数値は例です。</figcaption></figure>
+<p><strong>壁の貼り紙（ルール）は、システムプロンプトのうちのルールです。</strong>押すと、基本ルールと AGENTS.md の中身が出ます（最初の指示を送ったあとから）。机の上の立て札（Prompt）は、あなたが最後に送った指示で、押すとその文が出ます。</p>
+<figure><img src="img/03-rules.png" alt="ルール（貼り紙）の説明欄。上に基本ルールの全文、下に AGENTS.md の中身" loading="lazy">
+<figcaption>壁の貼り紙を押した説明欄。上が基本ルール、下が AGENTS.md です。</figcaption></figure>
+
+<h2>やってみる</h2>
+
+<div class="step">
+<h3>STEP 1　束が厚くなるのを見る</h3>
+<p class="why">ステップが進むたびに、モデルに送る量が増えていくことを見ます。</p>
+<p>「作業フォルダ」で「＋ 新しいフォルダ…」を選び、<code>weather3</code> を作ります。「お天気アプリを作って」と送り、承認に答えながら、机の上の束を見ていてください。床の矢印の札の Step が進むにつれて、束の絵が厚いものに替わっていきます。</p>
+<p>終わったら、床の矢印を押します。「Step 1：入力 … / 出力 … トークン」のように、ステップごとの数が並びます。入力のトークン数が、ステップごとにどう変わったかを見ます。</p>
+</div>
+
+<div class="step">
+<h3>STEP 2　束を押して、送った中身を読む</h3>
+<p class="why">あなたが書いた1文のほかに、何をモデルに送っているかを知ります。</p>
+<p>束を押します。帯の中で、いちばん長い色はどれですか。</p>
+<p>「AI に送っている中身」で「基本ルール」を開き、Rudinex が AI に毎回渡している決まりを読みます。次に「ツールの定義」を開きます。レッスン2の「AI に届く形」と同じ書き方（JSON。レッスン2）で、全部のツールの定義がつながっています。</p>
+<p>最後に「人の指示」を探します。あなたが書いた「お天気アプリを作って」です。全体の文字数と比べてみてください。</p>
+</div>
+
+<div class="step">
+<h3>STEP 3　モデルを替えて比べる</h3>
+<p class="why">同じ仕事でも、モデルによって使うトークンの数と料金が変わることを確かめます。</p>
+<p>画面の上の「モデル」で、STEP 1 と別のモデルを選びます。Gemini の API キーだけで動かしているなら、gemini-3.8-flash と gemini-3.5-flash-lite を比べます。新しいフォルダ <code>weather4</code> を作り、同じ「お天気アプリを作って」を送ります。</p>
+<p>終わったら机のロボットを押します。「指示ごとの合計」に、STEP 1 の指示と今の指示のトークン数と料金が並びます。下の表では、ステップごとに比べられます。</p>
+</div>
+
+<div class="step">
+<h3>STEP 4　AGENTS.md にルールを書く</h3>
+<p class="why">システムプロンプトに入れたルールで、AI の動きが変わることを確かめます。</p>
+<p>チャットの上の <span class="button">開く</span> で作業フォルダを開き、1つ上の <code>workspace</code> フォルダにある <code>AGENTS.md</code> を、テキストエディット（Windows はメモ帳）で開きます（開き方は<a href="00-setup.html#open-files">レッスン0</a>）。いちばん下に次の1行を足して、保存します。</p>
+<p><code>- 返事の最後に、次に試すとよいことを1つ書く。</code></p>
+<p>Rudinex は指示を送るたびに AGENTS.md を読み直すので、起動し直す必要はありません。<code>weather4</code> で「画面の色を変えるには、どこを直せばいい？」と送り、返事の最後を見ます。壁の貼り紙を押すと、AGENTS.md の中に、足した1行が入っています。</p>
+<p>終わったら、足した1行を消して保存します。workspace の AGENTS.md は、workspace の中のどのフォルダの会話にも入るからです。AGENTS.md は AI に頼まず、自分で書き換えてください。AI が AGENTS.md を書き換えようとすると、ガードレール（柵）が止めるか、理由を出して必ず確かめます（レッスン4）。</p>
+</div>
+
+<h2>ほかのエージェントでは</h2>
+<p><strong>ルールのファイルは、ほかのエージェントにもあります。</strong>Claude Code は <code>CLAUDE.md</code>、Codex は <code>AGENTS.md</code>、Gemini CLI は <code>GEMINI.md</code> を読み、コンテキストに入れてモデルに渡します。Rudinex の AGENTS.md は、Codex と同じ名前です。</p>
+<p>コンテキストの中身を見る方法もあります。Claude Code では、<code>/context</code> と打つと、いまのコンテキストの内訳とトークン数が出ます。Rudinex の束を押したときと同じ種類の情報です。</p>
+
+<h2>確かめよう</h2>
+<p>1. 10 ステップかかった指示で、AGENTS.md の中身は何回モデルに送られましたか。</p>
+<details class="answer"><summary>答え</summary>
+<p>10 回です。Rudinex は、ステップごとにシステムプロンプトを含むコンテキストの全体を送ります。</p>
+</details>
+<p>2. 同じ指示の中で、後のステップほど入力のトークンが多くなるのはなぜですか。</p>
+<details class="answer"><summary>答え</summary>
+<p>前のステップの AI の返事（ツール呼び出しを含む）と、ツールの結果が、会話に積み重なっていくからです。システムプロンプトとツールの定義は、毎回同じ長さです。</p>
+</details>
+<p>3. モデルは何も覚えていないのに、<code>weather3</code> で「さっき作ったファイルは？」と聞くと、AI は答えられます。なぜですか。</p>
+<details class="answer"><summary>答え</summary>
+<p>同じ作業フォルダのそれまでの会話（人の指示、AI の返事、ツールの結果）を、Rudinex がコンテキストに入れて毎回送っているからです。作業フォルダを変えると会話も切り替わるので、別のフォルダでは、ファイルを読むまでそのことを知りません。</p>
+</details>
+
+<div class="more">
+<h3>もう一歩</h3>
+<p>画面の上の <span class="button">ツール</span> で、使っていないツールを1つオフにします（たとえば delegate）。同じフォルダで短い指示を送り、束の内訳の「ツールの定義」のトークン数が、前と比べてどれだけ減ったかを見ます。delegate をオフにすると、システムプロンプトの「サブエージェントの一覧」も送らなくなります。終わったら、オンに戻しておきます。</p>
+</div>
+
+<p class="code-link">コードで確かめたい人へ：コード編（準備中）では、システムプロンプトとコンテキストを組み立てるところを、Rudinex のソースコードで読みます。</p>
+
+<nav class="pager">
+  <a rel="prev" href="02-tools.html">← 前へ：2 ツール</a>
+  <a class="next" rel="next" href="04-guardrails.html">次へ：4 ガードレール →</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

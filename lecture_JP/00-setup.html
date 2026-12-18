@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>レッスン0 準備 | Rudinex で学ぶ AI エージェント</title>
+<link rel="icon" href="../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="index.html"><img src="../rudinex/web/img/logo.png" alt="">Rudinex で学ぶ AI エージェント</a>
+  <a rel="index" href="index.html">目次</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">レッスン 0</p>
+<h1>準備</h1>
+
+<p class="lead"><strong>Rudinex を自分の PC で動かし、AI から1文の返事をもらうところまで進めます。</strong>ここまでできれば、このあとのレッスンの演習が全部できます。</p>
+
+<h2>用意するもの</h2>
+<ul>
+  <li>Mac か Windows の PC と、インターネット</li>
+  <li>Google アカウント（Gemini の API キーを作るのに使います）</li>
+</ul>
+<p>OpenAI のモデル（ChatGPT の月額プランや OpenAI の API キー）でも動きます。そのつなぎ方は <a href="https://github.com/HiroSnow0413/rudinex/blob/main/README.ja.md#3-設定ファイルを作る">README</a> にあります。このコースでは Gemini の API キーで進めます。</p>
+
+<div class="term">
+<h3>API キーとは</h3>
+<p><strong>API キーは、AI の会社のサービスをプログラムから使うための鍵です。</strong>API は Application Programming Interface の略で、プログラムどうしがやりとりする窓口のことです。Rudinex は、この鍵を付けて Google の Gemini を呼びます。</p>
+<p>鍵を持っている人は誰でも、あなたのアカウントで AI を呼べます。料金もあなたに付きます。人に見せたり、GitHub に上げたりしないでください。</p>
+</div>
+
+<h2>やってみる</h2>
+
+<div class="step">
+<h3>STEP 1　ターミナルを開いて、git と uv を入れる</h3>
+<p class="why">この先は、すべてターミナル（文字でコマンドを打つ画面）で進めます。git は Rudinex をダウンロードするのに、uv は Python と必要なライブラリを入れるのに使います。</p>
+<div class="os">
+<div>
+<h4>Mac</h4>
+<p><kbd>⌘</kbd> + <kbd>スペース</kbd> で Spotlight を出し、「ターミナル」と打って <kbd>Enter</kbd> を押します。次を打って、git があるかを確かめます。</p>
+<pre><code>git --version</code></pre>
+<p>バージョンが出なければ、入れるかを聞く画面が出るので［インストール］を押します。続けて uv を入れます。</p>
+<pre><code>curl -LsSf https://astral.sh/uv/install.sh | sh</code></pre>
+</div>
+<div>
+<h4>Windows</h4>
+<p>スタートメニューで「PowerShell」と打ち、「Windows PowerShell」を開きます。git を入れます。</p>
+<pre><code>winget install --id Git.Git -e --source winget</code></pre>
+<p>続けて uv を入れます。</p>
+<pre><code>powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"</code></pre>
+</div>
+</div>
+<p>入れ終わったら、ターミナルを一度閉じて開き直し、<code>uv --version</code> と打ちます。バージョンが出れば使えます。</p>
+</div>
+
+<div class="step">
+<h3>STEP 2　Rudinex をダウンロードして、ライブラリを入れる</h3>
+<p class="why">Rudinex のプログラムを手元に置き、動かすのに必要なもの（Python 本体を含む）を uv にそろえてもらいます。</p>
+<pre><code>git clone https://github.com/HiroSnow0413/rudinex.git
+cd rudinex
+uv sync</code></pre>
+<p>Python を自分で入れる必要はありません。<code>uv sync</code> のときに uv が入れます。</p>
+</div>
+
+<div class="step">
+<h3>STEP 3　設定ファイルを作る</h3>
+<p class="why">API キーなどの設定は、<code>.env</code> というファイルに残します。このファイルは git で管理しないので、キーが GitHub に上がりません。</p>
+<div class="os">
+<div><h4>Mac</h4><pre><code>cp .env.example .env</code></pre></div>
+<div><h4>Windows</h4><pre><code>copy .env.example .env</code></pre></div>
+</div>
+</div>
+
+<div class="step">
+<h3>STEP 4　Gemini の API キーを作る</h3>
+<p class="why">Rudinex が Gemini を呼ぶための鍵です。</p>
+<p><a href="https://aistudio.google.com/">Google AI Studio</a> を開き、Google アカウントでログインして、API キーを作ります。できたキーをコピーしておきます。画面の文言は変わることがあるので、見つからないときは AI Studio の中で「API key」を探してください。</p>
+</div>
+
+<div class="step">
+<h3>STEP 5　起動して、キーを入れる</h3>
+<p class="why">ブラウザに部屋の画面を出し、Rudinex に鍵を渡します。</p>
+<pre><code>uv run rudinex</code></pre>
+<p>ブラウザが開いて、部屋の画面が出ます。開かないときは、ターミナルに出た URL（<code>?token=…</code> の付いたもの）をブラウザに貼ります。</p>
+<p>画面の右上の <span class="button">設定</span> を押し、「AI へのつなぎ方」のタブを開きます。「Gemini API キー」の欄にキーを貼り付けて、<span class="button">保存して使う</span> を押します。キーは <code>.env</code> に保存され、画面にはキーの末尾の4文字だけが出ます。</p>
+</div>
+
+<div class="step">
+<h3>STEP 6　AI に話しかける</h3>
+<p class="why">AI とつながったことを確かめます。</p>
+<p>右下の欄に「こんにちは。1文で返事してください。」と書いて、<span class="button">送る</span> を押します。AI の返事が出て、その下に「この指示で使った量：〇〇 トークン、推定 ¥〇〇」のような行が出れば、準備はできています。</p>
+<figure><img src="img/00-room.jpg" alt="Rudinex の画面。左にドット絵の部屋、右にチャット。チャットには「こんにちは」への1文の返事と、使ったトークン数と推定の料金が出ている" loading="lazy">
+<figcaption>「こんにちは」と送ったあとの画面。写真の数値は例です。</figcaption></figure>
+</div>
+
+<div class="note">
+<p><strong>つまずいたら</strong></p>
+<ul>
+  <li><code>uv: command not found</code> と出る：ターミナルを開き直してから、もう一度打ちます。</li>
+  <li>「ポート 8765 はほかのプログラムが使っています」と出る：<code>uv run rudinex --port 8766</code> のように、別の番号で起動します。</li>
+  <li>終わるとき：ターミナルで <kbd>Ctrl</kbd> + <kbd>C</kbd> を押します。次からは、ターミナルで <code>cd rudinex</code> と打って rudinex のフォルダへ移り（STEP 2 と同じ場所から）、<code>uv run rudinex</code> と打てば起動します。</li>
+</ul>
+</div>
+
+<div class="note" id="open-files">
+<p><strong>ファイルを自分で開くには</strong></p>
+<p>レッスンの中で、AGENTS.md や TODO.md を自分で開いて書き換えることがあります。</p>
+<ul>
+  <li>場所：Finder（Mac）かエクスプローラー（Windows）で <code>rudinex</code> のフォルダを開き、<code>workspace</code> の中へ進みます。チャットの上の <span class="button">開く</span> を押すと、今の作業フォルダが開きます。1つ上のフォルダへは、Finder なら <kbd>⌘</kbd> キーを押しながらウィンドウの名前をクリック、エクスプローラーなら上の欄の左の矢印（↑）で移れます。</li>
+  <li>開き方：ファイルを右クリックし、Mac は「このアプリケーションで開く」→「テキストエディット」、Windows は「プログラムから開く」→「メモ帳」を選びます。</li>
+  <li>Windows では、拡張子（<code>.md</code> の部分）が隠れて「AGENTS」のように見えることがあります。エクスプローラーの「表示」で「ファイル名拡張子」にチェックを入れると見えます。</li>
+  <li>新しく作るとき：テキストエディットは「フォーマット」メニューの「標準テキストにする」を選んでから保存します。拡張子を <code>.txt</code> と <code>.md</code> のどちらにするか聞かれたら、<code>.md</code> の方を選びます。メモ帳は、保存するときに「ファイルの種類」を「すべてのファイル」にします。名前の最後が <code>.md</code> になっているかを確かめてください。</li>
+</ul>
+</div>
+
+<h2>部屋をひと回り見る</h2>
+<p><strong>部屋の物は、どれも AI エージェントの部品です。押すと、その部品の説明と、今の中身が出ます。</strong>机のロボットがモデル、道具箱がツール、机の上の資料の束がコンテキスト、床の矢印がエージェントループです。それぞれ、レッスン1から1つずつ学びます。</p>
+<p>いまは、資料の束を押してみてください。さっきの「こんにちは」で AI に送った中身と、そのトークン数が出ます。あなたが書いたのは1文なのに、もっとたくさん送っていることが分かります。その中身はレッスン3で読みます。</p>
+
+<div class="term">
+<h3>モデル（LLM）とは</h3>
+<p><strong>モデルは、文を読んで、続きの文を書く AI の本体です。</strong>LLM（大規模言語モデル、Large Language Model の頭文字）とも呼びます。Gemini や GPT は、モデルの名前です。モデルは Google や OpenAI のサーバーで動き、Rudinex はそこへ文を送って、返事を受け取ります。</p>
+<p>モデルが自分でできるのは、文を返すことだけです。ファイルを読む、コマンドを動かすといった手足は、手元で動くハーネス（Rudinex）が受け持ちます（レッスン1、2）。この教材で「AI」と書くときは、たいていモデルのことです。</p>
+</div>
+
+<div class="term">
+<h3>トークンとは</h3>
+<p><strong>トークンは、AI が文を読み書きするときの単位です。</strong>文を細かく区切ったもので、料金はトークンの数で決まります。送った分（入力）と、返ってきた分（出力）の両方を数えます。画面の金額は、公式の料金表から計算した推定で、請求額ではありません。</p>
+<p>料金は、指示ごとに返事の下に出て、画面の上の欄に起動してからの合計が出ます。実際の請求は Google AI Studio で確かめます。心配なときは、［設定］の「上限」で1つの指示のステップ数を下げると、AI を呼ぶ回数が減ります（レッスン1）。</p>
+</div>
+
+<h2>ほかのエージェントでは</h2>
+<p>Claude Code、Codex、Gemini CLI も、ターミナルで動かし、AI の会社のアカウントでログインするか、API キーを渡してつなぎます。仕組みは Rudinex と同じで、ハーネスが手元の PC で動き、モデルは会社のサーバーで動きます。</p>
+
+<h2>確かめよう</h2>
+<p>1. API キーを人に見せたり、GitHub に上げたりしてはいけないのはなぜですか。</p>
+<details class="answer"><summary>答え</summary>
+<p>キーを持っている人は、あなたのアカウントで AI を呼べて、料金があなたに付くからです。Rudinex はキーを <code>.env</code> に置き、<code>.env</code> は git で管理しないので、GitHub に上がりません。</p>
+</details>
+<p>2. 「こんにちは」と送っただけなのに、資料の束に出たトークン数が多いのはなぜですか。</p>
+<details class="answer"><summary>答え</summary>
+<p>あなたの1文のほかに、AI への基本のルール（システムプロンプト）や、使えるツールの一覧も、毎回いっしょに送っているからです。くわしくはレッスン3で見ます。</p>
+</details>
+
+<div class="more">
+<h3>もう一歩</h3>
+<p>画面の上の「モデル」で別の Gemini のモデルを選び、同じ「こんにちは」を送ります。返事の下のトークン数と料金を比べると、モデルによって値段が違うことが分かります。</p>
+</div>
+
+<nav class="pager">
+  <a class="next" rel="next" href="01-agent-loop.html">次へ：1 エージェントループ →</a>
+</nav>
+</div>
+</main>
+</body>
+</html>

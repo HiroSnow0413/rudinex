@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>レッスン1 エージェントループ | Rudinex で学ぶ AI エージェント</title>
+<link rel="icon" href="../rudinex/web/img/logo.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="index.html"><img src="../rudinex/web/img/logo.png" alt="">Rudinex で学ぶ AI エージェント</a>
+  <a rel="index" href="index.html">目次</a>
+</nav>
+<main>
+<div class="sheet">
+<p class="kicker">レッスン 1</p>
+<h1>エージェントループ</h1>
+
+<p class="lead"><strong>AI エージェントは、「モデルを呼ぶ → ツールを使う → 結果を見る」を、モデルがツールを使わずに返事をするまでくり返します。このくり返しを、エージェントループと呼びます。</strong></p>
+
+<div class="term">
+<h3>エージェントループとは</h3>
+<p><strong>エージェントループ（agent loop）は、モデルに何度も問い合わせながら仕事を進めるための、くり返しの仕組みです。</strong>loop は英語で「輪」「くり返し」のことです。</p>
+<p>料理にたとえると、味見に近いものです。味を見て、塩を足して、また味を見る。「できた」と思うまでくり返します。AI も、ファイルを書いて、動かして、結果を見て、また直します。</p>
+<p>レッスン0の「こんにちは」も、このループを通っています。ツールを使わずに返事をしたので、1周で終わりました。</p>
+</div>
+
+<h2>ループの1周</h2>
+<p><strong>1周ごとに、Rudinex はモデルを1回呼びます。モデルを1回呼ぶことを、1ステップと数えます。</strong></p>
+
+<figure>
+<svg class="flow" viewBox="0 0 650 320" role="img" aria-labelledby="loop-title">
+  <title id="loop-title">エージェントループの図。あなたの指示から始まり、モデルを呼び、ツール呼び出しがあれば Rudinex がツールを動かして結果を会話に足し、またモデルを呼ぶ。ツール呼び出しがなければ最終回答で終わる。</title>
+  <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#26355e"/></marker></defs>
+  <rect class="box end" x="20" y="20" width="160" height="50"/>
+  <text x="100" y="50" text-anchor="middle">あなたの指示</text>
+  <line class="line" x1="180" y1="45" x2="238" y2="45" marker-end="url(#arrow)"/>
+  <rect class="box" x="240" y="20" width="220" height="50"/>
+  <text x="350" y="50" text-anchor="middle">① モデルを呼ぶ（考える）</text>
+  <line class="line" x1="350" y1="70" x2="350" y2="108" marker-end="url(#arrow)"/>
+  <polygon class="ask" points="240,150 350,110 460,150 350,190"/>
+  <text x="350" y="155" text-anchor="middle">ツール呼び出しは？</text>
+  <line class="line" x1="460" y1="150" x2="498" y2="150" marker-end="url(#arrow)"/>
+  <text class="small" x="466" y="140">なし</text>
+  <rect class="box end" x="500" y="125" width="135" height="50"/>
+  <text x="567" y="155" text-anchor="middle">最終回答で終わる</text>
+  <line class="line" x1="350" y1="190" x2="350" y2="248" marker-end="url(#arrow)"/>
+  <text class="small" x="360" y="225">あり</text>
+  <rect class="box" x="240" y="250" width="220" height="50"/>
+  <text x="350" y="280" text-anchor="middle">② Rudinex がツールを動かす</text>
+  <line class="line" x1="240" y1="275" x2="202" y2="275" marker-end="url(#arrow)"/>
+  <rect class="box" x="20" y="250" width="180" height="50"/>
+  <text x="110" y="280" text-anchor="middle">③ 結果を会話に足す</text>
+  <polyline class="line back" points="110,250 110,100 280,100 280,72" marker-end="url(#arrow)"/>
+  <text class="small" x="120" y="92">次のステップ</text>
+</svg>
+<figcaption>点線が「次のステップ」。上限の回数（はじめは 10 回）に達しても止まります。</figcaption>
+</figure>
+
+<ol>
+  <li><strong>モデルを呼ぶ。</strong>Rudinex は、あなたの指示とそれまでの会話をまとめてモデルに送ります。モデルは、それを読んで次にすることを決めます。</li>
+  <li><strong>返事を見分ける。</strong>モデルの返事は2種類です。文だけの返事なら、それが最終回答で、ループは終わります。「このツールを、この引数（ツールに渡す値。たとえば読むファイルの名前）で使いたい」という返事（ツール呼び出し）なら、Rudinex がそのツールを動かします。モデルは自分ではファイルに触れません（レッスン2）。</li>
+  <li><strong>結果を足して、もう一度。</strong>ツールの結果を会話に足して、またモデルを呼びます。モデルは結果を読んで、直すか、次の作業に進むか、終わるかを決めます。</li>
+</ol>
+<p><strong>ループには回数の上限があります。</strong>同じ失敗をくり返して止まらなくなったり、料金が上がりすぎたりしないためです。Rudinex では、1つの指示につき、はじめは 10 ステップまでです。</p>
+
+<h2>部屋で見る</h2>
+<p><strong>床の矢印がエージェントループです。</strong>矢印の札は、ふだんは「待機中」で、AI が動いている間は「Step 3 / 10」のように、いま何ステップ目か、上限が何回かを出します。</p>
+<figure><img src="img/01-loop-running.jpg" alt="お天気アプリを作っている途中の部屋。床の矢印の札に Step 2 / 10 と出ていて、ロボットの上にファイルを作ってよいかを聞く吹き出しが出ている" loading="lazy">
+<figcaption>2ステップ目で、ファイルを作る承認を待っているところ。チャットには、ツールを使った行が歯車の印付きで並んでいる。</figcaption></figure>
+<p>机のロボット（モデル）は、ループのどこにいるかでポーズが変わります。</p>
+<div class="poses">
+  <figure><img src="../rudinex/web/img/room/robot_think.png" alt="あごに手を当てたロボット"><figcaption>考えている（モデルを呼んでいる）</figcaption></figure>
+  <figure><img src="../rudinex/web/img/room/robot_tool.png" alt="スパナを持ったロボット"><figcaption>ツールを使っている</figcaption></figure>
+  <figure><img src="../rudinex/web/img/room/robot_ask.png" alt="手を挙げたロボット"><figcaption>あなたの承認を待っている</figcaption></figure>
+  <figure><img src="../rudinex/web/img/room/robot_done.png" alt="両手を挙げて喜ぶロボット"><figcaption>最終回答を返して終わった</figcaption></figure>
+</div>
+<p>チャットでは、ツールを使った行に歯車の印が付きます。続けて出た行は「AI の作業（3件）」のような枠にまとまります。</p>
+
+<h2>やってみる</h2>
+
+<div class="step">
+<h3>STEP 1　ツールを使わない質問をする</h3>
+<p class="why">ツール呼び出しのない返事が、そのまま最終回答になることを見ます。</p>
+<p>「AI エージェントとは何か、1文で教えて」と送ります。矢印の札は「Step 1 / 10」を出したあと、すぐ「待機中」に戻り、ロボットが両手を挙げます。モデルを1回呼んだだけで、ループは1周で終わりました。</p>
+</div>
+
+<div class="step">
+<h3>STEP 2　ツールを使う仕事を頼む</h3>
+<p class="why">ループが何周も回る様子を見ます。</p>
+<p>チャットの上の「作業フォルダ」が <code>workspace</code> になっていることを確かめて、「お天気アプリを作って」と送ります。AI は、まず本棚からお天気アプリの作り方（スキル。レッスン7で扱います）を読み込み、<code>weather</code> というフォルダの中にファイルを作ります。このフォルダは、次のレッスンでも使います。</p>
+<p>AI がファイルを書こうとすると、ロボットが手を挙げて、あなたの承認を待ちます。<span class="button">許可する</span> を押して進めます（承認はレッスン2と4でくわしく見ます）。</p>
+<p>終わるまで、矢印の札の数を見ていてください。何ステップで終わりましたか。チャットの歯車の行は何件ありましたか。</p>
+</div>
+
+<div class="step">
+<h3>STEP 3　ステップごとの料金を見る</h3>
+<p class="why">1ステップごとにモデルを呼び、そのたびにトークンと料金を使っていることを確かめます。</p>
+<p>机のロボットを押します。説明欄に、ステップごとのトークン数と料金の表が出ます。後のステップほど、送ったトークンが多くなっていることに気付くはずです。会話（ツールの結果を含む）が積み重なっていくからです。このことはレッスン3とレッスン5で扱います。</p>
+<figure><img src="img/01-steps.png" alt="モデルの説明欄。ステップ1から4までの表があり、入力のトークン数が 2,424、2,522、2,690、2,861 と増えている" loading="lazy">
+<figcaption>ロボットを押して <span class="button">大きく見る</span> を押した画面。ステップごとに、送ったトークン（入力）が増えていく。写真の数値は例です。</figcaption></figure>
+</div>
+
+<div class="step">
+<h3>STEP 4　上限を下げてみる</h3>
+<p class="why">上限が、ループを止める綱になっていることを見ます。</p>
+<p>画面の右上の <span class="button">設定</span> を押し、「上限」のタブで「1つの指示のステップ数（AI を呼ぶ回数）」を <code>3</code> にします（欄から出ると保存されます）。新しいフォルダ <code>weather2</code> を作り、もう一度「お天気アプリを作って」と送ります。</p>
+<p>3ステップ目で止まり、チャットに「ステップの上限（3 回）に達したので止めました。」と出ます。「続けて」と送ると、続きから進みます。</p>
+<p>終わったら、<span class="button">最初の値に戻す</span> で 10 回に戻しておきます。</p>
+</div>
+
+<h2>ほかのエージェントでは</h2>
+<p>Claude Code、Codex、Gemini CLI も、同じループで動いています。モデルがツール呼び出しを返すかぎり回り、文だけの返事をしたら止まります。</p>
+<p>「考える」と「動く」を交互にくり返すこの形は、2022年の ReAct（Reasoning and Acting）という研究で広まりました。回数の上限も、多くのエージェントにあります。たとえば Claude Code は、画面を出さずに動かすとき（<code>claude -p</code>）に <code>--max-turns</code> で回数を決められます。</p>
+
+<h2>確かめよう</h2>
+<p>1. ループが終わるのは、どんなときですか。</p>
+<details class="answer"><summary>答え</summary>
+<p>モデルがツール呼び出しのない返事（最終回答）をしたときと、ステップの上限に達したときです。あなたが <span class="button">停止</span> を押したときも止まります。</p>
+</details>
+<p>2. モデルが1回の返事で、ツールを2つ同時に使いたいと言いました。これは何ステップですか。</p>
+<details class="answer"><summary>答え</summary>
+<p>1ステップです。ステップは、モデルを呼んだ回数で数えます。Rudinex は2つのツールを順に動かし、2つの結果を足してから、次のステップでモデルを呼びます。</p>
+</details>
+<p>3. 上限を 100 回にすると、何がよくなり、何が困りますか。</p>
+<details class="answer"><summary>答え</summary>
+<p>長い仕事を途中で止まらずに最後までできます。その代わり、1つの指示の料金が上がり、AI が同じ失敗をくり返したときに、止まるまでの時間とお金が増えます。</p>
+</details>
+
+<div class="more">
+<h3>もう一歩</h3>
+<p>画面の上の「モデル」で別のモデルを選び、新しいフォルダで同じ「お天気アプリを作って」を頼みます。何ステップで終わるか、1回にいくつのツールを使うかを比べてみてください。同じループでも、モデルによって進め方が変わります。</p>
+</div>
+
+<p class="code-link">コードで確かめたい人へ：コード編（準備中）では、このループを Rudinex のソースコードで読みます。</p>
+
+<nav class="pager">
+  <a rel="prev" href="00-setup.html">← 前へ：0 準備</a>
+  <a class="next" rel="next" href="02-tools.html">次へ：2 ツール →</a>
+</nav>
+</div>
+</main>
+</body>
+</html>
