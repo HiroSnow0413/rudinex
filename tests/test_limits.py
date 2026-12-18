@@ -49,7 +49,7 @@ def test_table_for_screen():
 def test_compact_tokens_limit():
     limit = limits.LIMITS["compact_tokens"]
     assert limit.default == 40_000 and (limit.low, limit.high) == (10_000, 1_000_000)
-    assert limit.label == "会話を自動で縮めるトークン数（会話の部分）" and limit.unit == "トークン" and limit.env == "RUDINEX_COMPACT_TOKENS"
+    assert limit.label == "会話を自動でコンパクトするトークン数（会話の部分）" and limit.unit == "トークン" and limit.env == "RUDINEX_COMPACT_TOKENS"
 
 
 def test_memory_chars_limit():

@@ -737,7 +737,7 @@ const PARTS = {
   },
   context: {
     get title() { return T("Context（資料の束）", "Context (stack of papers)"); },
-    get desc() { return T("モデルに毎回送っている中身のすべてです。ルール、道具の説明書、会話、道具の結果が積み重なっていきます。束が厚いほど、使うトークン（＝料金）が増えます。長くなったら、AI が要約して薄くします（自動、または［今すぐ縮める］）。", "Everything sent to the model every time. Rules, tool declarations, the conversation and tool results pile up. The thicker the stack, the more tokens (= cost) it uses. When it gets long, the AI summarizes it to make it thinner (automatically, or with [Compact now])."); },
+    get desc() { return T("モデルに毎回送っている中身のすべてです。ルール、道具の説明書、会話、道具の結果が積み重なっていきます。束が厚いほど、使うトークン（＝料金）が増えます。長くなったら、AI が要約して薄くします。これをコンパクトと呼びます（自動、または［今すぐコンパクト］）。", "Everything sent to the model every time. Rules, tool declarations, the conversation and tool results pile up. The thicker the stack, the more tokens (= cost) it uses. When it gets long, the AI summarizes it to make it thinner. This is called compacting (automatically, or with [Compact now])."); },
     spots: [[36.2, 33.0, 8.6, 27.0]], tag: [40.5, 66.0],  // The top reaches above the tallest stack (papers_4)
   },
   model: {
@@ -1377,18 +1377,18 @@ function summaryNodes(item, reason = "") {
   return [
     h("div", { class: "compact-line" }, T("ここから上は、AI には要約だけが届いています", "Above this line, the AI receives only the summary")),
     h("div", { class: "summary-card" },
-      h("b", {}, T(`会話を縮めました（約 ${fmt(item.before)} → 約 ${fmt(item.after)} トークン）`, `Compacted the conversation (about ${fmt(item.before)} → about ${fmt(item.after)} tokens)`)),
+      h("b", {}, T(`会話をコンパクトしました（約 ${fmt(item.before)} → 約 ${fmt(item.after)} トークン）`, `Compacted the conversation (about ${fmt(item.before)} → about ${fmt(item.after)} tokens)`)),
       reason ? h("div", {}, reason) : null,
       h("details", {}, h("summary", {}, T("AI が作った要約を見る", "See the summary the AI made")), h("pre", {}, item.text.replace(SUMMARY_HEAD, "")))),
   ];
 }
 function compactRow() {
   const conv = (S.context?.sections || []).filter((s) => CONVERSATION_KINDS.includes(s.kind));
-  const btn = h("button", { class: "btn", id: "compact-now", type: "button", onclick: compactNow }, T("今すぐ縮める", "Compact now"));
+  const btn = h("button", { class: "btn", id: "compact-now", type: "button", onclick: compactNow }, T("今すぐコンパクト", "Compact now"));
   btn.disabled = S.running || !conv.some((s) => s.kind !== "summary");  // Cannot be pressed while running, or when only summaries exist
   return h("div", {}, h("p", {}, btn), h("p", { class: "hint" },
-    T(`会話の部分が ${fmt(S.limits.compact_tokens)} トークンを超えると、次の指示の前に自動で縮めます（［設定］の「上限」で変えられます）。`, `When the conversation part goes over ${fmt(S.limits.compact_tokens)} tokens, it is compacted automatically before the next request (you can change this under Limits in [Settings]).`)
-    + T("ルールと道具の説明書は縮められないので数えません。", " Rules and tool declarations cannot be compacted, so they are not counted.")));
+    T(`会話の部分が ${fmt(S.limits.compact_tokens)} トークンを超えると、次の指示の前に自動でコンパクトします（［設定］の「上限」で変えられます）。`, `When the conversation part goes over ${fmt(S.limits.compact_tokens)} tokens, it is compacted automatically before the next request (you can change this under Limits in [Settings]).`)
+    + T("ルールと道具の説明書はコンパクトできないので数えません。", " Rules and tool declarations cannot be compacted, so they are not counted.")));
 }
 async function compactNow() {
   setRunning(true);
@@ -1820,17 +1820,17 @@ const HANDLERS = {
   },
   compacted(d) {  // Compaction finished: the stack gets thinner via the context notification. The chat gets a divider line and the summary tag
     room.thinking = false;
-    const reason = d.auto ? T(`会話の部分が ${fmt(S.limits.compact_tokens)} トークンを超えたので、指示を送る前に縮めました。`, `The conversation part went over ${fmt(S.limits.compact_tokens)} tokens, so it was compacted before sending the request.`) : "";
+    const reason = d.auto ? T(`会話の部分が ${fmt(S.limits.compact_tokens)} トークンを超えたので、指示を送る前にコンパクトしました。`, `The conversation part went over ${fmt(S.limits.compact_tokens)} tokens, so it was compacted before sending the request.`) : "";
     const nodes = summaryNodes({ before: d.before, after: d.after, text: d.summary }, reason);
     const users = messages.querySelectorAll(".msg.user");
     if (d.auto && users.length) users[users.length - 1].before(...nodes);  // When automatic, put it before the instruction that was sent, the same as the order that reaches the AI
     else nodes.forEach(addMsg);
-    anim.push(null, () => say("context", T("束を縮めました", "Compacted the stack"), { ms: 1500 }), 1500);
+    anim.push(null, () => say("context", T("束をコンパクトしました", "Compacted the stack"), { ms: 1500 }), 1500);
   },
   compact_failed(d) {
     room.thinking = false;
     say("context", "");
-    note(T(`会話を縮められませんでした（${d.message}）。${d.auto ? "このまま送ります。" : ""}`, `Could not compact the conversation (${d.message}).${d.auto ? " Sending it as is." : ""}`), "warn");
+    note(T(`会話をコンパクトできませんでした（${d.message}）。${d.auto ? "このまま送ります。" : ""}`, `Could not compact the conversation (${d.message}).${d.auto ? " Sending it as is." : ""}`), "warn");
     if (!anim.busy()) rest();
   },
   usage(d) {

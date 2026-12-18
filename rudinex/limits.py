@@ -35,7 +35,7 @@ LIMITS = {
     "command_seconds": Limit("コマンドを止めるまでの時間", "秒", 60, 5, 600, "RUDINEX_COMMAND_SECONDS", "Time before a command is stopped", "seconds"),
     "mcp_seconds": Limit("外の道具（MCP）を待つ時間", "秒", 60, 5, 600, "RUDINEX_MCP_SECONDS", "Time to wait for external tools (MCP)", "seconds"),
     # Once the conversation part (the person's instructions, the AI's replies, tool results) goes past this, the AI summarizes it to make it shorter before the next instruction
-    "compact_tokens": Limit("会話を自動で縮めるトークン数（会話の部分）", "トークン", 40_000, 10_000, 1_000_000, "RUDINEX_COMPACT_TOKENS", "Tokens before the conversation is compacted (conversation part)", "tokens"),
+    "compact_tokens": Limit("会話を自動でコンパクトするトークン数（会話の部分）", "トークン", 40_000, 10_000, 1_000_000, "RUDINEX_COMPACT_TOKENS", "Tokens before the conversation is compacted (conversation part)", "tokens"),
     # How much of the work journal (~/.config/rudinex/MEMORY.md) is sent to the AI each time. Anything past it is not sent, and the AI cannot add new entries
     "memory_chars": Limit("業務日誌の長さ", "文字", 4_000, 1_000, 25_000, "RUDINEX_MEMORY_CHARS", "Length of the work journal", "characters"),
 }

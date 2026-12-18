@@ -714,9 +714,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/compact":
             status = session.start_compact()
             if status == HTTPStatus.CONFLICT:
-                return self._send(status, t("AI が動いている間は、縮められません", "You cannot compact the conversation while the AI is running").encode())
+                return self._send(status, t("AI が動いている間は、コンパクトできません", "You cannot compact the conversation while the AI is running").encode())
             if status == HTTPStatus.BAD_REQUEST:
-                return self._send(status, t("縮める会話がありません", "There is no conversation to compact").encode())
+                return self._send(status, t("コンパクトする会話がありません", "There is no conversation to compact").encode())
             return self._json({"ok": True})
         if path in ("/memory", "/memory/accept"):  # also accepted while the AI is running (it takes effect from the next instruction)
             return self._memory(path, body)

@@ -979,7 +979,7 @@ def test_compact_endpoint(srv, tmp_path, monkeypatch):
     assert request(srv, "POST", "/compact", {}).status == 409
     srv.session.running = False
     res = request(srv, "POST", "/compact", {})
-    assert res.status == 400 and "縮める会話がありません" in res.read().decode()
+    assert res.status == 400 and "コンパクトする会話がありません" in res.read().decode()
     srv.session.history.append({"role": "user", "text": "作って"})
     turn = srv.session.turn
     assert request(srv, "POST", "/compact", {}).status == 200

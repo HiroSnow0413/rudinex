@@ -1603,7 +1603,7 @@ def check_limits_in_settings(r: Room):
     r.open()
     open_settings(r, "limits")
     assert r.page.locator("#limits input[type=number]").count() == 11, "上限の入力欄が11こない"
-    assert r.page.locator("#step-limits #limit-compact_tokens").count() == 1, "縮めるしきいが、いつも見える側にない"
+    assert r.page.locator("#step-limits #limit-compact_tokens").count() == 1, "コンパクトのしきいが、いつも見える側にない"
     assert r.page.locator("#tool-limits input[type=number]").count() == 7, "道具の上限が、たたむ所に入っていない"
     assert r.page.input_value("#limit-max_steps") == "10", "今の値が入っていない"
     change_limit(r, "max_steps", "20")
@@ -2188,11 +2188,11 @@ def check_compact_shrinks(r: Room):
         r.open()
         r.until(PAPERS + ".dataset.stage === '4'", 5.0, "厚い束にならない")
         r.page.click('button.part[aria-label="Context（資料の束）"]')
-        r.until("document.querySelector('#part-dialog #compact-now') && !document.querySelector('#compact-now').disabled", why="［今すぐ縮める］が押せない")
+        r.until("document.querySelector('#part-dialog #compact-now') && !document.querySelector('#compact-now').disabled", why="［今すぐコンパクト］が押せない")
         r.page.click("#compact-now")
         r.until(PAPERS + ".dataset.stage === '2'", 8.0, "束が薄くならない")
         r.until("!!document.querySelector('#messages .summary-card') && !!document.querySelector('#messages .compact-line')", why="要約の札が出ない")
-        r.until("document.querySelector('#compact-now').disabled", why="要約しかないのに［今すぐ縮める］が押せる")
+        r.until("document.querySelector('#compact-now').disabled", why="要約しかないのに［今すぐコンパクト］が押せる")
         r.shot()
         r.page.keyboard.press("Escape")
         r.page.click("#messages .summary-card summary")
