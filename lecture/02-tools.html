@@ -50,13 +50,13 @@
   <text x="205" y="175" text-anchor="middle">③ Tool result</text>
   <text class="small" x="205" y="197" text-anchor="middle">File contents or command output</text>
 </svg>
-<figcaption>The model does only ①. Rudinex does ② and ③. When ③ comes back, Rudinex calls the model again in the next step.</figcaption>
+<figcaption>The model does only ①. Rudinex does ② and ③. When ③ comes back, Rudinex calls the model again in the next round.</figcaption>
 </figure>
 
 <p>The result is returned as text even when something goes wrong. For example, if the file it tried to read does not exist, the model gets text that starts with "Error: …". The model reads it and thinks of the next move, such as looking for another file.</p>
 
 <h2>Tool definitions</h2>
-<p><strong>Which tools the model can use is decided by the tool definitions.</strong> A tool definition gives a tool's name, description and arguments. Rudinex sends the definitions to the model with the conversation at every step.</p>
+<p><strong>Which tools the model can use is decided by the tool definitions.</strong> A tool definition gives a tool's name, description and arguments. Rudinex sends the definitions to the model with the conversation in every round.</p>
 <p>The model reads the descriptions and decides which tool to use. A tool that is not in the definitions does not exist for the model. If the model calls a tool that was not given to it, Rudinex does not run it, and returns "Error: … is not one of the tools given, so it cannot be used." as the result.</p>
 <p>Rudinex has 9 tools from the start. The 6 that handle files and commands (list_files, search_files, read_file, edit_file, write_file, run_command) are shown in "See it in the room" below. Later lessons cover the other 3 (memory in lesson 6, use_skill in lesson 7, delegate in lesson 8).</p>
 

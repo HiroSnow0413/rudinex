@@ -684,6 +684,18 @@ def check_lang_switch_hint(r: Room):
 
 
 @check
+def check_loop_label_lang(r: Room):
+    r.open()
+    label = "document.querySelector('#loop-label').textContent"
+    r.emit("step", step=2, max_steps=10)
+    r.until(f"{label} === 'エージェントループ 2 / 10'", 1.0, "ループの札に周と上限が出ない")
+    r.page.evaluate("saveSetting({ lang: 'en' }, '')")
+    r.until(f"{label} === 'Agent Loop 2 / 10'", 1.0, "English にしても、ループの札が日本語のまま")
+    r.page.evaluate("saveSetting({ lang: 'ja' }, '')")
+    r.until(f"{label} === 'エージェントループ 2 / 10'", 1.0, "日本語に戻しても、ループの札が English のまま")
+
+
+@check
 def check_lang_no_token_follows_browser(r: Room):
     # before /state is read (here it never is), the screen follows the browser language
     r.use_locale("en-US")
@@ -1342,9 +1354,9 @@ def check_sub_moves(r: Room):
     r.emit("sub_start", agent="sub", task="見て", name="checker", icon="robot-green")
     r.emit("step", agent="sub", step=1, max_steps=5)
     r.until("document.querySelector('.flying')?.getAttribute('src') === '/img/icons/scroll.png'", 1.0, "頼む仕事の紙が飛ばない")
-    r.until("document.querySelectorAll('.bubble.show')[0]?.textContent === 'checker：引き受けました'", 0.5, "引き受けたことが、次の Step で消えた")
-    r.until("document.querySelectorAll('.bubble.show')[0]?.textContent === 'checker：Step 1 / 5'", 2.0, "Step の吹き出しに名前が残らない")
-    r.until("document.querySelector('.bubble.show img.bubble-icon')?.getAttribute('src') === '/img/icons/robot-green.png'", 0.5, "Step の吹き出しにアイコンが残らない")
+    r.until("document.querySelectorAll('.bubble.show')[0]?.textContent === 'checker：引き受けました'", 0.5, "引き受けたことが、次の周で消えた")
+    r.until("document.querySelectorAll('.bubble.show')[0]?.textContent === 'checker：エージェントループ 1 / 5'", 2.0, "ループの吹き出しに名前が残らない")
+    r.until("document.querySelector('.bubble.show img.bubble-icon')?.getAttribute('src') === '/img/icons/robot-green.png'", 0.5, "ループの吹き出しにアイコンが残らない")
     moved = r.page.evaluate("""async () => { const tops = []; const s = document.querySelector('#sub');
         for (let i = 0; i < 30; i++) { tops.push(s.getBoundingClientRect().top); await new Promise((ok) => setTimeout(ok, 50)); }
         return (Math.max(...tops) - Math.min(...tops)) / document.querySelector('#stage').clientWidth; }""")
@@ -1357,8 +1369,8 @@ def check_sub_moves(r: Room):
     r.emit("step", agent="sub", step=2, max_steps=5)
     r.until("document.querySelector('#toolbox').dataset.open === '1' && document.querySelector('.flying')?.getAttribute('src') === '/img/icons/magnifier.png'",
             1.0, "工具が飛ばない")
-    r.until("document.querySelectorAll('.bubble.show')[0]?.textContent === 'checker：read_file'", 0.5, "ツールの吹き出しが、次の Step で消えた")
-    r.until("document.querySelectorAll('.bubble.show')[0]?.textContent === 'checker：Step 2 / 5'", 2.0, "次の Step に進まない")
+    r.until("document.querySelectorAll('.bubble.show')[0]?.textContent === 'checker：read_file'", 0.5, "ツールの吹き出しが、次の周で消えた")
+    r.until("document.querySelectorAll('.bubble.show')[0]?.textContent === 'checker：エージェントループ 2 / 5'", 2.0, "次の周に進まない")
     r.until("document.querySelector('#toolbox').dataset.open === '0'", 2.0, "道具箱が閉じない")
     # on reporting, the paper returns to the desk and lies down
     r.emit("sub_end", agent="sub", result="報告")
@@ -1706,6 +1718,9 @@ def check_limits_in_settings(r: Room):
     assert r.page.locator("#step-limits #limit-eval_rounds").count() == 1, "検品の回数が、いつも見える側にない"
     assert r.page.locator("#tool-limits input[type=number]").count() == 7, "ツールの上限が、たたむ所に入っていない"
     assert r.page.input_value("#limit-max_steps") == "10", "今の値が入っていない"
+    for name, want in [("max_steps", "1つの指示のエージェントループの回数"), ("sub_max_steps", "サブエージェントのエージェントループの回数")]:
+        got = r.page.locator(f"label:has(#limit-{name})").inner_text()
+        assert want in got and "ステップ" not in got, f"上限の項目名が古い：{got}"
     change_limit(r, "max_steps", "20")
     wait_for(lambda: r.session.settings["limits"]["max_steps"] == 20, "回数が変わらない")
     r.until("document.querySelector('#settings-msg').textContent.includes('次の指示から')", why="次の指示から使う、と出ない")
@@ -1745,7 +1760,7 @@ def check_limit_note(r: Room):
     # when stopped by a limit, the conversation shows the count and that it can be changed in [Settings]
     r.open()
     r.emit("limit", max_steps=3)
-    r.until(CHAT_HAS.format("ステップの上限（3 回）に達したので止めました"), why="止まったメモに回数が出ない")
+    r.until(CHAT_HAS.format("エージェントループの上限（3 回）に達したので止めました"), why="止まったメモに回数が出ない")
     r.until(CHAT_HAS.format("上限は［設定］で変えられます"), why="［設定］で変えられることが出ない")
 
 
@@ -1913,6 +1928,22 @@ def check_settings_tabs(r: Room):
     r.page.evaluate("select('loop')")
     r.page.click("#inspector .open-limits")
     r.until(SELECTED_TAB + " === 'limits' && document.activeElement.id === 'limit-max_steps'", why="「上限を変える」で上限のタブが開かない")
+
+
+@check
+def check_settings_tab_titles(r: Room):
+    r.open()
+    r.page.click("#open-settings")
+    title = """(tab) => { const h = document.querySelector(`#tab-${tab} > .tab-title`), img = h?.querySelector('img');
+      return h && h === document.querySelector(`#tab-${tab}`).firstElementChild && h.offsetHeight > 0
+        ? [img.getAttribute('src'), img.complete && img.naturalWidth, h.textContent.trim()] : null; }"""
+    for tab, icon, name in (("general", "gear", "全般"), ("connect", "brain", "AI へのつなぎ方"), ("limits", "gauge", "上限")):
+        r.page.click(f"#settings [role=tab][data-tab={tab}]")
+        r.page.wait_for_function(f"(() => {{ const i = document.querySelector('#tab-{tab} > .tab-title img'); return i && i.complete; }})()")
+        got = r.page.evaluate(title, tab)
+        assert got and got[0] == f"/img/icons/{icon}.png" and got[1] and got[2] == name, f"{tab} のタブの上に、アイコンと見出しがない: {got}"
+        if tab == "connect":
+            r.shot()
 
 
 @check

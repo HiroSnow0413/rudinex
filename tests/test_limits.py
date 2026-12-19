@@ -29,7 +29,7 @@ def test_check_accepts_ints():
 
 @pytest.mark.parametrize("value", [True, 2.5, 20.0, "20", 0, 101, None])
 def test_check_rejects_bad_values(value):
-    with pytest.raises(ValueError, match="1つの指示のステップ数（AI を呼ぶ回数）は 1〜100 回で入れてください"):
+    with pytest.raises(ValueError, match="1つの指示のエージェントループの回数（AI を呼ぶ回数）は 1〜100 回で入れてください"):
         limits.check({"max_steps": value})
 
 
@@ -42,7 +42,7 @@ def test_check_rejects_unknown_name_and_non_dict():
 
 def test_table_for_screen():
     row = limits.table()[0]
-    assert row == {"name": "max_steps", "label": "1つの指示のステップ数（AI を呼ぶ回数）", "unit": "回", "default": 10, "low": 1, "high": 100}
+    assert row == {"name": "max_steps", "label": "1つの指示のエージェントループの回数（AI を呼ぶ回数）", "unit": "回", "default": 10, "low": 1, "high": 100}
     assert len(limits.table()) == 12
 
 
@@ -67,4 +67,4 @@ def test_table_follows_lang(monkeypatch):
         limits.check({"max_steps": 0})
     assert not lang.JAPANESE.search(str(e.value))
     monkeypatch.setenv("RUDINEX_LANG", "ja")
-    assert limits.table()[0]["label"] == "1つの指示のステップ数（AI を呼ぶ回数）" and limits.table()[0]["unit"] == "回"
+    assert limits.table()[0]["label"] == "1つの指示のエージェントループの回数（AI を呼ぶ回数）" and limits.table()[0]["unit"] == "回"

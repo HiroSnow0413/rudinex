@@ -17,7 +17,7 @@
 <p class="kicker">Code lesson 8 (advanced)</p>
 <h1>Sub-agents in code</h1>
 
-<p class="lead"><strong>The "handing over" you saw in basic lesson 8 is <code>_delegate()</code> in <code>rudinex/agent.py</code> calling the same <code>run_agent()</code> once more, with an empty conversation.</strong> There is no special loop for sub-agents. The main things that differ between the main agent (the parent) and a sub-agent are the conversation, the tools, the system prompt, the model, and the step limit. Finish <a href="../08-subagents.html">basic lesson 8</a> before you read this page.</p>
+<p class="lead"><strong>The "handing over" you saw in basic lesson 8 is <code>_delegate()</code> in <code>rudinex/agent.py</code> calling the same <code>run_agent()</code> once more, with an empty conversation.</strong> There is no special loop for sub-agents. The main things that differ between the main agent (the parent) and a sub-agent are the conversation, the tools, the system prompt, the model, and the agent loop limit. Finish <a href="../08-subagents.html">basic lesson 8</a> before you read this page.</p>
 
 <h2>Files and functions to read</h2>
 <div class="table">
@@ -29,7 +29,7 @@
 <tr><td><code>rudinex/parts.py</code></td><td><code>load_agents()</code></td><td>Reads the <code>*.md</code> files in <code>agents/</code>. The fields it reads from the top are <code>AGENT_KEYS</code> (name, description, tools, model, icon)</td></tr>
 <tr><td><code>rudinex/brain.py</code></td><td><code>build_system_prompt()</code></td><td>Puts the "Sub-agent list" (one line each: name and description) into the main agent's system prompt</td></tr>
 <tr><td><code>rudinex/tools.py</code></td><td><code>"delegate"</code> in <code>DECLARATIONS</code></td><td>The tool definition of delegate. Its arguments are <code>task</code> (required) and <code>agent</code></td></tr>
-<tr><td><code>rudinex/limits.py</code></td><td><code>"sub_max_steps"</code> in <code>LIMITS</code></td><td>The step limit for a sub-agent (5 at first, 1 to 50 in [Settings])</td></tr>
+<tr><td><code>rudinex/limits.py</code></td><td><code>"sub_max_steps"</code> in <code>LIMITS</code></td><td>The agent loop limit for a sub-agent (5 at first, 1 to 50 in [Settings])</td></tr>
 </tbody>
 </table>
 </div>
@@ -97,7 +97,7 @@
     say("limit", max_steps=max_steps)
     ...
     last = next((h["text"] for h in reversed(history) if h["role"] == "assistant" and h["text"]), "")
-    return t(f"{last}\n（ステップの上限に達したので、ここまでの報告です）", f"{last}\n(The step limit was reached, so this is the report so far.)") if last else ""</code></pre>
+    return t(f"{last}\n（エージェントループの上限に達したので、ここまでの報告です）", f"{last}\n(The agent loop limit was reached, so this is the report so far.)") if last else ""</code></pre>
 <div class="table">
 <table>
 <thead><tr><th>Part</th><th>Meaning</th></tr></thead>
@@ -108,7 +108,7 @@
 <tr><td><code>with_agents=agent == "main" and ...</code></td><td>The sub-agent list goes only into the main agent's system prompt. A sub-agent cannot hand work over, so it does not need the list</td></tr>
 <tr><td><code>"agent_prompt"</code></td><td>The sub-agent's instructions (the body of its file) are added at the end of the system prompt. They do not enter the main agent's context</td></tr>
 <tr><td><code>(profile or {}).get("model")</code></td><td>The <code>model</code> in the file, if there is one. If not, the main agent's model chosen on the screen</td></tr>
-<tr><td><code>return t(..., f"{last}\n(The step limit ...</code></td><td>Even when it stops at the limit, it returns the last text it wrote, with a short note added. A report reaches the main agent even if it is not finished</td></tr>
+<tr><td><code>return t(..., f"{last}\n(The agent loop limit ...</code></td><td>Even when it stops at the limit, it returns the last text it wrote, with a short note added. A report reaches the main agent even if it is not finished</td></tr>
 </tbody>
 </table>
 </div>

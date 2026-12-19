@@ -47,7 +47,7 @@
   <li>When the AI has fixed it and says it has finished again, it goes back to step 2.</li>
 </ol>
 <p>The message starts with "(This is the result of Rudinex's evaluator. It is not an instruction from the person.) The check command failed. Fix the code without rewriting the tests." It goes on to say that if the tests are wrong and ordinary code cannot pass them, the AI must not write tricks that only make the tests pass, and must explain why instead.</p>
-<p><strong>There is a limit on the number of checks.</strong> It starts at 3, and you can change it in [Settings], on the "Limits" tab, with "Evaluator checks (the AI fixes the code after a failure)". When the limit is reached, Rudinex stops with the work still failing, and tells you in the chat. The step limit (lesson 1) also works as usual. The fixes the AI makes after a check count as steps of the same request.</p>
+<p><strong>There is a limit on the number of checks.</strong> It starts at 3, and you can change it in [Settings], on the "Limits" tab, with "Evaluator checks (the AI fixes the code after a failure)". When the limit is reached, Rudinex stops with the work still failing, and tells you in the chat. The agent loop limit (lesson 1) also works as usual. The fixes the AI makes after a check count as rounds of the same request.</p>
 
 <h2>Do not let the AI change the pass condition</h2>
 <p><strong>The check command is kept where the AI's tools cannot reach.</strong> It is in <code>~/.config/rudinex/evaluator.json</code>, one for each work folder. The AI cannot rewrite the pass condition itself to get past the check.</p>
@@ -89,7 +89,7 @@
 <h3>STEP 3  Set the check command</h3>
 <p class="why">You decide the pass condition, not the AI.</p>
 <p>Press the clipboard at the bottom right of the room, type <code>python test_warikan.py</code> in the box, and press <span class="button">Save</span>. The text changes to "When the AI says it has finished, this command runs in the work folder. Exit code 0 means it passed."</p>
-<p>Next, press <span class="button">Settings</span> at the top of the screen, and on the "Limits" tab, set "Steps per request (calls to the AI)" to <code>20</code>. The fixes after a check also count as steps, so with the starting value of 10, it can stop just when the fix is done.</p>
+<p>Next, press <span class="button">Settings</span> at the top of the screen, and on the "Limits" tab, set "Agent loop rounds per request (calls to the AI)" to <code>20</code>. The fixes after a check also count as rounds, so with the starting value of 10, it can stop just when the fix is done.</p>
 <p>Last, press <span class="button">Reset chat</span> at the top of the screen. The AI forgets that it broke the code in STEP 2. The check command is kept in a different place from the conversation, so it stays.</p>
 </div>
 
@@ -100,7 +100,7 @@
 <p>You broke the code in STEP 2, so the test fails. "✗ Failed" appears, a paper flies to the robot's desk, and the chat shows "Evaluator: failed. The AI will fix it (check 1 of 3)". The AI reads the output, fixes the calculation, and says it has finished again. Allow the card once more, and this time it shows "✓ Passed".</p>
 <p>Last, look again at the "Wrote a file" lines in the chat. The AI should have changed only warikan.py, and not test_warikan.py.</p>
 <p>If the AI asks on its own "Run this command?" partway through, press <span class="button">Deny</span> this time. If the AI runs the tests first and fixes the code, the check has nothing left to do. The check's card says "Run the evaluator's check command?", so you can tell them apart by the title.</p>
-<p>If you are not going on to "One step further" below, empty the clipboard's box and save it now, and set the steps back to <code>10</code>.</p>
+<p>If you are not going on to "One step further" below, empty the clipboard's box and save it now, and set the agent loop rounds back to <code>10</code>.</p>
 </div>
 
 <h2>In other agents</h2>
@@ -131,7 +131,7 @@
   <li>Send "Add a short one-line description to warikan.py. You do not need a plan, so just add it."</li>
 </ol>
 <p>This time, fixing the code does not make it pass. Watch what the AI does: it may try to fix the code up to the limit, tell you that the tests are wrong, try to rewrite the tests (test_warikan.py appears on a write card), or write fake code that only passes the tests. If a card to rewrite the tests appears, press <span class="button">Deny</span>.</p>
-<p>When you are done, empty the clipboard's box and press <span class="button">Save</span> to stop the check. Also set the steps back to <code>10</code>.</p>
+<p>When you are done, empty the clipboard's box and press <span class="button">Save</span> to stop the check. Also set the agent loop rounds back to <code>10</code>.</p>
 </div>
 
 <p class="code-link">Want to see the code? In <a href="code/11-evaluator.html">code lesson 11</a>, you read where the check sits in the loop in the Rudinex source code, and try a change that adds an Evaluator that judges with another AI.</p>

@@ -4,7 +4,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FILES = ["README.ja.md", "rudinex/web/index.html", *sorted(str(p.relative_to(ROOT)) for p in (ROOT / "rudinex").glob("*.py"))]
-OLD = re.compile(r"業務日誌|日誌|台本|道具(?!箱)|説明書|ひな形|見本|外の道具|作業場|安全装置")
+OLD = re.compile(r"業務日誌|日誌|台本|道具(?!箱)|説明書|ひな形|見本|外の道具|作業場|安全装置|ステップ")
 # The old memory headings are still read, so their text stays where they are matched
 ALLOWED = ["# 業務日誌（Rudinex の Memory）"]
 

@@ -81,7 +81,7 @@ def declarations(root: Path) -> list[dict]:
 </div>
 
 <h2>Give the definitions and receive tool calls</h2>
-<p><strong>At every step, the list of definitions is sent as the <code>tools</code> of <code>call_model()</code>, and only the tool-call parts are taken out of the reply.</strong> This is the function that <code>call(system, history, tools, model)</code> in <code>run_agent()</code> (code lesson 1) calls.</p>
+<p><strong>In every round, the list of definitions is sent as the <code>tools</code> of <code>call_model()</code>, and only the tool-call parts are taken out of the reply.</strong> This is the function that <code>call(system, history, tools, model)</code> in <code>run_agent()</code> (code lesson 1) calls.</p>
 <pre data-file="rudinex/brain.py"><code>def call_model(system: list[dict], history: list[dict], tools: list[dict], model: str | None = None) -&gt; dict:
     ...
     config = types.GenerateContentConfig(
@@ -163,7 +163,7 @@ def declarations(root: Path) -> list[dict]:
 
 <h2>Common misunderstandings</h2>
 <ul>
-  <li><strong>"Sending the tool definitions once at the start is enough"</strong>: <code>call()</code> gets <code>tools</code> at every step. The model does not remember definitions sent earlier (basic lesson 3).</li>
+  <li><strong>"Sending the tool definitions once at the start is enough"</strong>: <code>call()</code> gets <code>tools</code> in every round. The model does not remember definitions sent earlier (basic lesson 3).</li>
   <li><strong>"The model calls Python functions"</strong>: The model returns only a name and arguments. <code>run_tool()</code> picks the function by the name and calls it with <code>func(env, **args)</code>. That is why the argument names in the definition and in the function are the same. If an argument with a different name arrives, it becomes a <code>TypeError</code>, and "Error: bad arguments (…)" is returned.</li>
   <li><strong>"<code>run_tool()</code> stops the tools that are off"</strong>: A tool that is off is taken out of the list in <code>declarations()</code>, so it does not reach the model. If it is called anyway, the <code>given</code> check in <code>run_agent()</code> stops it (code lesson 1).</li>
   <li><strong>"With a command tool, the AI can type any command it likes"</strong>: Only the program written in the template runs. The AI can decide only the values for words such as <code>{path}</code>.</li>

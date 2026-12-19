@@ -36,7 +36,7 @@
 </div>
 
 <h2>When to compact</h2>
-<p><strong>The automatic compact is decided by one <code>if</code> statement at the start of the thread that received the request.</strong> This <code>if</code> statement comes before <code>run_agent()</code> is called, so Rudinex never compacts in the middle of one request (between its steps).</p>
+<p><strong>The automatic compact is decided by one <code>if</code> statement at the start of the thread that received the request.</strong> This <code>if</code> statement comes before <code>run_agent()</code> is called, so Rudinex never compacts in the middle of one request (between its rounds).</p>
 <pre data-file="rudinex/server.py"><code>    def _run(self, text: str) -&gt; None:
         try:
             # if the conversation part is over the threshold, shorten it before sending the instruction (even if that fails, run the instruction as is)

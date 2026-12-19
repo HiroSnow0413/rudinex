@@ -17,7 +17,7 @@
 <p class="kicker">コード編 3（上級者向け）</p>
 <h1>コンテキストのコード</h1>
 
-<p class="lead"><strong>基本編のレッスン3で見たコンテキストは、<code>run_agent()</code> がステップごとに <code>call()</code> へ渡す <code>system</code>、<code>history</code>、<code>tools</code> の3つです。</strong>システムプロンプト（<code>system</code>）は <code>rudinex/brain.py</code> の <code>build_system_prompt()</code> が組み立て、資料の束の内訳は <code>rudinex/agent.py</code> の <code>context_breakdown()</code> が作ります。先に<a href="../03-context.html">基本編のレッスン3</a>を終えてから読んでください。</p>
+<p class="lead"><strong>基本編のレッスン3で見たコンテキストは、<code>run_agent()</code> が1周ごとに <code>call()</code> へ渡す <code>system</code>、<code>history</code>、<code>tools</code> の3つです。</strong>システムプロンプト（<code>system</code>）は <code>rudinex/brain.py</code> の <code>build_system_prompt()</code> が組み立て、資料の束の内訳は <code>rudinex/agent.py</code> の <code>context_breakdown()</code> が作ります。先に<a href="../03-context.html">基本編のレッスン3</a>を終えてから読んでください。</p>
 
 <h2>読むファイルと関数</h2>
 <div class="table">
@@ -27,7 +27,7 @@
 <tr><td><code>rudinex/brain.py</code></td><td><code>build_system_prompt()</code></td><td>基本ルール、AGENTS.md、メモリ、スキルの一覧、サブエージェントの一覧を、部分ごとに分けたまま返す</td></tr>
 <tr><td><code>rudinex/brain.py</code></td><td><code>section()</code></td><td>システムプロンプトの部分を1つ作る。キーを伏せ、見えない文字を印に変えてから入れる</td></tr>
 <tr><td><code>rudinex/parts.py</code></td><td><code>read_part()</code></td><td>AGENTS.md を読む。workspace の外を指すリンクや、秘密のファイルなら読まない</td></tr>
-<tr><td><code>rudinex/agent.py</code></td><td><code>run_agent()</code></td><td>指示の最初に、システムプロンプトとツールの定義を1回作る。会話（<code>history</code>）はステップごとに伸びる</td></tr>
+<tr><td><code>rudinex/agent.py</code></td><td><code>run_agent()</code></td><td>指示の最初に、システムプロンプトとツールの定義を1回作る。会話（<code>history</code>）は1周ごとに伸びる</td></tr>
 <tr><td><code>rudinex/brain.py</code></td><td><code>call_model()</code></td><td>システムプロンプトの部分を1つの文につなぎ、会話とは別の欄で送る</td></tr>
 <tr><td><code>rudinex/agent.py</code></td><td><code>context_breakdown()</code></td><td>送った中身を種類ごとに分け、入力のトークン数を文字数の割合で分ける</td></tr>
 <tr><td><code>rudinex/agent.py</code></td><td><code>KIND_LABELS</code></td><td>種類と、束の内訳に出る名前の表（<code>"rules"</code> は「基本ルール」、<code>"tools"</code> は「ツールの定義」など）</td></tr>
@@ -74,8 +74,8 @@ def section(kind: str, label: str, text: str) -&gt; dict:
 </table>
 </div>
 
-<h2>指示の最初に1回作り、毎ステップ全部送る</h2>
-<p><strong><code>run_agent()</code> は、システムプロンプトとツールの定義を指示の最初に1回だけ作り、ループの中では同じものを毎ステップ送ります。</strong>ステップごとに伸びるのは <code>history</code> だけです。</p>
+<h2>指示の最初に1回作り、1周ごとに全部送る</h2>
+<p><strong><code>run_agent()</code> は、システムプロンプトとツールの定義を指示の最初に1回だけ作り、ループの中では同じものを1周ごとに送ります。</strong>1周ごとに伸びるのは <code>history</code> だけです。</p>
 <pre data-file="rudinex/agent.py"><code>    every = declarations(rules)  # Tool definitions with the [Tools] settings on the screen applied
     ...
     system = brain.build_system_prompt(rules, folder=folder, with_agents=agent == "main" and "delegate" in given,
@@ -98,9 +98,9 @@ def section(kind: str, label: str, text: str) -&gt; dict:
 <tr><td><code>"delegate" in given</code></td><td>delegate を渡すときだけ、サブエージェントの一覧を入れる。delegate をオフにすると一覧も送らなくなる（基本編の「もう一歩」）</td></tr>
 <tr><td><code>with_edit="edit_file" in given</code></td><td>edit_file を渡すときだけ、基本ルールに使い方の1行を足す</td></tr>
 <tr><td><code>history.append({"role": "user", ...})</code></td><td>人の指示を会話に足す。<code>history</code> には、同じ作業フォルダの前の指示の分も入っている</td></tr>
-<tr><td><code>call(system, history, tools, model)</code></td><td>毎ステップ、3つを全部送る。同じ指示の中では、<code>system</code> と <code>tools</code> は毎回同じもの</td></tr>
+<tr><td><code>call(system, history, tools, model)</code></td><td>1周ごとに、3つを全部送る。同じ指示の中では、<code>system</code> と <code>tools</code> は毎回同じもの</td></tr>
 <tr><td><code>say("context", ...)</code></td><td>送った直後に、束の内訳を画面に知らせる。<code>reply["usage"]["input"]</code> は API が返した入力のトークン数</td></tr>
-<tr><td><code>history.append({"role": "assistant", ...})</code></td><td>AI の返事を足す。このあとツールの結果も足す（コード編1）ので、ステップごとに伸びる</td></tr>
+<tr><td><code>history.append({"role": "assistant", ...})</code></td><td>AI の返事を足す。このあとツールの結果も足す（コード編1）ので、1周ごとに伸びる</td></tr>
 </tbody>
 </table>
 </div>

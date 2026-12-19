@@ -17,7 +17,7 @@
 <p class="kicker">コード編 8（上級者向け）</p>
 <h1>サブエージェントのコード</h1>
 
-<p class="lead"><strong>基本編のレッスン8で見た「任せる」は、<code>rudinex/agent.py</code> の <code>_delegate()</code> が、同じ <code>run_agent()</code> を空の会話でもう一度呼ぶことです。</strong>サブエージェント専用のループはありません。親とサブエージェントでおもに変わるのは、会話、ツール、システムプロンプト、モデル、ステップの上限です。先に<a href="../08-subagents.html">基本編のレッスン8</a>を終えてから読んでください。</p>
+<p class="lead"><strong>基本編のレッスン8で見た「任せる」は、<code>rudinex/agent.py</code> の <code>_delegate()</code> が、同じ <code>run_agent()</code> を空の会話でもう一度呼ぶことです。</strong>サブエージェント専用のループはありません。親とサブエージェントでおもに変わるのは、会話、ツール、システムプロンプト、モデル、エージェントループの上限です。先に<a href="../08-subagents.html">基本編のレッスン8</a>を終えてから読んでください。</p>
 
 <h2>読むファイルと関数</h2>
 <div class="table">
@@ -29,7 +29,7 @@
 <tr><td><code>rudinex/parts.py</code></td><td><code>load_agents()</code></td><td><code>agents/</code> の中の <code>*.md</code> を読む。先頭から読む項目は <code>AGENT_KEYS</code>（name、description、tools、model、icon）</td></tr>
 <tr><td><code>rudinex/brain.py</code></td><td><code>build_system_prompt()</code></td><td>親のシステムプロンプトに「サブエージェントの一覧」（名前と説明を1行ずつ）を入れる</td></tr>
 <tr><td><code>rudinex/tools.py</code></td><td><code>DECLARATIONS</code> の <code>"delegate"</code></td><td>delegate のツールの定義。引数は <code>task</code>（必須）と <code>agent</code></td></tr>
-<tr><td><code>rudinex/limits.py</code></td><td><code>LIMITS</code> の <code>"sub_max_steps"</code></td><td>サブエージェントのステップの上限（はじめは 5、［設定］で 1〜50）</td></tr>
+<tr><td><code>rudinex/limits.py</code></td><td><code>LIMITS</code> の <code>"sub_max_steps"</code></td><td>サブエージェントのエージェントループの上限（はじめは 5、［設定］で 1〜50）</td></tr>
 </tbody>
 </table>
 </div>
@@ -97,7 +97,7 @@
     say("limit", max_steps=max_steps)
     ...
     last = next((h["text"] for h in reversed(history) if h["role"] == "assistant" and h["text"]), "")
-    return t(f"{last}\n（ステップの上限に達したので、ここまでの報告です）", f"{last}\n(The step limit was reached, so this is the report so far.)") if last else ""</code></pre>
+    return t(f"{last}\n（エージェントループの上限に達したので、ここまでの報告です）", f"{last}\n(The agent loop limit was reached, so this is the report so far.)") if last else ""</code></pre>
 <div class="table">
 <table>
 <thead><tr><th>部分</th><th>意味</th></tr></thead>
@@ -108,7 +108,7 @@
 <tr><td><code>with_agents=agent == "main" and ...</code></td><td>サブエージェントの一覧は、親のシステムプロンプトにだけ入れる。任せられないサブエージェントには要らない</td></tr>
 <tr><td><code>"agent_prompt"</code></td><td>サブエージェントの指示（ファイルの本文）は、システムプロンプトの最後に足す。親のコンテキストには入らない</td></tr>
 <tr><td><code>(profile or {}).get("model")</code></td><td>ファイルの <code>model</code> があればそれ。なければ、画面で選んだ親のモデル</td></tr>
-<tr><td><code>return t(f"{last}\n（ステップの上限 ...</code></td><td>上限で止まっても、最後に書いた文に一言添えて返す。報告が途中でも親に届く</td></tr>
+<tr><td><code>return t(f"{last}\n（エージェントループの上限 ...</code></td><td>上限で止まっても、最後に書いた文に一言添えて返す。報告が途中でも親に届く</td></tr>
 </tbody>
 </table>
 </div>

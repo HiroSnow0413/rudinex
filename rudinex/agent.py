@@ -250,7 +250,7 @@ def run_agent(
     say("limit", max_steps=max_steps)
     # Even when stopped by the limit, return the last text written (so a sub-agent's report reaches the parent even if partial)
     last = next((h["text"] for h in reversed(history) if h["role"] == "assistant" and h["text"]), "")
-    return t(f"{last}\n（ステップの上限に達したので、ここまでの報告です）", f"{last}\n(The step limit was reached, so this is the report so far.)") if last else ""
+    return t(f"{last}\n（エージェントループの上限に達したので、ここまでの報告です）", f"{last}\n(The agent loop limit was reached, so this is the report so far.)") if last else ""
 
 
 UNSEEN_TOOLS = ("list_files", "use_skill", "edit_file", "write_file")  # Tools whose results do not count as "what the AI has read"
@@ -329,8 +329,8 @@ def _delegate(task: str, name: str, *, emit, approvals, settings, stop, workspac
         task, [], emit=emit, approvals=approvals, settings=settings, stop=stop, workspace=workspace, rules=rules,
         agent="sub", max_steps=limits.get(settings, "sub_max_steps"), call=call, profile=profile, project=project, mcp=mcp, seen=seen,
     )
-    result = result or t("サブエージェントは報告を返さずに終わりました（ステップの上限、停止、またはエラー）。",
-                         "The sub-agent ended without a report (step limit, stop, or error).")
+    result = result or t("サブエージェントは報告を返さずに終わりました（エージェントループの上限、停止、またはエラー）。",
+                         "The sub-agent ended without a report (agent loop limit, stop, or error).")
     emit("sub_end", {"agent": "sub", "result": result})
     return result
 

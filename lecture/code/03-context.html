@@ -17,7 +17,7 @@
 <p class="kicker">Code lesson 3 (advanced)</p>
 <h1>Context in code</h1>
 
-<p class="lead"><strong>The context you saw in basic lesson 3 is three things that <code>run_agent()</code> passes to <code>call()</code> at every step: <code>system</code>, <code>history</code> and <code>tools</code>.</strong> The system prompt (<code>system</code>) is built by <code>build_system_prompt()</code> in <code>rudinex/brain.py</code>. The breakdown of the stack is made by <code>context_breakdown()</code> in <code>rudinex/agent.py</code>. Finish <a href="../03-context.html">basic lesson 3</a> before you read this.</p>
+<p class="lead"><strong>The context you saw in basic lesson 3 is three things that <code>run_agent()</code> passes to <code>call()</code> in every round: <code>system</code>, <code>history</code> and <code>tools</code>.</strong> The system prompt (<code>system</code>) is built by <code>build_system_prompt()</code> in <code>rudinex/brain.py</code>. The breakdown of the stack is made by <code>context_breakdown()</code> in <code>rudinex/agent.py</code>. Finish <a href="../03-context.html">basic lesson 3</a> before you read this.</p>
 
 <h2>Files and functions to read</h2>
 <div class="table">
@@ -27,7 +27,7 @@
 <tr><td><code>rudinex/brain.py</code></td><td><code>build_system_prompt()</code></td><td>Returns the base rules, AGENTS.md, the memory, the skill list and the sub-agent list, still split into parts</td></tr>
 <tr><td><code>rudinex/brain.py</code></td><td><code>section()</code></td><td>Makes one part of the system prompt. It hides keys and turns invisible characters into marks before the text goes in</td></tr>
 <tr><td><code>rudinex/parts.py</code></td><td><code>read_part()</code></td><td>Reads AGENTS.md. It does not read a link that points outside the workspace, or a secret file</td></tr>
-<tr><td><code>rudinex/agent.py</code></td><td><code>run_agent()</code></td><td>Builds the system prompt and the tool definitions once, at the start of a request. The conversation (<code>history</code>) grows at every step</td></tr>
+<tr><td><code>rudinex/agent.py</code></td><td><code>run_agent()</code></td><td>Builds the system prompt and the tool definitions once, at the start of a request. The conversation (<code>history</code>) grows in every round</td></tr>
 <tr><td><code>rudinex/brain.py</code></td><td><code>call_model()</code></td><td>Joins the parts of the system prompt into one text and sends it in a field separate from the conversation</td></tr>
 <tr><td><code>rudinex/agent.py</code></td><td><code>context_breakdown()</code></td><td>Splits what was sent by kind, and shares out the input token count by each kind's share of the characters</td></tr>
 <tr><td><code>rudinex/agent.py</code></td><td><code>KIND_LABELS</code></td><td>A table of kinds and the names shown in the breakdown of the stack (<code>"rules"</code> is "Base rules", <code>"tools"</code> is "Tool definitions", and so on)</td></tr>
@@ -74,8 +74,8 @@ def section(kind: str, label: str, text: str) -&gt; dict:
 </table>
 </div>
 
-<h2>Build once at the start of a request, send all of it at every step</h2>
-<p><strong><code>run_agent()</code> builds the system prompt and the tool definitions only once, at the start of a request. Inside the loop, it sends the same ones at every step.</strong> Only <code>history</code> grows from step to step.</p>
+<h2>Build once at the start of a request, send all of it in every round</h2>
+<p><strong><code>run_agent()</code> builds the system prompt and the tool definitions only once, at the start of a request. Inside the loop, it sends the same ones in every round.</strong> Only <code>history</code> grows from round to round.</p>
 <pre data-file="rudinex/agent.py"><code>    every = declarations(rules)  # Tool definitions with the [Tools] settings on the screen applied
     ...
     system = brain.build_system_prompt(rules, folder=folder, with_agents=agent == "main" and "delegate" in given,
@@ -98,9 +98,9 @@ def section(kind: str, label: str, text: str) -&gt; dict:
 <tr><td><code>"delegate" in given</code></td><td>The sub-agent list goes in only when delegate is given. If you turn delegate off, the list is not sent either ("One step further" in the basic lesson)</td></tr>
 <tr><td><code>with_edit="edit_file" in given</code></td><td>Only when edit_file is given, one line about how to use it is added to the base rules</td></tr>
 <tr><td><code>history.append({"role": "user", ...})</code></td><td>Adds the person's request to the conversation. <code>history</code> also holds the earlier requests in the same work folder</td></tr>
-<tr><td><code>call(system, history, tools, model)</code></td><td>Sends all three at every step. Within one request, <code>system</code> and <code>tools</code> are the same every time</td></tr>
+<tr><td><code>call(system, history, tools, model)</code></td><td>Sends all three in every round. Within one request, <code>system</code> and <code>tools</code> are the same every time</td></tr>
 <tr><td><code>say("context", ...)</code></td><td>Right after sending, tells the screen the breakdown of the stack. <code>reply["usage"]["input"]</code> is the input token count the API returned</td></tr>
-<tr><td><code>history.append({"role": "assistant", ...})</code></td><td>Adds the AI's reply. The tool results are added after it (code lesson 1), so it grows at every step</td></tr>
+<tr><td><code>history.append({"role": "assistant", ...})</code></td><td>Adds the AI's reply. The tool results are added after it (code lesson 1), so it grows in every round</td></tr>
 </tbody>
 </table>
 </div>

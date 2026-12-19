@@ -36,7 +36,7 @@
 </div>
 
 <h2>ループのどこに入っているか</h2>
-<p><strong>AI の返事にツール呼び出しがないと、ふつうはそこで終わります。検品は、その終わる直前に入ります。</strong>不合格なら <code>continue</code> で次のステップに進み、知らせを読んだ AI がもう一度考えます。</p>
+<p><strong>AI の返事にツール呼び出しがないと、ふつうはそこで終わります。検品は、その終わる直前に入ります。</strong>不合格なら <code>continue</code> で次の周に進み、知らせを読んだ AI がもう一度考えます。</p>
 <pre data-file="rudinex/agent.py"><code>    checks, max_checks = 0, limits.get(settings, "eval_rounds")
     worked = False  # Whether a tool was used in this instruction (a plain reply changes nothing, so it is not checked)
 
@@ -71,7 +71,7 @@
 <tr><td><code>_guard(output, …)</code></td><td>テストの出力も柵を通す。テストのファイルは AI が書けるので、出力に指示を仕込める</td></tr>
 <tr><td><code>last</code></td><td>不合格で、上限の回数に達したか。<code>True</code> なら知らせを足さず、不合格のまま終わる</td></tr>
 <tr><td><code>"evaluator": True</code></td><td>人の指示と同じ <code>"user"</code> の役で会話に入るが、人が書いたものではない印。内訳では「検品の結果」の色になる</td></tr>
-<tr><td><code>continue</code></td><td><code>for step</code> の次の回へ。直す分も同じ指示のステップに数えるのはこのため</td></tr>
+<tr><td><code>continue</code></td><td><code>for step</code> の次の周へ。直す分も同じ指示のエージェントループの回数に数えるのはこのため</td></tr>
 </tbody>
 </table>
 </div>
@@ -135,7 +135,7 @@ def command(workspace: Path) -&gt; str:
 <h2>よくある勘違い</h2>
 <ul>
   <li><strong>「AI が検品を呼んでいる」</strong>：検品はツールではないので、ツールの定義にもありません。AI は、確かめるコマンドが何かも知りません。知るのは、不合格の知らせを読んだときだけです。</li>
-  <li><strong>「検品にもステップを1つ使う」</strong>：<code>check()</code> はモデルを呼ばないので、検品だけではステップは増えません。増えるのは、不合格で <code>continue</code> したあと、AI が直す分です。</li>
+  <li><strong>「検品にもエージェントループを1周使う」</strong>：<code>check()</code> はモデルを呼ばないので、検品だけでは周の数は増えません。増えるのは、不合格で <code>continue</code> したあと、AI が直す分です。</li>
   <li><strong>「合格すれば、コードは正しい」</strong>：<code>PASSED</code> が見るのは終了コードだけです。テストが少なければ、間違ったコードでも合格します。何を確かめるかは、テストを書く人が決めます。</li>
 </ul>
 

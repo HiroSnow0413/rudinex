@@ -27,9 +27,9 @@
 </div>
 
 <h2>Why make it thinner</h2>
-<p><strong>The context gets thicker with every step.</strong> This is because the AI replies, tool calls and tool results are added to the conversation, and the whole thing is sent at the next step (lesson 3). A thick context causes 2 problems.</p>
+<p><strong>The context gets thicker with every round.</strong> This is because the AI replies, tool calls and tool results are added to the conversation, and the whole thing is sent in the next round (lesson 3). A thick context causes 2 problems.</p>
 <ul>
-  <li><strong>The cost goes up.</strong> The cost depends on the number of tokens sent. Even for the same one step, the longer the conversation, the more it costs.</li>
+  <li><strong>The cost goes up.</strong> The cost depends on the number of tokens sent. Even for a single round, the longer the conversation, the more it costs.</li>
   <li><strong>The model misses things.</strong> There is a limit to how much the model can read at one time. This is called the context window. It is known that even before that limit, in a very long context, the model more easily misses what is written in the middle.</li>
 </ul>
 
@@ -45,7 +45,7 @@
   <li><strong>Automatically</strong>: when the conversation part goes over 40,000 tokens, Rudinex compacts before sending the next request. This number is called the threshold. You can change the threshold from 10,000 to 1,000,000 with "Tokens before the conversation is compacted (conversation part)" in the "Limits" tab of [Settings].</li>
   <li><strong>By hand</strong>: press <span class="button">Compact now</span> in the panel that appears when you press the stack of papers. You cannot press it while the AI is working.</li>
 </ul>
-<p>Both happen only between requests. Rudinex does not compact in the middle of one request (between its steps).</p>
+<p>Both happen only between requests. Rudinex does not compact in the middle of one request (between its rounds).</p>
 
 <h2>See it in the room</h2>
 <p><strong>The stack of papers on the desk is the context.</strong> You saw the stages of the stack's thickness in lesson 3.</p>
@@ -84,7 +84,7 @@
 <h3>STEP 4  See automatic compacting and its cost</h3>
 <p class="why">You check that when the conversation goes over the threshold, Rudinex compacts automatically before the request, and that the summary also costs money.</p>
 <p>Press <span class="button">Settings</span> at the top of the screen, and in the "Limits" tab, set "Tokens before the conversation is compacted (conversation part)" to <code>10000</code> (it is saved when you leave the field). Then send two or three requests that add features to the app.</p>
-<p>When the conversation part goes over 10,000 tokens, the chat shows "The conversation part went over 10,000 tokens, so it was compacted before sending the request." when you send the next request. Press the robot at the desk, find the "Summary" row in the cost table, and compare its cost with the rows of ordinary steps.</p>
+<p>When the conversation part goes over 10,000 tokens, the chat shows "The conversation part went over 10,000 tokens, so it was compacted before sending the request." when you send the next request. Press the robot at the desk, find the "Summary" row in the cost table, and compare its cost with the rows of ordinary rounds.</p>
 <p>When you are done, press <span class="button">Reset to defaults</span> to set it back to 40,000.</p>
 </div>
 
@@ -104,7 +104,7 @@
 </details>
 <p>3. If you lower the threshold to 10,000 tokens, what gets better, and what problems does it cause?</p>
 <details class="answer"><summary>Answer</summary>
-<p>The context stays thin, so one step costs less. On the other hand, Rudinex compacts more often, each summary costs money, and the AI forgets details more easily.</p>
+<p>The context stays thin, so one round costs less. On the other hand, Rudinex compacts more often, each summary costs money, and the AI forgets details more easily.</p>
 </details>
 
 <div class="more">

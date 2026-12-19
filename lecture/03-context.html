@@ -17,13 +17,13 @@
 <p class="kicker">Lesson 3</p>
 <h1>Context</h1>
 
-<p class="lead"><strong>The model remembers nothing from the last time it was called. So at every step, Rudinex sends everything together: the rules, the tool definitions, the conversation so far and the tool results. All of what is sent is called the context.</strong> </p>
+<p class="lead"><strong>The model remembers nothing from the last time it was called. So in every round, Rudinex sends everything together: the rules, the tool definitions, the conversation so far and the tool results. All of what is sent is called the context.</strong> </p>
 
 <div class="term">
 <h3>What is context?</h3>
 <p><strong>The context is everything that is sent to the model in one call.</strong> In everyday English, context means the situation around something that helps you understand it.</p>
 <p>Imagine asking a helper to continue a job, but the helper knows nothing about what happened before, every time. To let them continue, you have to hand over the rules, the list of tools they can use and everything said so far, all together, every time. In the Rudinex room, what you hand over is drawn as a stack of papers on the desk.</p>
-<p>In STEP 3 of lesson 1, the later steps sent more tokens. The tool definitions and tool results you saw in lesson 2 are also in the context.</p>
+<p>In STEP 3 of lesson 1, the later rounds sent more tokens. The tool definitions and tool results you saw in lesson 2 are also in the context.</p>
 </div>
 
 <h2>What is in the context</h2>
@@ -40,9 +40,9 @@
 </div>
 <p>"AI reply" also includes the tool calls the AI returned earlier. When you press the stack, you also see things that are not in the table (Skill list, Sub-agent list, Memory and so on). Later lessons cover each of them.</p>
 
-<h2>Why everything is sent at every step</h2>
-<p><strong>Each time the model is called, it reads only what is sent at that time, and replies.</strong> It does not remember what it read or did in the step before. If Rudinex did not send the conversation and the tool results, the model would not even know about the file it just wrote.</p>
-<p>So as the steps go on, the context gets longer, and one step costs more. This is because the cost of input is the number of tokens sent (the units the AI reads text in; see lesson 0) times the price for that model. Input that reuses what was sent before is cached and is cheaper. The "Cached" column in the table that appears when you press the robot at the desk shows that number.</p>
+<h2>Why everything is sent in every round</h2>
+<p><strong>Each time the model is called, it reads only what is sent at that time, and replies.</strong> It does not remember what it read or did in the round before. If Rudinex did not send the conversation and the tool results, the model would not even know about the file it just wrote.</p>
+<p>So as the rounds go on, the context gets longer, and one round costs more. This is because the cost of input is the number of tokens sent (the units the AI reads text in; see lesson 0) times the price for that model. Input that reuses what was sent before is cached and is cheaper. The "Cached" column in the table that appears when you press the robot at the desk shows that number.</p>
 <p>Every model has a limit on how many tokens it can read at one time. This is called the context window. When the stack gets too thick, the conversation is summarized to make it thinner. This is compact, in lesson 5.</p>
 
 <h2>See it in the room</h2>
@@ -70,9 +70,9 @@
 
 <div class="step">
 <h3>STEP 1  Watch the stack get thicker</h3>
-<p class="why">You see that the amount sent to the model grows with every step.</p>
-<p>In "Work folder", choose "+ New folder…" and make <code>weather3</code>. Send "Make a weather app", and answer the approvals while you watch the stack on the desk. As the Step on the label of the arrow on the floor goes up, the picture of the stack changes to thicker ones.</p>
-<p>When it is done, press the arrow on the floor. The numbers for each step are listed, like "Step 1: input … / output … tokens". Look at how the number of input tokens changed from step to step.</p>
+<p class="why">You see that the amount sent to the model grows with every round.</p>
+<p>In "Work folder", choose "+ New folder…" and make <code>weather3</code>. Send "Make a weather app", and answer the approvals while you watch the stack on the desk. As the number on the label of the arrow on the floor goes up, the picture of the stack changes to thicker ones.</p>
+<p>When it is done, press the arrow on the floor. The numbers for each round are listed, like "Round 1: input … / output … tokens, cost". Look at how the number of input tokens changed from round to round.</p>
 </div>
 
 <div class="step">
@@ -87,7 +87,7 @@
 <h3>STEP 3  Change the model and compare</h3>
 <p class="why">You check that, for the same job, the number of tokens used and the cost change with the model.</p>
 <p>In "Model" at the top of the screen, choose a model different from STEP 1. If you run Rudinex with only a Gemini API key, compare gemini-3.8-flash and gemini-3.5-flash-lite. Make a new folder <code>weather4</code> and send the same "Make a weather app".</p>
-<p>When it is done, press the robot at the desk. "Total per request" lists the tokens and cost of the request from STEP 1 and of this request. In the table below, you can compare them step by step.</p>
+<p>When it is done, press the robot at the desk. "Total per request" lists the tokens and cost of the request from STEP 1 and of this request. In the table below, you can compare them round by round.</p>
 </div>
 
 <div class="step">
@@ -104,13 +104,13 @@
 <p>There are also ways to see what is in the context. In Claude Code, type <code>/context</code> to see the breakdown of the current context and its token counts. It is the same kind of information as when you press the stack in Rudinex.</p>
 
 <h2>Check your understanding</h2>
-<p>1. A request took 10 steps. How many times were the contents of AGENTS.md sent to the model?</p>
+<p>1. A request took 10 rounds. How many times were the contents of AGENTS.md sent to the model?</p>
 <details class="answer"><summary>Answer</summary>
-<p>10 times. At every step, Rudinex sends the whole context, including the system prompt.</p>
+<p>10 times. In every round, Rudinex sends the whole context, including the system prompt.</p>
 </details>
-<p>2. Within the same request, why do later steps have more input tokens?</p>
+<p>2. Within the same request, why do later rounds have more input tokens?</p>
 <details class="answer"><summary>Answer</summary>
-<p>Because the AI replies from earlier steps (including tool calls) and the tool results pile up in the conversation. The system prompt and the tool definitions are the same length every time.</p>
+<p>Because the AI replies from earlier rounds (including tool calls) and the tool results pile up in the conversation. The system prompt and the tool definitions are the same length every time.</p>
 </details>
 <p>3. The model remembers nothing, but when you ask "What files did you make earlier?" in <code>weather3</code>, the AI can answer. Why?</p>
 <details class="answer"><summary>Answer</summary>

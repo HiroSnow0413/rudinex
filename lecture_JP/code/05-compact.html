@@ -36,7 +36,7 @@
 </div>
 
 <h2>いつコンパクトするか</h2>
-<p><strong>自動のコンパクトを決めるのは、指示を受け取ったスレッドの最初の <code>if</code> 文1つです。</strong>この <code>if</code> 文は <code>run_agent()</code> を呼ぶ前にあるので、1つの指示の途中（ステップの間）ではコンパクトしません。</p>
+<p><strong>自動のコンパクトを決めるのは、指示を受け取ったスレッドの最初の <code>if</code> 文1つです。</strong>この <code>if</code> 文は <code>run_agent()</code> を呼ぶ前にあるので、1つの指示の途中（周と周の間）ではコンパクトしません。</p>
 <pre data-file="rudinex/server.py"><code>    def _run(self, text: str) -&gt; None:
         try:
             # if the conversation part is over the threshold, shorten it before sending the instruction (even if that fails, run the instruction as is)

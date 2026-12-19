@@ -36,7 +36,7 @@
 </div>
 
 <h2>Where it sits in the loop</h2>
-<p><strong>When the AI's reply has no tool call, the loop usually ends there. The Evaluator comes in just before that end.</strong> If the check fails, <code>continue</code> moves on to the next step, and the AI reads the notice and thinks again.</p>
+<p><strong>When the AI's reply has no tool call, the loop usually ends there. The Evaluator comes in just before that end.</strong> If the check fails, <code>continue</code> moves on to the next round, and the AI reads the notice and thinks again.</p>
 <pre data-file="rudinex/agent.py"><code>    checks, max_checks = 0, limits.get(settings, "eval_rounds")
     worked = False  # Whether a tool was used in this instruction (a plain reply changes nothing, so it is not checked)
 
@@ -71,7 +71,7 @@
 <tr><td><code>_guard(output, …)</code></td><td>The test output also goes through the guardrails. The AI can write the test files, so it could plant instructions in the output</td></tr>
 <tr><td><code>last</code></td><td>Whether the check failed and the limit on the number of checks was reached. If <code>True</code>, no notice is added, and it ends as failed</td></tr>
 <tr><td><code>"evaluator": True</code></td><td>It enters the conversation with the <code>"user"</code> role, the same as a person's instruction, but this mark says a person did not write it. In the breakdown, it gets the color of "Evaluator result"</td></tr>
-<tr><td><code>continue</code></td><td>Goes to the next round of <code>for step</code>. This is why the steps for fixing are counted in the same instruction's steps</td></tr>
+<tr><td><code>continue</code></td><td>Goes to the next round of <code>for step</code>. This is why the rounds for fixing are counted in the same instruction's rounds</td></tr>
 </tbody>
 </table>
 </div>
@@ -135,7 +135,7 @@ def command(workspace: Path) -&gt; str:
 <h2>Common misunderstandings</h2>
 <ul>
   <li><strong>"The AI calls the Evaluator."</strong> The Evaluator is not a tool, so it is not in the tool definitions either. The AI does not even know what the check command is. It learns only when it reads the notice of a failed check.</li>
-  <li><strong>"The Evaluator also uses one step."</strong> <code>check()</code> does not call the model, so the check alone does not add a step. Steps are added after a failed check, when <code>continue</code> sends the AI back to fix the code.</li>
+  <li><strong>"The Evaluator also uses one round."</strong> <code>check()</code> does not call the model, so the check alone does not add a round. Rounds are added after a failed check, when <code>continue</code> sends the AI back to fix the code.</li>
   <li><strong>"If the check passes, the code is correct."</strong> <code>PASSED</code> looks only at the exit code. If there are few tests, wrong code can also pass. The person who writes the tests decides what is checked.</li>
 </ul>
 

@@ -25,8 +25,8 @@ class Limit:
 
 
 LIMITS = {
-    "max_steps": Limit("1つの指示のステップ数（AI を呼ぶ回数）", "回", 10, 1, 100, "RUDINEX_MAX_STEPS", "Steps per request (calls to the AI)", "calls"),
-    "sub_max_steps": Limit("サブエージェントのステップ数（AI を呼ぶ回数）", "回", 5, 1, 50, "RUDINEX_SUB_MAX_STEPS", "Steps per sub-agent (calls to the AI)", "calls"),
+    "max_steps": Limit("1つの指示のエージェントループの回数（AI を呼ぶ回数）", "回", 10, 1, 100, "RUDINEX_MAX_STEPS", "Agent loop rounds per request (calls to the AI)", "calls"),
+    "sub_max_steps": Limit("サブエージェントのエージェントループの回数（AI を呼ぶ回数）", "回", 5, 1, 50, "RUDINEX_SUB_MAX_STEPS", "Agent loop rounds per sub-agent (calls to the AI)", "calls"),
     "result_chars": Limit("ツールの結果の長さ", "文字", 10_000, 1_000, 100_000, "RUDINEX_RESULT_CHARS", "Length of a tool result", "characters"),
     "list_files": Limit("一覧に出すファイルの数", "件", 200, 10, 5_000, "RUDINEX_LIST_FILES", "Files shown in a listing", "items"),
     "search_matches": Limit("検索で出す件数", "件", 100, 10, 1_000, "RUDINEX_SEARCH_MATCHES", "Search matches shown", "items"),

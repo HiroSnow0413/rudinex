@@ -67,11 +67,11 @@
 
 <ol>
   <li><strong>Hand over the job.</strong> The main agent returns a tool call to delegate. If agent is left out, the job goes to an unnamed sub-agent (with the same model as the main agent).</li>
-  <li><strong>Work with a fresh context.</strong> The sub-agent's conversation starts with only one thing: the task. Its step limit is 5 at first. When it reaches the limit, it returns its reply so far to the main agent with the note "(The step limit was reached, so this is the report so far.)".</li>
-  <li><strong>Return only the report.</strong> The sub-agent's final reply goes into the main agent's conversation as the result of delegate. The main agent reads it and goes on to the next step.</li>
+  <li><strong>Work with a fresh context.</strong> The sub-agent's conversation starts with only one thing: the task. Its agent loop limit is 5 at first. When it reaches the limit, it returns its reply so far to the main agent with the note "(The agent loop limit was reached, so this is the report so far.)".</li>
+  <li><strong>Return only the report.</strong> The sub-agent's final reply goes into the main agent's conversation as the result of delegate. The main agent reads it and goes on to the next round.</li>
 </ol>
 <p>A sub-agent is not given the delegate and memory tools. It cannot hand the job to another sub-agent, and it cannot write to the memory (it can read the memory).</p>
-<p><strong>Even when you hand a job over, you still pay for what the sub-agent reads. What gets smaller is the main agent's context.</strong> The main agent keeps sending the same context at every step after this. The thinner it is, the cheaper the later steps are. Tokens and cost of sub-agents are counted apart from the main agent. When a request finishes, the "Used for this request" line shows "Of which sub-agents: … tokens".</p>
+<p><strong>Even when you hand a job over, you still pay for what the sub-agent reads. What gets smaller is the main agent's context.</strong> The main agent keeps sending the same context in every round after this. The thinner it is, the cheaper the later rounds are. Tokens and cost of sub-agents are counted apart from the main agent. When a request finishes, the "Used for this request" line shows "Of which sub-agents: … tokens".</p>
 
 <h2>Named sub-agents</h2>
 <p><strong>A named sub-agent runs with its own instructions and its chosen tools and model.</strong> In one file, <code>workspace/agents/&lt;name&gt;.md</code>, you write the name, the description, the tools it can use, the model, the icon, and its instructions (its role).</p>
@@ -84,9 +84,9 @@
   <figure><img src="../rudinex/web/img/room/sub_sleep.png" alt="A robot sleeping at its desk"><figcaption>Sleeping (no job given)</figcaption></figure>
   <figure><img src="../rudinex/web/img/room/sub_work.png" alt="A robot working at its desk"><figcaption>Working</figcaption></figure>
 </div>
-<figure><img src="img/08-sub-room.jpg" alt="The robot at the next desk is awake and facing its computer. Its bubble says checker: Step 1 / 5. The chat shows a line saying the job was handed to the sub-agent &quot;checker&quot;" loading="lazy">
+<figure><img src="img/08-sub-room.jpg" alt="The robot at the next desk is awake and facing its computer. Its bubble says checker: Agent Loop 1 / 5. The chat shows a line saying the job was handed to the sub-agent &quot;checker&quot;" loading="lazy">
 <figcaption>A job handed to checker. The robot at the next desk is working. The numbers in the photo are examples.</figcaption></figure>
-<p>When it is given a job, its bubble says "On it". After that, it shows the sub-agent's own step count, like "Step 1 / 5". For a named sub-agent, the bubble has its name and icon ("checker: Step 2 / 5"). When it uses a tool, an icon flies from the toolbox to the sub-agent. When it finishes, the report paper goes back to the desk, the bubble says "Reported", and it sleeps again.</p>
+<p>When it is given a job, its bubble says "On it". After that, it shows which round the sub-agent's own agent loop is on, like "Agent Loop 1 / 5". For a named sub-agent, the bubble has its name and icon ("checker: Agent Loop 2 / 5"). When it uses a tool, an icon flies from the toolbox to the sub-agent. When it finishes, the report paper goes back to the desk, the bubble says "Reported", and it sleeps again.</p>
 <p>In the chat, lines with a robot mark show "Handed to the sub-agent "checker": …" and "Report from the sub-agent: …". If you press the word "sub-agent" in the chat, the same explanation opens as when you press the robot at the next desk. When the sub-agent writes a file or runs a command, the approval bubble appears above the robot at the next desk.</p>
 
 <h2>Try it</h2>
@@ -114,7 +114,7 @@ Do not change files.</code></pre>
 <h3>STEP 3  Watch a job being handed over</h3>
 <p class="why">In the room and the chat, you follow how the main agent reads the descriptions, chooses a sub-agent, writes the task and hands it over.</p>
 <p>In "Work folder", choose <code>weather</code>, which you made in Lesson 1 (a folder with another app is fine too). Send "Have the explainer explain what the files in this folder do".</p>
-<p>The robot at the next desk wakes up, and its bubble shows the name explainer and the step count. In the chat, after "Handed to the sub-agent "explainer":", you see the text the main agent wrote in task. Read how much detail the main agent wrote. When the report comes back, the main agent reads it and writes its reply to you.</p>
+<p>The robot at the next desk wakes up, and its bubble shows the name explainer and which round its agent loop is on. In the chat, after "Handed to the sub-agent "explainer":", you see the text the main agent wrote in task. Read how much detail the main agent wrote. When the report comes back, the main agent reads it and writes its reply to you.</p>
 </div>
 
 <div class="step">

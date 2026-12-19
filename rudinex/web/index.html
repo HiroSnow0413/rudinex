@@ -107,6 +107,9 @@
   .tabs { flex-basis: 100%; display: flex; gap: 4px; margin: 4px 0 -10px; }
   .tabs [role=tab] { font: inherit; font-size: 14px; padding: 4px 12px; border: 2px solid var(--ink); border-bottom: 0; background: var(--wall); color: var(--ink); cursor: pointer; }
   .tabs [role=tab][aria-selected=true] { background: var(--paper); font-weight: 700; margin-bottom: -2px; padding-bottom: 6px; }
+  /* The heading at the top of each settings tab: a picture of what the tab is about, then its name */
+  .tab-title { display: flex; align-items: center; gap: 8px; margin: 2px 0 10px; font-size: 16px; }
+  .tab-title img { width: 36px; height: 36px; image-rendering: pixelated; }
   dialog.editor::backdrop { background: rgba(0, 0, 0, .35); }
   .editor [hidden] { display: none !important; }
   .editor h2 { margin: 0; font-size: 18px; }
@@ -471,6 +474,7 @@
         <p class="msg-line" id="settings-msg" role="status"></p>
       </div>
       <div role="tabpanel" id="tab-general" aria-labelledby="tabbtn-general">
+      <h3 class="tab-title"><img src="/img/icons/gear.png" alt=""><span data-en="General">全般</span></h3>
       <label><span data-en="Language">表示の言語</span>
         <select id="lang">
           <option value="ja" data-en="Japanese (amounts in yen)">日本語（金額は円）</option>
@@ -495,6 +499,7 @@
       </fieldset>
       </div>
       <div role="tabpanel" id="tab-connect" aria-labelledby="tabbtn-connect">
+      <h3 class="tab-title"><img src="/img/icons/brain.png" alt=""><span data-en="Connect to AI">AI へのつなぎ方</span></h3>
       <fieldset>
         <legend data-en="How to connect to Gemini">Gemini へのつなぎ方</legend>
         <label><input type="radio" name="auth" value="api_key"> <span data-en="API key (Gemini API)">API キー（Gemini API）</span></label>
@@ -552,6 +557,7 @@
       </fieldset>
       </div>
       <div role="tabpanel" id="tab-limits" aria-labelledby="tabbtn-limits">
+      <h3 class="tab-title"><img src="/img/icons/gauge.png" alt=""><span data-en="Limits">上限</span></h3>
       <fieldset id="limits">
         <legend data-en="Agent limits">エージェントの上限</legend>
         <div id="step-limits"></div>
@@ -894,8 +900,9 @@ function applyLang() {
   document.documentElement.lang = en ? "en" : "ja";
   for (const el of document.querySelectorAll("[data-en]")) {
     const [from, to] = en ? [el.dataset.ja, el.dataset.en] : [el.dataset.en, el.dataset.ja];
-    if (el.textContent === from) el.textContent = to;  // Text that JS rewrote (idle -> Step 1 / 20, etc.) is left as is
+    if (el.textContent === from) el.textContent = to;  // Text that JS rewrote (idle -> Agent Loop 1 / 20, etc.) is left as is
   }
+  if (S.step) $("loop-label").textContent = loopText(S.step);  // The loop label is rebuilt in the new language
   for (const el of document.querySelectorAll("[data-en-html]")) {
     if ((el.dataset.shown || "ja") !== S.lang) el.innerHTML = en ? el.dataset.enHtml : el.dataset.jaHtml;
     el.dataset.shown = S.lang;
@@ -930,6 +937,7 @@ function turnCost(turn) {
 }
 // What ran on a ChatGPT plan has no API charge, so show "plan" (if API-key usage is mixed in, show its yen too)
 const stepCost = (u) => (u.plan ? T("プラン", "Plan") : money(u.cost_jpy, u.cost_usd));
+const loopText = (d) => T(`エージェントループ ${d.step} / ${d.max_steps}`, `Agent Loop ${d.step} / ${d.max_steps}`);  // The label on the loop arrow: which round, out of the limit
 const priceText = (plan, jpy, usd) => (plan ? (jpy ? T(`推定 ${money(jpy, usd)} ＋ プラン`, `Est. ${money(jpy, usd)} + plan`) : T("プラン", "Plan")) : T(`推定 ${money(jpy, usd)}`, `Est. ${money(jpy, usd)}`));
 const costText = (c) => T(`${fmt(c.tokens)} トークン、${priceText(c.plan, c.jpy, c.usd)}`, `${fmt(c.tokens)} tokens, ${priceText(c.plan, c.jpy, c.usd)}`)
   + (c.hasSub ? T(`。うちサブエージェント ${fmt(c.subTokens)} トークン、${c.subPlan && !c.subJpy ? "プラン" : money(c.subJpy, c.subUsd)}`, `. Of which sub-agents: ${fmt(c.subTokens)} tokens, ${c.subPlan && !c.subJpy ? "plan" : money(c.subJpy, c.subUsd)}`) : "");
@@ -1175,7 +1183,7 @@ function renderInspector() {
     for (const m of parts) el.append(h("b", {}, m.label), h("pre", {}, m.text));
   } else if (id === "model") {
     el.append(h("p", {}, T("今のモデル：", "Current model: "), h("b", {}, $("model").value || "")), h("p", {}, T(`つなぎ先：${connectionText()}`, `Connected to: ${connectionText()}`)));
-    if (!S.usage.length) el.append(h("p", { class: "hint" }, T("ステップごとのトークン数と料金が、ここに並びます。", "Tokens and cost for each step are listed here.")));
+    if (!S.usage.length) el.append(h("p", { class: "hint" }, T("エージェントループの1周ごとのトークン数と料金が、ここに並びます。", "Tokens and cost for each round of the agent loop are listed here.")));
     else {
       el.append(h("b", {}, T("指示ごとの合計", "Total per request")));
       for (let turn = lastTurn(); turn >= 1; turn--) {
@@ -1183,7 +1191,7 @@ function renderInspector() {
       }
       const t = h("table", {}, h("tr", {}, ...["", T("モデル", "Model"), T("入力", "Input"), T("うちキャッシュ", "Cached"), T("うち書き込み", "Cache writes"), T("出力", "Output"), T("思考", "Thinking"), T("料金（推定）", "Cost (est.)")].map((x) => h("th", {}, x))));
       for (const u of S.usage) {
-        t.append(h("tr", {}, h("td", {}, whoTag(u.agent), T(`指示 ${u.turn}・${u.compact ? "要約" : "Step " + u.step}`, `Request ${u.turn} · ${u.compact ? "Summary" : "Step " + u.step}`)), h("td", {}, u.model), h("td", {}, fmt(u.input)),
+        t.append(h("tr", {}, h("td", {}, whoTag(u.agent), T(`指示 ${u.turn}・${u.compact ? "要約" : u.step + "周目"}`, `Request ${u.turn} · ${u.compact ? "Summary" : "Round " + u.step}`)), h("td", {}, u.model), h("td", {}, fmt(u.input)),
           h("td", {}, fmt(u.cached)), h("td", {}, fmt(u.written)), h("td", {}, fmt(u.output)), h("td", {}, fmt(u.thoughts)), h("td", {}, stepCost(u))));
       }
       el.append(h("div", { class: "scroll-x" }, t), h("p", { class: "hint" }, T("思考トークンは、答えを出す前にモデルが考えた分です。出力と同じ単価で課金されます。", "Thinking tokens are what the model thought before answering. They are billed at the same price as output.")),
@@ -1229,13 +1237,13 @@ function renderInspector() {
       h("p", { class: "hint" }, T("見張りは、よくある書き方しか見つけません。最後の守りは、あなたの承認です。", "The watch only finds common ways of writing things. The last line of defense is your approval.")));
     for (const g of S.guardLog.slice().reverse()) el.append(h("div", { class: "log-item" }, g));
   } else if (id === "loop") {
-    el.append(h("p", {}, S.step ? T(`今：${S.step}`, `Now: ${S.step}`) : T("待機中", "Idle")));
-    if (S.limitsTable.length) el.append(h("p", {}, T(`1つの指示のステップ（AI を1回呼ぶこと）は、最大 ${S.limits.max_steps} 回です（サブエージェントは ${S.limits.sub_max_steps} 回）。`, `For one request, the AI is asked up to ${S.limits.max_steps} times (sub-agents: ${S.limits.sub_max_steps} times).`)), limitsButton());
+    el.append(h("p", {}, S.step ? T(`今：${loopText(S.step)}`, `Now: ${loopText(S.step)}`) : T("待機中", "Idle")));
+    if (S.limitsTable.length) el.append(h("p", {}, T(`1つの指示で、エージェントループは最大 ${S.limits.max_steps} 回まわります（1周ごとに AI を1回呼びます。サブエージェントは ${S.limits.sub_max_steps} 回）。`, `For one request, the agent loop goes around up to ${S.limits.max_steps} times (it calls the AI once per round; sub-agents: ${S.limits.sub_max_steps} times).`)), limitsButton());
     const turn = lastTurn();
     if (turn) {
       el.append(h("b", {}, T(`指示 ${turn} のくり返し（合計 ${costText(turnCost(turn))}）`, `Loop for request ${turn} (total ${costText(turnCost(turn))})`)));
       const steps = S.usage.filter((u) => u.turn === turn).map((u) => h("div", { class: "log-item" }, whoTag(u.agent),
-        T(`${u.compact ? "要約" : "Step " + u.step}：入力 ${fmt(u.input)} / 出力 ${fmt(u.output + u.thoughts)} トークン、${stepCost(u)}`, `${u.compact ? "Summary" : "Step " + u.step}: input ${fmt(u.input)} / output ${fmt(u.output + u.thoughts)} tokens, ${stepCost(u)}`)));
+        T(`${u.compact ? "要約" : u.step + "周目"}：入力 ${fmt(u.input)} / 出力 ${fmt(u.output + u.thoughts)} トークン、${stepCost(u)}`, `${u.compact ? "Summary" : "Round " + u.step}: input ${fmt(u.input)} / output ${fmt(u.output + u.thoughts)} tokens, ${stepCost(u)}`)));
       el.append(...steps);
     }
   }
@@ -1925,10 +1933,10 @@ function toolWhat(name, a) {
 const HANDLERS = {
   step(d) {
     if (!S.running) setRunning(true);  // An instruction sent from another tab
-    if (d.agent === "main") { S.step = `Step ${d.step} / ${d.max_steps}`; $("loop-label").textContent = S.step; }
+    if (d.agent === "main") { S.step = d; $("loop-label").textContent = loopText(d); }
     else {  // Show them lined up (if shown at once, the earlier "accepted" and the tool bubbles would vanish before they can be seen)
       const who = room.sub;
-      anim.push(null, () => { setPose($("sub"), "work"); saySub(`Step ${d.step} / ${d.max_steps}`, { think: true }, who); }, 0);
+      anim.push(null, () => { setPose($("sub"), "work"); saySub(loopText(d), { think: true }, who); }, 0);
     }
   },
   thinking(d) {
@@ -2217,7 +2225,7 @@ const HANDLERS = {
   },
   limit(d) {
     if (d.agent === "main") {
-      note(T(`ステップの上限（${d.max_steps} 回）に達したので止めました。続けるときは「続けて」と送ってください。上限は［設定］で変えられます。`, `Stopped because it reached the step limit (${d.max_steps}). To go on, send \"continue\". You can change the limit in [Settings].`), "warn");
+      note(T(`エージェントループの上限（${d.max_steps} 回）に達したので止めました。続けるときは「続けて」と送ってください。上限は［設定］で変えられます。`, `Stopped because the agent loop reached its limit (${d.max_steps}). To go on, send \"continue\". You can change the limit in [Settings].`), "warn");
     }
   },
   stopped(d) {

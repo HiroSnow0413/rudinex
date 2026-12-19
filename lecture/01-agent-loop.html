@@ -27,7 +27,7 @@
 </div>
 
 <h2>One round of the loop</h2>
-<p><strong>In each round, Rudinex calls the model once. One call to the model is counted as one step.</strong> </p>
+<p><strong>In each round, Rudinex calls the model once. One call to the model is counted as one round of the agent loop.</strong> </p>
 
 <figure>
 <svg class="flow" viewBox="0 0 650 320" role="img" aria-labelledby="loop-title">
@@ -54,9 +54,9 @@
   <text x="110" y="271" text-anchor="middle">③ Add the result</text>
   <text x="110" y="290" text-anchor="middle">to the conversation</text>
   <polyline class="line back" points="110,250 110,100 280,100 280,72" marker-end="url(#arrow)"/>
-  <text class="small" x="120" y="92">Next step</text>
+  <text class="small" x="120" y="92">Next round</text>
 </svg>
-<figcaption>The dotted line is the "next step". The loop also stops when it reaches the limit (10 at first).</figcaption>
+<figcaption>The dotted line is the "next round". The loop also stops when it reaches the limit (10 at first).</figcaption>
 </figure>
 
 <ol>
@@ -64,12 +64,12 @@
   <li><strong>Tell the reply apart.</strong> The model's reply is one of two kinds. If it is only text, that is the final answer, and the loop ends. If it says "I want to use this tool with these arguments" (a tool call), Rudinex runs that tool. Arguments are the values given to a tool, for example the name of the file to read. The model does not touch files by itself (lesson 2).</li>
   <li><strong>Add the result, and go again.</strong> Rudinex adds the tool's result to the conversation and calls the model again. The model reads the result and decides whether to fix something, move on to the next task, or finish.</li>
 </ol>
-<p><strong>The loop has a limit on the number of rounds.</strong> This stops it from repeating the same mistake forever and from costing too much. In Rudinex, the limit is 10 steps per request at first.</p>
+<p><strong>The loop has a limit on the number of rounds.</strong> This stops it from repeating the same mistake forever and from costing too much. In Rudinex, the limit is 10 rounds per request at first.</p>
 
 <h2>See it in the room</h2>
-<p><strong>The arrow on the floor is the agent loop.</strong> The label on the arrow normally says "Idle". While the AI is working, it shows which step it is on and what the limit is, like "Step 3 / 10".</p>
-<figure><img src="img/01-loop-running.jpg" alt="The room in the middle of making a weather app. The label on the arrow on the floor says Step 2 / 10, and above the robot a speech bubble asks whether it may create a file" loading="lazy">
-<figcaption>Waiting for approval to create a file at step 2. In the chat, the lines where tools were used are listed with a gear mark.</figcaption></figure>
+<p><strong>The arrow on the floor is the agent loop.</strong> The label on the arrow normally says "Idle". While the AI is working, it shows which round it is on and what the limit is, like "Agent Loop 3 / 10".</p>
+<figure><img src="img/01-loop-running.jpg" alt="The room in the middle of making a weather app. The label on the arrow on the floor says &quot;Agent Loop 2 / 10&quot;, and above the robot a speech bubble asks whether it may create a file" loading="lazy">
+<figcaption>Waiting for approval to create a file in round 2. In the chat, the lines where tools were used are listed with a gear mark.</figcaption></figure>
 <p>The robot at the desk (the model) changes its pose depending on where it is in the loop.</p>
 <div class="poses">
   <figure><img src="../rudinex/web/img/room/robot_think.png" alt="A robot with its hand on its chin"><figcaption>Thinking (the model is being called)</figcaption></figure>
@@ -84,7 +84,7 @@
 <div class="step">
 <h3>STEP 1  Ask a question that needs no tool</h3>
 <p class="why">You see that a reply without a tool call becomes the final answer as it is.</p>
-<p>Send "Tell me in one sentence what an AI agent is". The label on the arrow shows "Step 1 / 10", then soon goes back to "Idle", and the robot raises both hands. The model was called only once, and the loop ended after one round.</p>
+<p>Send "Tell me in one sentence what an AI agent is". The label on the arrow shows "Agent Loop 1 / 10", then soon goes back to "Idle", and the robot raises both hands. The model was called only once, and the loop ended after one round.</p>
 </div>
 
 <div class="step">
@@ -92,22 +92,22 @@
 <p class="why">You watch the loop go around many times.</p>
 <p>Check that "Work folder" above the chat is <code>workspace</code>, and send "Make a weather app". The AI first loads the steps for making a weather app from the bookshelf (a skill; lesson 7 covers skills), then makes files in a folder named <code>weather</code>. You use this folder in the next lesson too.</p>
 <p>When the AI tries to write a file, the robot raises its hand and waits for your approval. Press <span class="button">Allow</span> to go on (lessons 2 and 4 look at approval in detail).</p>
-<p>Until it finishes, watch the number on the arrow's label. How many steps did it take? How many lines with a gear were there in the chat?</p>
+<p>Until it finishes, watch the number on the arrow's label. How many rounds did it take? How many lines with a gear were there in the chat?</p>
 </div>
 
 <div class="step">
-<h3>STEP 3  See the cost of each step</h3>
-<p class="why">You check that the model is called at every step, and that each call uses tokens and costs money.</p>
-<p>Press the robot at the desk. The panel shows a table of the tokens and cost for each step. You should notice that the later the step, the more tokens were sent. This is because the conversation (including the tool results) keeps piling up. Lessons 3 and 5 cover this.</p>
-<figure><img src="img/01-steps.png" alt="The model panel. A table for steps 1 to 4, where the input tokens grow: 2,363, 2,409, 2,462 and 2,517" loading="lazy">
-<figcaption>The screen after pressing the robot and then <span class="button">Enlarge</span>. With each step, the tokens sent (input) grow. The numbers in the photo are examples.</figcaption></figure>
+<h3>STEP 3  See the cost of each round</h3>
+<p class="why">You check that the model is called in every round, and that each call uses tokens and costs money.</p>
+<p>Press the robot at the desk. The panel shows a table of the tokens and cost for each round. You should notice that the later the round, the more tokens were sent. This is because the conversation (including the tool results) keeps piling up. Lessons 3 and 5 cover this.</p>
+<figure><img src="img/01-steps.png" alt="The model panel. A table for rounds 1 to 4, where the input tokens grow: 2,363, 2,409, 2,462 and 2,517" loading="lazy">
+<figcaption>The screen after pressing the robot and then <span class="button">Enlarge</span>. With each round, the tokens sent (input) grow. The numbers in the photo are examples.</figcaption></figure>
 </div>
 
 <div class="step">
 <h3>STEP 4  Lower the limit</h3>
 <p class="why">You see that the limit is the rope that stops the loop.</p>
-<p>Press <span class="button">Settings</span> at the top of the screen, and on the "Limits" tab set "Steps per request (calls to the AI)" to <code>3</code> (it is saved when you leave the box). Make a new folder <code>weather2</code>, and send "Make a weather app" again.</p>
-<p>It stops at step 3, and the chat says "Stopped because it reached the step limit (3)." If you send "continue", it goes on from where it stopped.</p>
+<p>Press <span class="button">Settings</span> at the top of the screen, and on the "Limits" tab set "Agent loop rounds per request (calls to the AI)" to <code>3</code> (it is saved when you leave the box). Make a new folder <code>weather2</code>, and send "Make a weather app" again.</p>
+<p>It stops at round 3, and the chat says "Stopped because the agent loop reached its limit (3)." If you send "continue", it goes on from where it stopped.</p>
 <p>When you are done, press <span class="button">Reset to defaults</span> to set it back to 10.</p>
 </div>
 
@@ -118,11 +118,11 @@
 <h2>Check your understanding</h2>
 <p>1. When does the loop end?</p>
 <details class="answer"><summary>Answer</summary>
-<p>When the model replies without a tool call (the final answer), and when it reaches the step limit. It also stops when you press <span class="button">Stop</span>.</p>
+<p>When the model replies without a tool call (the final answer), and when it reaches the agent loop limit. It also stops when you press <span class="button">Stop</span>.</p>
 </details>
-<p>2. In one reply, the model said it wants to use two tools at the same time. How many steps is this?</p>
+<p>2. In one reply, the model said it wants to use two tools at the same time. How many rounds is this?</p>
 <details class="answer"><summary>Answer</summary>
-<p>One step. Steps are counted by the number of calls to the model. Rudinex runs the two tools one after the other, adds both results, and then calls the model in the next step.</p>
+<p>One round. Rounds are counted by the number of calls to the model. Rudinex runs the two tools one after the other, adds both results, and then calls the model in the next round.</p>
 </details>
 <p>3. If you set the limit to 100, what gets better, and what becomes a problem?</p>
 <details class="answer"><summary>Answer</summary>
@@ -131,7 +131,7 @@
 
 <div class="more">
 <h3>One step further</h3>
-<p>Choose another model in "Model" at the top of the screen, and ask for the same "Make a weather app" in a new folder. Compare how many steps it takes and how many tools it uses at once. Even with the same loop, the way the work goes differs from model to model.</p>
+<p>Choose another model in "Model" at the top of the screen, and ask for the same "Make a weather app" in a new folder. Compare how many rounds it takes and how many tools it uses at once. Even with the same loop, the way the work goes differs from model to model.</p>
 </div>
 
 <p class="code-link">Want to see the code? In <a href="code/01-agent-loop.html">code lesson 1</a>, you read this loop in the Rudinex source code.</p>

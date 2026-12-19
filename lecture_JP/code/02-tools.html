@@ -81,7 +81,7 @@ def declarations(root: Path) -> list[dict]:
 </div>
 
 <h2>定義を渡し、ツール呼び出しを受け取る</h2>
-<p><strong>定義の一覧は、ステップごとに <code>call_model()</code> の <code>tools</code> として送られ、返事からはツール呼び出しの部分だけを取り出します。</strong><code>run_agent()</code> の <code>call(system, history, tools, model)</code>（コード編1）が呼んでいるのが、この関数です。</p>
+<p><strong>定義の一覧は、1周ごとに <code>call_model()</code> の <code>tools</code> として送られ、返事からはツール呼び出しの部分だけを取り出します。</strong><code>run_agent()</code> の <code>call(system, history, tools, model)</code>（コード編1）が呼んでいるのが、この関数です。</p>
 <pre data-file="rudinex/brain.py"><code>def call_model(system: list[dict], history: list[dict], tools: list[dict], model: str | None = None) -&gt; dict:
     ...
     config = types.GenerateContentConfig(
@@ -163,7 +163,7 @@ def declarations(root: Path) -> list[dict]:
 
 <h2>よくある勘違い</h2>
 <ul>
-  <li><strong>「ツールの定義は、最初に1回送れば足りる」</strong>：<code>call()</code> には、ステップごとに <code>tools</code> を渡します。モデルは、前に送られた定義を覚えていません（基本編レッスン3）。</li>
+  <li><strong>「ツールの定義は、最初に1回送れば足りる」</strong>：<code>call()</code> には、1周ごとに <code>tools</code> を渡します。モデルは、前に送られた定義を覚えていません（基本編レッスン3）。</li>
   <li><strong>「モデルが Python の関数を呼んでいる」</strong>：モデルが返すのは、名前と引数だけです。<code>run_tool()</code> が名前で関数を選び、<code>func(env, **args)</code> で呼びます。定義と関数で引数の名前がそろっているのはこのためで、ちがう名前の引数が届くと <code>TypeError</code> になり、「エラー: 引数が正しくありません（…）」が返ります。</li>
   <li><strong>「オフにしたツールは、<code>run_tool()</code> が止めている」</strong>：オフのツールは <code>declarations()</code> の時点で一覧から外れ、モデルに届きません。それでも呼ばれたときは、<code>run_agent()</code> の <code>given</code> の確かめで止まります（コード編1）。</li>
   <li><strong>「コマンドのツールなら、AI が好きなコマンドを打てる」</strong>：動くのは、テンプレートに書いたプログラムだけです。AI が決められるのは、<code>{path}</code> のような語に入る値だけです。</li>
