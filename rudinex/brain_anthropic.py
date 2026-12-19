@@ -47,11 +47,13 @@ def to_messages(history: list[dict]) -> list[dict]:
         if item["role"] == "user":
             messages.append({"role": "user", "content": item["text"]})
         elif item["role"] == "assistant":
+            if not item["text"].strip() and not item["tool_calls"]:  # A reply with nothing in it (refused, or only thinking) is not sent
+                continue
             raw = item.get("raw")
             if isinstance(raw, dict) and raw.get("content"):
                 messages.append({"role": "assistant", "content": raw["content"]})
                 continue
-            content = [{"type": "text", "text": item["text"]}] if item["text"] else []  # Claude does not accept empty text
+            content = [{"type": "text", "text": item["text"]}] if item["text"].strip() else []  # Claude rejects whitespace-only text
             for c in item["tool_calls"]:
                 call_id = c.get("id")
                 if not call_id:  # A Gemini call may have no name. Name them in the same order as the results
@@ -59,8 +61,7 @@ def to_messages(history: list[dict]) -> list[dict]:
                     call_id = f"toolu_{count}"
                     waiting.append(call_id)
                 content.append({"type": "tool_use", "id": call_id, "name": c["name"], "input": c["args"]})
-            if content:  # A reply with nothing in it (for example, refused) is not sent
-                messages.append({"role": "assistant", "content": content})
+            messages.append({"role": "assistant", "content": content})
         else:  # tool
             block = {"type": "tool_result", "tool_use_id": item.get("id") or (waiting.pop(0) if waiting else ""),
                      **({"content": item["result"]} if item["result"] else {})}
@@ -159,10 +160,15 @@ def call_claude(system: list[dict], history: list[dict], tools: list[dict], mode
     }
     served = {"model": data.get("model")} if any(i.get("type") == "fallback_message" for i in u.get("iterations") or []) else {}
     stop = data.get("stop_reason")
-    if stop == "refusal":  # Declined for safety. What it wrote before stopping is not a finished answer, so it is dropped
-        category = (data.get("stop_details") or {}).get("category")
-        reason = t(f"Claude が安全のため答えませんでした：{category}", f"Claude declined for safety: {category}") if category else \
-            t("Claude が安全のため答えませんでした", "Claude declined for safety")
+    if stop in ("refusal", "max_tokens"):  # What it wrote before stopping is not a finished answer, so it is dropped
+        category = (data.get("stop_details") or {}).get("category")  # (a call cut off at the limit could write half a file)
+        if stop == "max_tokens":
+            reason = t(f"返事が長さの上限（{MAX_TOKENS} トークン、思考を含む）に届き、途中で切れました",
+                       f"The reply reached the length limit ({MAX_TOKENS} tokens, thinking included) and was cut off")
+        elif category:
+            reason = t(f"Claude が安全のため答えませんでした：{category}", f"Claude declined for safety: {category}")
+        else:
+            reason = t("Claude が安全のため答えませんでした", "Claude declined for safety")
         return {"text": "", "tool_calls": [], "raw": None, "usage": usage, "finish_reason": reason, **served}
 
     content = data.get("content") or []

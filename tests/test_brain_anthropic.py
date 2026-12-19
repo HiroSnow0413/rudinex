@@ -76,9 +76,27 @@ def test_refusal_drops_partial_output(fake, details, expected):
     assert expected in out["finish_reason"]
 
 
-def test_max_tokens_is_reported(fake):
-    fake.reply(200, reply({"type": "text", "text": "長い"}, stop="max_tokens"))
-    assert call_claude([], [{"role": "user", "text": "x"}], [], "claude-opus-5-5")["finish_reason"] == "max_tokens"
+def test_max_tokens_drops_cut_off_output(fake):
+    fake.reply(200, reply({"type": "text", "text": "書きます"},
+                          {"type": "tool_use", "id": "t", "name": "write_file", "input": {"path": "a.py"}}, stop="max_tokens"))
+    out = call_claude([], [{"role": "user", "text": "x"}], [], "claude-opus-5-5")
+    assert out["text"] == "" and out["tool_calls"] == [] and out["raw"] is None  # a cut-off call could write half a file
+    assert "長さの上限" in out["finish_reason"]
+
+
+def test_to_messages_skips_blank_text_and_thinking_only_turns():
+    history = [
+        {"role": "user", "text": "x"},
+        {"role": "assistant", "text": " \n", "raw": None, "tool_calls": [{"name": "list_files", "args": {}, "id": "c1"}]},
+        {"role": "tool", "name": "list_files", "result": "a", "id": "c1"},
+        {"role": "assistant", "text": "", "tool_calls": [], "raw": {"model": "claude-opus-5-5", "content": [THINK]}},
+        {"role": "user", "text": "次"},
+    ]
+    assert to_messages(history)[1:3] == [  # Claude rejects whitespace-only text, and a turn with only thinking in it
+        {"role": "assistant", "content": [{"type": "tool_use", "id": "c1", "name": "list_files", "input": {}}]},
+        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "c1", "content": "a"}]},
+    ]
+    assert to_messages(history)[3] == {"role": "user", "content": "次"}
 
 
 def test_fallback_model_is_reported(fake):
