@@ -551,6 +551,16 @@
           <p class="hint" data-en-html='You can create a key on the <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">OpenAI site</a>. It is saved in .env.'>キーは <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">OpenAI のサイト</a> で作れます。保存先は .env です。</p>
         </div>
       </fieldset>
+      <fieldset>
+        <legend data-en="How to connect to Claude">Claude へのつなぎ方</legend>
+        <p class="hint" data-en="Used when you choose a Claude model (claude-…) in the top bar. Only an Anthropic API key works (you pay for what you use). Anthropic does not allow its monthly plans (Pro, Max) to be used from other apps.">上の帯で Claude のモデル（claude-…）を選んだときに使います。Anthropic の API キーだけで動きます（使った分だけ料金がかかる）。Claude の月額プラン（Pro、Max）は、ほかのアプリから使えない決まりです。</p>
+        <span id="anthropic-key-hint"></span>
+        <div class="key-row">
+          <input type="password" id="anthropic-key" autocomplete="off" spellcheck="false" aria-label="Anthropic API キー" data-en-aria-label="Anthropic API key" placeholder="ここに貼り付ける" data-en-placeholder="Paste it here">
+          <button type="button" class="btn primary" id="save-anthropic-key" data-en="Save and use">保存して使う</button>
+        </div>
+        <p class="hint" data-en-html='You can create a key on the <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">API keys page of the Claude Console</a>. There are no free credits, so buy credits first (from $5). It is saved in .env.'>キーは <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">Claude Console の API keys の画面</a>で作れます。無料の枠はないので、先にクレジットを買います（$5 から）。保存先は .env です。</p>
+      </fieldset>
       <fieldset id="local-llm" disabled>
         <legend data-en="Local LLM (planned)">ローカル LLM（将来対応予定）</legend>
         <p class="hint" data-en="We plan to let you connect to AI that runs on your own PC (Ollama, LM Studio). It costs nothing, and the conversation stays on your PC.">自分の PC で動く AI（Ollama、LM Studio）に、つなげるようにする予定です。料金がかからず、会話が PC の外に出ません。</p>
@@ -1624,7 +1634,7 @@ function setAllowAll(on) {
 }
 // Guard tag: make it clear while the protection is loosened (Allow all, no write confirmation)
 // Show the current model's company on the robot (model) tag
-const MAKER_NAMES = { gemini: "Gemini", openai: "OpenAI" };
+const MAKER_NAMES = { gemini: "Gemini", openai: "OpenAI", anthropic: "Claude" };
 // Whether the current model runs on a ChatGPT monthly plan (an OpenAI model, with ChatGPT as the connection to OpenAI)
 const planModel = () => S.makers?.[$("model").value] === "openai" && S.auth.openai_method === "chatgpt";
 function updateModelTag() {
@@ -1634,6 +1644,7 @@ function updateModelTag() {
 function connectionText() {
   if (planModel()) return T("OpenAI（Responses API、ChatGPT プラン）", "OpenAI (Responses API, ChatGPT plan)");
   if (S.makers?.[$("model").value] === "openai") return T("OpenAI（Responses API、API キー）", "OpenAI (Responses API, API key)");
+  if (S.makers?.[$("model").value] === "anthropic") return T("Claude（Messages API、API キー）", "Claude (Messages API, API key)");
   return S.auth.method === "vertex" ? T("Gemini（Vertex AI）", "Gemini (Vertex AI)") : T("Gemini（API キー）", "Gemini (API key)");
 }
 function updateGuardTag() {
@@ -1833,7 +1844,8 @@ function renderModels(st) {
   const sel = $("model");
   S.makers = st.makers;
   const openaiLabel = st.auth.openai_method === "chatgpt" ? T("OpenAI（ChatGPT プラン）", "OpenAI (ChatGPT plan)") : T("OpenAI（API キー）", "OpenAI (API key)");
-  const groups = { gemini: h("optgroup", { label: "Gemini" }), openai: h("optgroup", { label: openaiLabel }) };
+  const groups = { gemini: h("optgroup", { label: "Gemini" }), openai: h("optgroup", { label: openaiLabel }),
+    anthropic: h("optgroup", { label: T("Claude（API キー）", "Claude (API key)") }) };
   for (const m of st.models) (groups[st.makers[m]] || groups.gemini).append(h("option", { value: m }, m));
   const local = h("optgroup", { label: T("ローカル LLM（将来対応予定）", "Local LLM (planned)") },
     h("option", { disabled: "" }, T("Ollama、LM Studio（選べません）", "Ollama, LM Studio (not available)")));
@@ -2914,6 +2926,7 @@ function syncAuth() {
   $("project-hint").textContent = S.auth.project ? T(`保存してあるプロジェクト ID：${S.auth.project}`, `Saved project ID: ${S.auth.project}`) : T("プロジェクト ID はまだ入れていません。", "No project ID has been entered yet.");
   $("key-hint").textContent = S.auth.key_hint ? T(`保存してあるキー：${S.auth.key_hint}`, `Saved key: ${S.auth.key_hint}`) : T("キーはまだ保存していません。", "No key has been saved yet.");
   $("openai-key-hint").textContent = S.auth.openai_key_hint ? T(`保存してあるキー：${S.auth.openai_key_hint}`, `Saved key: ${S.auth.openai_key_hint}`) : T("キーはまだ保存していません。", "No key has been saved yet.");
+  $("anthropic-key-hint").textContent = S.auth.anthropic_key_hint ? T(`保存してあるキー：${S.auth.anthropic_key_hint}`, `Saved key: ${S.auth.anthropic_key_hint}`) : T("キーはまだ保存していません。", "No key has been saved yet.");
   const g = S.auth.chatgpt || {};
   for (const r of document.querySelectorAll("input[name=openai-auth]")) {
     r.checked = r.value === S.auth.openai_method;
@@ -2960,6 +2973,7 @@ async function saveSetting(body, done) {
   $("api-key").value = "";
   $("project").value = "";
   $("openai-key").value = "";
+  $("anthropic-key").value = "";
   await loadState();  // The connection changed (accepted only while the AI is stopped). Also redraw the links
 }
 // The support link (Stripe Payment Link). Cannot be pressed while empty. It is written in 3 places: here, the README's support section, and .github/FUNDING.yml (docs/design-support.md §4)
@@ -3073,6 +3087,12 @@ $("save-openai-key").addEventListener("click", () => {
   saveSetting({ openai_key: key }, T("キーを保存し、OpenAI へのつなぎ方を API キーにしました。上の帯で OpenAI のモデルを選ぶと、このキーで動きます。", "Key saved, and switched the OpenAI connection to the API key. Choose an OpenAI model in the bar above to use this key."));
 });
 $("openai-key").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); $("save-openai-key").click(); } });
+$("save-anthropic-key").addEventListener("click", () => {
+  const key = $("anthropic-key").value.trim();
+  if (!key) { $("settings-msg").textContent = T("キーを貼り付けてから押してください。", "Paste the key, then press this."); return; }
+  saveSetting({ anthropic_key: key }, T("キーを保存しました。上の帯で Claude のモデルを選ぶと、このキーで動きます。", "Key saved. Choose a Claude model in the bar above to use this key."));
+});
+$("anthropic-key").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); $("save-anthropic-key").click(); } });
 for (const r of document.querySelectorAll("input[name=openai-auth]")) {
   r.addEventListener("change", (e) => saveSetting({ openai_auth: e.target.value }, T("つなぎ方を切り替えました。次の指示から使います。", "Switched how to connect. Used from the next request.")));
 }

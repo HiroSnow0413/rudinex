@@ -5,7 +5,7 @@ import pytest
 from google.auth.exceptions import RefreshError
 from google.genai import errors, types
 
-from rudinex import brain, brain_openai, chatgpt
+from rudinex import brain, brain_anthropic, brain_openai, chatgpt
 from rudinex.brain import (
     MODELS, PRICE_PAGES, PRICES, BrainError, _explain, available_models, build_system_prompt, call_model, cost_usd, key_hint,
     maker, model_name, openai_auth, openai_key_hint, price_page, to_contents,
@@ -56,6 +56,8 @@ def test_cost_of_cache_writes(monkeypatch):
     ("gpt-6.1-sol", 272_001, 2, 1.5),
     ("gpt-6-luna", 300_000, 2, 1.5),
     ("gemini-3.8-flash", 300_000, 1, 1),  # a rule only for OpenAI
+    ("claude-haiku-5-5", 160_000, 5, 5),  # Haiku 5.5: over 100K, everything 5 times
+    ("claude-opus-5-5", 300_000, 1, 1),  # the same price across the whole context
 ])
 def test_cost_of_long_input(model, tokens, inputs, outputs):
     """A turn whose input exceeds 272K tokens becomes more expensive overall (input, cache and writes are 2 times; output and thinking are 1.5 times)."""
@@ -94,19 +96,26 @@ def test_model_name_default(monkeypatch):
 def test_models_from_two_makers(monkeypatch):
     # For each company, line up two with different performance and prices
     monkeypatch.delenv("RUDINEX_MODEL", raising=False)
-    assert available_models() == ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gpt-6.1-sol", "gpt-6-luna"]
+    assert available_models() == ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gpt-6.1-sol", "gpt-6-luna", "claude-opus-5-5", "claude-haiku-5-5"]
     assert PRICES["gemini-3.5-flash-lite"] == (0.30, 0.03, 2.50)
     assert PRICES["gpt-6.1-sol"] == (2.00, 0.10, 10.00) and PRICES["gpt-6-luna"] == (0.10, 0.01, 0.50)
+    assert PRICES["claude-opus-5-5"] == (4.00, 0.20, 20.00) and PRICES["claude-haiku-5-5"] == (0.10, 0.01, 0.50)
 
 
 def test_maker_by_name():
     assert maker("gpt-6-luna") == "openai"
     assert maker("gemini-3.8-flash") == "gemini" and maker("my-model") == "gemini"
+    assert maker("claude-haiku-5-5") == "anthropic"
 
 
 def test_call_model_routes_openai(monkeypatch):
     monkeypatch.setattr(brain_openai, "call_openai", lambda *a: {"marker": a[3]})
     assert call_model([], [], [], "gpt-6-luna") == {"marker": "gpt-6-luna"}
+
+
+def test_call_model_routes_anthropic(monkeypatch):
+    monkeypatch.setattr(brain_anthropic, "call_claude", lambda *a: {"marker": a[3]})
+    assert call_model([], [], [], "claude-opus-5-5") == {"marker": "claude-opus-5-5"}
 
 
 def test_to_contents_rebuilds_openai_raw():
@@ -199,6 +208,7 @@ def test_price_page_follows_model_and_auth_method(monkeypatch):
     monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", "false")
     assert price_page("gemini-3.8-flash") == PRICE_PAGES["api_key"]
     assert price_page("gpt-6-luna") == PRICE_PAGES["openai"] == "https://developers.openai.com/api/docs/pricing"
+    assert price_page("claude-haiku-5-5") == PRICE_PAGES["anthropic"] == "https://platform.claude.com/docs/en/about-claude/pricing"
     assert price_page("someone-elses-model") is None
 
 
@@ -301,7 +311,7 @@ def test_available_models_in_chatgpt_mode(monkeypatch):
     monkeypatch.delenv("RUDINEX_MODEL", raising=False)
     monkeypatch.setattr(chatgpt, "models", lambda: ["gpt-6.2-sol", "gpt-6-luna"])
     monkeypatch.setenv("RUDINEX_OPENAI_AUTH", "chatgpt")
-    assert available_models() == ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gpt-6.2-sol", "gpt-6-luna"]
+    assert available_models() == ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gpt-6.2-sol", "gpt-6-luna", "claude-opus-5-5", "claude-haiku-5-5"]
     monkeypatch.setattr(chatgpt, "models", lambda: [])  # a PC that is not logged in: it goes back to the fixed list
     assert available_models() == MODELS
     monkeypatch.setattr(chatgpt, "models", lambda: ["gpt-6.2-sol"])

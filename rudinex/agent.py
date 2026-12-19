@@ -183,7 +183,7 @@ def run_agent(
         said = {k: reply[k] for k in ("text", "tool_calls")}
         if sendable(said) != said:  # If unsendable characters were replaced, do not use the provider's raw reply as it is
             reply = {**reply, **sendable(said), "raw": None}
-        say("usage", step=step, **_usage_event(reply, model))
+        say("usage", step=step, **_usage_event(reply, reply.get("model") or model))  # model: another model answered in its place
         say("context", **context_breakdown(system, tools, history, reply["usage"]["input"]))
         if reply["text"]:
             say("assistant_text", text=reply["text"])

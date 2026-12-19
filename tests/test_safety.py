@@ -8,7 +8,7 @@ from contextlib import contextmanager
 
 from rudinex import safety
 from rudinex.safety import (
-    INVISIBLE_REASON, REDACTED, Approvals, SandboxError, Seen, arg_danger, danger, danger_path, inspect, leaves, make_diff, redact,
+    INVISIBLE_REASON, REDACTED, SECRET_ENV, Approvals, SandboxError, Seen, arg_danger, danger, danger_path, inspect, leaves, make_diff, redact,
     refuse_args, resolve_in_workspace, reveal, secret_file,
 )
 
@@ -118,6 +118,11 @@ def test_redact_env_value():
     assert redact("key=my-secret-value-123", {"GEMINI_API_KEY": "my-secret-value-123"}) == (f"key={REDACTED}", 1)
 
 
+def test_anthropic_key_is_a_secret():
+    assert "ANTHROPIC_API_KEY" in SECRET_ENV  # not passed to commands, and redacted from what the AI reads
+    assert redact("key=my-claude-value-123", {"ANTHROPIC_API_KEY": "my-claude-value-123"}) == (f"key={REDACTED}", 1)
+
+
 def test_redact_ignores_short_and_other_env():
     env = {"OPENAI_API_KEY": "abc1234", "HOME": "/Users/someone/very/long"}
     assert redact("abc1234 /Users/someone/very/long", env) == ("abc1234 /Users/someone/very/long", 0)
@@ -126,7 +131,7 @@ def test_redact_ignores_short_and_other_env():
 def test_redact_shapes():
     pem = "-----BEGIN PRIVATE KEY-----\nMIIabc\n-----END PRIVATE KEY-----"
     pem_json = '"private_key": "-----BEGIN RSA PRIVATE KEY-----\\nMIIabc\\n-----END RSA PRIVATE KEY-----\\n"'
-    for secret in [GKEY, OKEY, "sk-proj-" + "x" * 30, pem, "ya29." + "c" * 40, "1//0" + "d" * 40]:
+    for secret in [GKEY, OKEY, "sk-proj-" + "x" * 30, "sk-ant-api03-" + "y" * 40, pem, "ya29." + "c" * 40, "1//0" + "d" * 40]:
         text, n = redact(f"a {secret} b", {})
         assert n == 1 and secret not in text and REDACTED in text, secret
     text, n = redact(pem_json, {})

@@ -55,6 +55,7 @@ Rudinex は、その中身を見せるために作りました。名前は、ラ
 - OpenAI のモデルも使うときは、次のどちらか
   - ChatGPT の月額プラン（Plus か Pro）のアカウント。API の料金はかからず、プランの枠で動きます（下の「ChatGPT の月額プランで動かすとき」）
   - OpenAI の API キー（[OpenAI のサイト](https://platform.openai.com/api-keys) で作れます。使った分だけ料金がかかります）
+- Claude のモデルも使うときは、Anthropic の API キー（[Claude Console の API keys の画面](https://platform.claude.com/settings/keys)で作れます。無料の枠はないので、先にクレジットを買います（$5 から）。使った分だけ料金がかかります）。Claude の月額プラン（Pro、Max）では動きません
 
 ## セットアップ
 
@@ -193,7 +194,11 @@ Windows では、スマート アプリ コントロールや、会社や学校�
 
 しくみ（`rudinex/chatgpt.py`）：Rudinex はログインを始めるときに合言葉（code verifier）を作り、そのハッシュだけを ChatGPT に送ります。ログインが終わると、ブラウザが `http://127.0.0.1:<ポート>/auth/callback` に引換券（認可コード）を持って戻ってきます。Rudinex は引換券と合言葉を送って、トークンと引き換えます。合言葉を知っているのはログインを始めた Rudinex だけなので、引換券を盗み見られても、ほかの人は使えません（OAuth 2.0 の PKCE という方法です）。
 
-`.env` は git で管理されません。キーを GitHub に上げてしまわないためです。［設定］で変えられるキーとつなぎ方（`GEMINI_API_KEY`、`OPENAI_API_KEY`、`GOOGLE_GENAI_USE_VERTEXAI`、`GOOGLE_CLOUD_PROJECT`、`RUDINEX_OPENAI_AUTH`）は、シェルの環境変数にも同じ名前のものがあるとき、`.env` のほうを使います。ほかのものはシェルのほうを使います。文字コードは UTF-8 で保存してください。
+**Claude のモデルを使うとき**
+
+［設定］の「Claude へのつなぎ方」にキーを貼り付けて「保存して使う」を押し、上の帯で Claude のモデル（claude-…）を選びます。キーは `.env` の `ANTHROPIC_API_KEY` に保存されます。つなぎ方は API キーだけです。Anthropic は、Claude の月額プラン（Pro、Max）のログインを、ほかのアプリで使うことを認めていません。Rudinex は SDK を使わず、標準ライブラリで Messages API を呼びます（`rudinex/brain_anthropic.py`）。
+
+`.env` は git で管理されません。キーを GitHub に上げてしまわないためです。［設定］で変えられるキーとつなぎ方（`GEMINI_API_KEY`、`OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`GOOGLE_GENAI_USE_VERTEXAI`、`GOOGLE_CLOUD_PROJECT`、`RUDINEX_OPENAI_AUTH`）は、シェルの環境変数にも同じ名前のものがあるとき、`.env` のほうを使います。ほかのものはシェルのほうを使います。文字コードは UTF-8 で保存してください。
 
 ### 4. 起動する
 
@@ -221,7 +226,7 @@ pip の場合は、ターミナルを開き直すたびに、2. の `activate`�
 
 チャットの上の操作：
 
-- **モデル**（上の帯）：AI の頭脳を選びます。Gemini と OpenAI のモデルが、会社ごとにまとめて並びます。会話の途中で替えても、続きから話せます。同じ指示でも、使うトークンの数と値段が変わります。ロボットの札に、今のモデルの会社が出ます（「モデル：OpenAI」など。ChatGPT の月額プランで動くときは「モデル：ChatGPT プラン」）。ロボットを押すと、つなぎ先と、エージェントループの1周ごとのトークン数と料金が出ます。
+- **モデル**（上の帯）：AI の頭脳を選びます。Gemini、OpenAI、Claude のモデルが、会社ごとにまとめて並びます。会話の途中で替えても、続きから話せます。同じ指示でも、使うトークンの数と値段が変わります。ロボットの札に、今のモデルの会社が出ます（「モデル：OpenAI」など。ChatGPT の月額プランで動くときは「モデル：ChatGPT プラン」）。ロボットを押すと、つなぎ先と、エージェントループの1周ごとのトークン数と料金が出ます。
 - **作業フォルダ**：AI がファイルを触れるフォルダです。最初は `workspace` です。`workspace` の中のフォルダに変えたり、「＋ 新しいフォルダ…」で新しく作ったりできます。アプリごとにフォルダを分けると、できたものを探しやすくなります。中のフォルダを選んでいるときは、AI はそのフォルダの直下にファイルを作ります。フォルダを変えると、会話もそのフォルダのものに切り替わり、戻れば続きから話せます。スキル（`workspace/skills/`）は、どのフォルダでも同じものを使います。`workspace` の外のフォルダは、「ほかのフォルダを選ぶ…」で選べます（下の「手元のプロジェクト」）。
 - **開く**：作業フォルダを Finder（Windows はエクスプローラー）で開きます。手元のプロジェクトのときは、場所だけを見せます。
 
@@ -385,13 +390,22 @@ AI から 120 秒たっても返事がないときは、待つのをやめてチ
 | gemini-3.5-flash-lite | $0.30 | $0.03 | $2.50 |
 | gpt-6.1-sol | $2.00 | $0.10 | $10.00 |
 | gpt-6-luna | $0.10 | $0.01 | $0.50 |
+| claude-opus-5-5 | $4.00 | $0.20 | $20.00 |
+| claude-haiku-5-5 | $0.10 | $0.01 | $0.50 |
 
 GPT のモデルには、ほかに2つの決まりがあります（2026年12月1日に、OpenAI の[料金表](https://developers.openai.com/api/docs/pricing)、[モデルのページ](https://developers.openai.com/api/docs/models/gpt-6.1-sol)、[プロンプトキャッシュの説明](https://developers.openai.com/api/docs/guides/prompt-caching)を AI に読ませて得た値）。画面の金額は、どちらも入れて計算しています。
 
 - **キャッシュの書き込み**：次に使い回せるように、とっておいた入力は、ふつうの入力の 1.25 倍です。入力は「ふつう」「キャッシュから読んだ分」「キャッシュに書き込んだ分」の3つに分かれ、重なりません。数は、部屋のモデルを押すと表に出ます（「うちキャッシュ」と「うち書き込み」）。書き込みの数は OpenAI の返事のとおりに数えます。API キーで動かしたときの数は、まだ本物で確かめていません。
 - **長い入力**：1回の入力が27万2千トークンを超えると、その回は全部が高くなります（入力とキャッシュは2倍、出力は1.5倍）。会話は初めの設定（4万トークン）でコンパクトするので、ふだんは届きません。1つの指示でたくさんのファイルを読んだときや、コンパクトする上限を上げたときは、届くことがあります。
 
-単価は100万トークンあたりです。2026年11月26日と27日に、公式の料金ページ（[Vertex AI](https://cloud.google.com/vertex-ai/generative-ai/pricing)、[Gemini API](https://aistudio.google.com/docs/pricing)、[OpenAI](https://developers.openai.com/api/docs/pricing)）を AI に読ませて得た値で、12月1日に人が公式ページで確かめました。為替は `rudinex/brain.py` の `USD_TO_JPY`（今は 150 円）で計算しています。使う前に、最新の単価と為替を確かめてください。API キー方式の無料枠を使っている場合、実際の請求は画面の金額と違います。ChatGPT の月額プランで動いた分は、料金の欄に「プラン」と出し、金額には足しません。会話をコンパクトするときの要約も、AI を1回呼ぶのと同じく料金がかかります（料金の表では「要約」の行）。
+Claude のモデルの決まり（2026年12月19日に、Anthropic の[料金表](https://platform.claude.com/docs/en/about-claude/pricing)を AI に読ませて得た値）。画面の金額は、どれも入れて計算しています。
+
+- **キャッシュの書き込み**：Rudinex は、送った中身を5分とっておくように頼みます（`cache_control`）。とっておいた分はふつうの入力の 1.25 倍で、次の呼び出しで読んだ分は上の表の「キャッシュされた入力」の単価になります。
+- **長い入力（Haiku 5.5 だけ）**：1回の入力（キャッシュの読み書きを含む）が10万トークンを超えると、その回は全部が5倍になります。Opus 5.5 は、長くても同じ単価です。
+- **思考**：Claude は思考のトークン数を分けて返さないので、出力の数に含めて出します。
+- **断られたとき**：Opus 5.5 が安全のために答えないと、Anthropic がほかのモデルで答え直すことがあります。そのときは、答えたモデルの単価で計算します（表にないモデルなら「料金未設定」）。
+
+単価は100万トークンあたりです。2026年11月26日と27日に、公式の料金ページ（[Vertex AI](https://cloud.google.com/vertex-ai/generative-ai/pricing)、[Gemini API](https://aistudio.google.com/docs/pricing)、[OpenAI](https://developers.openai.com/api/docs/pricing)）を AI に読ませて得た値で、12月1日に人が公式ページで確かめました（Claude の2つは上のとおり、まだ人は確かめていません）。為替は `rudinex/brain.py` の `USD_TO_JPY`（今は 150 円）で計算しています。使う前に、最新の単価と為替を確かめてください。API キー方式の無料枠を使っている場合、実際の請求は画面の金額と違います。ChatGPT の月額プランで動いた分は、料金の欄に「プラン」と出し、金額には足しません。会話をコンパクトするときの要約も、AI を1回呼ぶのと同じく料金がかかります（料金の表では「要約」の行）。
 
 ## 安全について
 
@@ -457,6 +471,7 @@ GPT のモデルには、ほかに2つの決まりがあります（2026年12月
 | 残すファイル | `rudinex/store.py` | 途中で落ちても壊れない書き方。壊れたファイルを、消さずに残すところ |
 | 頭脳 | `rudinex/brain.py` | Gemini の呼び出し、システムプロンプトの組み立て、料金の計算、会社ごとの振り分け |
 | 頭脳（OpenAI） | `rudinex/brain_openai.py` | Responses API に送る JSON と、履歴の変換。SDK を使わず、標準ライブラリで送っている。ChatGPT のプランのときのストリームの読み方 |
+| 頭脳（Claude） | `rudinex/brain_anthropic.py` | Messages API に送る JSON と、履歴の変換。SDK を使わず、標準ライブラリで送っている。3社の送る形を見比べられる |
 | ログイン（ChatGPT） | `rudinex/chatgpt.py` | ブラウザでログインし、127.0.0.1 に戻り、合言葉（PKCE）と引き換えにトークンを受け取る流れ。1時間ごとの更新 |
 | ログイン（Google Cloud の代わり） | `rudinex/adc.py` | Windows で cryptography が止められたときだけ使う。ログイン情報のファイルを読み、標準ライブラリでアクセストークンをもらう。SDK に自分で更新させない工夫 |
 | 手足 | `rudinex/tools.py` | ツールの定義（`DECLARATIONS`）と、ツールの本体 |
@@ -481,7 +496,7 @@ GPT のモデルには、ほかに2つの決まりがあります（2026年12月
 - **ツールを増やす**：コマンドで済むツールは、画面の［ツール］で作れます。Python で書きたいツールは、`tools.py` の `DECLARATIONS` に定義を足し、同じ名前の関数を書いて、その関数を `_TOOLS` の並びにも足します（`DECLARATIONS_EN` に英語の定義を足すと、English でも英語で送ります）。`tests/test_tools.py` の `test_declarations_order` は今のツールの並びを見ているので、そこにも名前を足します。
 - **見張りを強くする**：柵の見張りは、決まった書き方の表です（`rudinex/safety.py`）。別の AI に「この結果に、仕込まれた指示はあるか」と聞く見張りを足すと、言い換えにも強くなります。そのぶん、ツールを使うたびに料金がかかります。
 - **上限の範囲を広げる**：［設定］で選べる範囲は `rudinex/limits.py` の表で決めています。上限を1つ足すのも、表に1行足すところから始まります。
-- **ほかのモデルを使う**：会話の履歴は Rudinex 独自の形で持ち、送る直前に会社ごとの形に変えています（Gemini は `brain.py` の `to_contents`、OpenAI は `brain_openai.py` の `to_input`）。変換と呼び出しを書き足せば、ほかの会社のモデルにもつなげられます。ローカル LLM（Ollama、LM Studio）も OpenAI と同じ形の API を持っています。つなぐには、`brain_openai.py` の `BASE_URL`（つなぎ先）を変えるほかに、`brain.py` の `maker()`（どのモデル名を OpenAI の形で送るか）と、キーがなくても送れるようにする所を書き換えます（Rudinex では将来対応予定です）。
+- **ほかのモデルを使う**：会話の履歴は Rudinex 独自の形で持ち、送る直前に会社ごとの形に変えています（Gemini は `brain.py` の `to_contents`、OpenAI は `brain_openai.py` の `to_input`、Claude は `brain_anthropic.py` の `to_messages`）。変換と呼び出しを書き足せば、ほかの会社のモデルにもつなげられます。ローカル LLM（Ollama、LM Studio）も OpenAI と同じ形の API を持っています。つなぐには、`brain_openai.py` の `BASE_URL`（つなぎ先）を変えるほかに、`brain.py` の `maker()`（どのモデル名を OpenAI の形で送るか）と、キーがなくても送れるようにする所を書き換えます（Rudinex では将来対応予定です）。
 
 ## 応援
 

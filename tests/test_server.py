@@ -31,6 +31,7 @@ def srv(tmp_path, monkeypatch):
     monkeypatch.delenv("GOOGLE_CLOUD_PROJECT", raising=False)
     monkeypatch.delenv("RUDINEX_LANG", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     for limit in LIMITS.values():  # Saving limits also changes os.environ, so don't leak it into the next test
         monkeypatch.delenv(limit.env, raising=False)
     monkeypatch.setattr(chatgpt, "AUTH_BASE", "http://127.0.0.1:9")  # Never connect to the real auth.openai.com
@@ -169,7 +170,7 @@ def test_saving_api_key_writes_env_and_switches(srv, tmp_path):
     assert env.stat().st_mode & 0o777 == 0o600  # Readable only by the owner
     state = json.loads(request(srv, "GET", "/state").read())
     assert state["auth"] == {"method": "api_key", "key_hint": "…6789", "project": None, "openai_key_hint": None, "openai_method": "api_key",
-                             "chatgpt": {"logged_in": False, "plan": False, "account": None}}
+                             "chatgpt": {"logged_in": False, "plan": False, "account": None}, "anthropic_key_hint": None}
     assert KEY not in json.dumps(state)
 
 
@@ -635,6 +636,31 @@ def test_settings_accepts_openai_model(srv):
     assert srv.session.settings["model"] == "gpt-6-luna"
 
 
+# ── Claude (Anthropic) ──
+
+ANTHROPIC_KEY = "sk-ant-api03-Abc_123-wxyz"
+
+
+def test_anthropic_key_saved(srv, tmp_path):
+    state = json.loads(request(srv, "GET", "/state").read())
+    assert state["makers"]["claude-opus-5-5"] == "anthropic" and state["auth"]["anthropic_key_hint"] is None
+    assert request(srv, "POST", "/settings", {"anthropic_key": ANTHROPIC_KEY}).status == 200
+    assert f"ANTHROPIC_API_KEY={ANTHROPIC_KEY}" in (tmp_path / ".env").read_text()
+    body = request(srv, "GET", "/state").read().decode()
+    assert json.loads(body)["auth"]["anthropic_key_hint"] == "…wxyz" and ANTHROPIC_KEY not in body
+
+
+@pytest.mark.parametrize("key", ["abc def", "sk\nRUDINEX_MODEL=x", 123])
+def test_anthropic_key_bad_form(srv, tmp_path, key):
+    assert request(srv, "POST", "/settings", {"anthropic_key": key}).status == 400
+    assert not (tmp_path / ".env").exists()
+
+
+def test_anthropic_key_while_running(srv):
+    srv.session.running = True
+    assert request(srv, "POST", "/settings", {"anthropic_key": ANTHROPIC_KEY}).status == 409
+
+
 # ── Log in with ChatGPT ──
 
 
@@ -740,7 +766,7 @@ def test_chatgpt_without_login_stays_chatgpt(srv, monkeypatch):
     monkeypatch.setenv("RUDINEX_OPENAI_AUTH", "chatgpt")  # .env was synced, but this PC has no login
     state = json.loads(request(srv, "GET", "/state").read())
     assert state["auth"]["openai_method"] == "chatgpt" and state["auth"]["chatgpt"]["logged_in"] is False
-    assert state["models"][-2:] == ["gpt-6.1-sol", "gpt-6-luna"]
+    assert [m for m in state["models"] if m.startswith("gpt-")] == ["gpt-6.1-sol", "gpt-6-luna"]
 
 
 def test_saving_openai_key_switches_from_chatgpt(srv, tmp_path, monkeypatch):
@@ -1793,7 +1819,8 @@ def test_env_file_wins_for_what_the_settings_write(tmp_path, monkeypatch):
     # If the shell has an old key, it would be used on every restart instead of the key entered in [Settings]
     for name in (*server.ENV_FIRST, "RUDINEX_MODEL", "RUDINEX_LANG"):
         monkeypatch.setenv(name, "shell")
-    assert set(server.ENV_FIRST) == {"GEMINI_API_KEY", "OPENAI_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_CLOUD_PROJECT", "RUDINEX_OPENAI_AUTH"}
+    assert set(server.ENV_FIRST) == {"GEMINI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_CLOUD_PROJECT",
+                                     "RUDINEX_OPENAI_AUTH"}
     (tmp_path / ".env").write_text("GEMINI_API_KEY=file\nOPENAI_API_KEY=\nGOOGLE_GENAI_USE_VERTEXAI=false\nRUDINEX_MODEL=file\n", encoding="utf-8")
     server.load_env(tmp_path / ".env")
     assert os.environ["GEMINI_API_KEY"] == "file" and os.environ["GOOGLE_GENAI_USE_VERTEXAI"] == "false"

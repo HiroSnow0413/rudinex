@@ -1,12 +1,13 @@
 """The brain: the part that calls the AI. The Gemini call, the system prompt, the models and the prices live here.
 
 The conversation history is kept in Rudinex's own simple form (a list of dicts) and converted to each provider's form just before sending.
-For Gemini, to_contents in this file converts it; for OpenAI, to_input in brain_openai.py does.
+For Gemini, to_contents in this file converts it; for OpenAI, to_input in brain_openai.py does; for Claude, to_messages in brain_anthropic.py does.
 call_model looks at the model name and routes the call to one or the other (other providers can be reached too by adding a conversion and a call).
 
 There are two connections (keys) per provider.
   Gemini: log in to Google Cloud (Vertex AI), or a Gemini API key (auth_method)
   OpenAI: an OpenAI API key, or log in to ChatGPT and run within the monthly plan (openai_auth, chatgpt.py)
+  Claude: an Anthropic API key only (Anthropic does not allow its monthly plans in other apps)
 
 The shape of the history:
   {"role": "user", "text": "…"}                                    the person's instruction
@@ -29,7 +30,7 @@ from rudinex.safety import redact, reveal
 from rudinex.lang import t
 
 # The models that can be chosen on the screen. Each provider has two, different in performance and price, side by side so token counts and prices can be compared.
-MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gpt-6.1-sol", "gpt-6-luna"]
+MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gpt-6.1-sol", "gpt-6-luna", "claude-opus-5-5", "claude-haiku-5-5"]
 
 # Price table: dollars per million tokens (input, cached input, output). Thinking tokens are charged at the output price.
 # These values were obtained on 2026-11-26 by having Gemini (Antigravity CLI) read the official Vertex AI pricing page (global endpoint, 200K tokens or less).
@@ -42,6 +43,9 @@ PRICES: dict[str, tuple[float, float, float] | None] = {
     "gemini-3.5-flash-lite": (0.30, 0.03, 2.50),
     "gpt-6.1-sol": (2.00, 0.10, 10.00),
     "gpt-6-luna": (0.10, 0.01, 0.50),
+    # The two Claude entries were checked on 2026-12-19 against the official Anthropic pricing page (5-minute cache)
+    "claude-opus-5-5": (4.00, 0.20, 20.00),
+    "claude-haiku-5-5": (0.10, 0.01, 0.50),
 }
 # A price increase stated on the official page: from this date, this unit price applies
 PRICE_CHANGES: dict[str, tuple[date, tuple[float, float, float]]] = {
@@ -49,8 +53,9 @@ PRICE_CHANGES: dict[str, tuple[date, tuple[float, float, float]]] = {
 }
 # Rules for GPT-5.6 and later (the official pricing table and model page; values obtained on 2026-12-01 by having an agent read them).
 # Some earlier GPT models have no cache-write price or long-input price. Check when adding them to PRICES.
-CACHE_WRITE = 1.25  # Input written to the cache costs 1.25 times normal input (30-minute cache; the 12-hour one is not used)
-LONG_INPUT = 272_000  # A call whose input exceeds this is more expensive across the board (input and cache 2x, output 1.5x)
+CACHE_WRITE = 1.25  # Input written to the cache costs 1.25 times normal input (OpenAI's 30-minute cache, Claude's 5-minute cache)
+# A call whose input (cache included) exceeds the threshold is more expensive across the board: (threshold, input and cache x, output x)
+LONG_INPUT = {"openai": (272_000, 2, 1.5), "claude-haiku-5-5": (100_000, 5, 5)}
 USD_TO_JPY = 150.0  # Exchange rate (yen per dollar). Update before a class.
 
 # The limit (seconds) on waiting for the AI's reply, so it does not sit at "thinking" forever when the network is down.
@@ -62,6 +67,7 @@ PRICE_PAGES = {
     "vertex": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
     "api_key": "https://aistudio.google.com/docs/pricing",  # Gemini API (where it moved to from ai.google.dev)
     "openai": "https://developers.openai.com/api/docs/pricing",
+    "anthropic": "https://platform.claude.com/docs/en/about-claude/pricing",
 }
 
 
@@ -89,7 +95,10 @@ def openai_auth() -> str:
 
 
 def maker(model: str) -> str:
-    """The model's provider: "openai" (starts with gpt-, or is a model usable with the ChatGPT account) or "gemini" (anything else)."""
+    """The model's provider: "anthropic" (starts with claude-), "openai" (starts with gpt-, or is a model usable with the ChatGPT account)
+    or "gemini" (anything else)."""
+    if model.startswith("claude-"):
+        return "anthropic"
     if model.startswith("gpt-") or (openai_auth() == "chatgpt" and model in chatgpt.models()):
         return "openai"
     return "gemini"
@@ -111,6 +120,8 @@ def price_page(model: str) -> str | None:
         return PRICE_PAGES[auth_method()]
     if maker(model) == "openai":  # With a ChatGPT plan, it is the ChatGPT usage screen, not a price page
         return chatgpt.USAGE_URL if openai_auth() == "chatgpt" else PRICE_PAGES["openai"]
+    if maker(model) == "anthropic":
+        return PRICE_PAGES["anthropic"]
     return None
 
 
@@ -120,7 +131,8 @@ def available_models() -> list[str]:
     When running by logging in to ChatGPT, the OpenAI entries are replaced with the models that account can use.
     """
     plan_models = chatgpt.models() if openai_auth() == "chatgpt" else []
-    models = [m for m in MODELS if not m.startswith("gpt-")] + plan_models if plan_models else MODELS
+    models = ([m for m in MODELS if m.startswith("gemini")] + plan_models + [m for m in MODELS if m.startswith("claude-")]
+              if plan_models else MODELS)
     default = model_name()
     return models if default in models else [default, *models]
 
@@ -416,12 +428,16 @@ def call_model(system: list[dict], history: list[dict], tools: list[dict], model
     """Send the AI the system prompt (system) and the history, and receive the reply.
 
     Returns: {"text": the reply text, "tool_calls": the tools it wants to use, "raw": the provider's reply as it is, "usage": token counts}
-    For an OpenAI model, the call goes through brain_openai.py (the return shape is the same).
+    For an OpenAI model, the call goes through brain_openai.py; for Claude, brain_anthropic.py (the return shape is the same).
     """
     if maker(model or model_name()) == "openai":
         from rudinex import brain_openai  # brain_openai uses BrainError and others from this file, so it is imported here
 
         return brain_openai.call_openai(system, history, tools, model or model_name())
+    if maker(model or model_name()) == "anthropic":
+        from rudinex import brain_anthropic
+
+        return brain_anthropic.call_claude(system, history, tools, model or model_name())
     config = types.GenerateContentConfig(
         system_instruction="\n\n".join(s["text"] for s in system),
         tools=[
@@ -473,10 +489,11 @@ def cost_usd(usage: dict, model: str, today: date | None = None) -> float | None
     if price is None:
         return None
     per_input, per_cached, per_output = price
-    written = usage.get("written", 0)  # Input written to the cache. Only OpenAI reports this number
+    written = usage.get("written", 0)  # Input written to the cache. Only OpenAI and Claude report this number
     fresh = max(0, usage["input"] - usage["cached"] - written)  # Normal input that neither read from nor wrote to the cache
     inputs = fresh * per_input + usage["cached"] * per_cached + written * per_input * CACHE_WRITE
     outputs = (usage["output"] + usage["thoughts"]) * per_output
-    if maker(model) == "openai" and usage["input"] > LONG_INPUT:
-        inputs, outputs = inputs * 2, outputs * 1.5
+    long = LONG_INPUT.get(model) or LONG_INPUT.get(maker(model))
+    if long and usage["input"] > long[0]:
+        inputs, outputs = inputs * long[1], outputs * long[2]
     return (inputs + outputs) / 1_000_000

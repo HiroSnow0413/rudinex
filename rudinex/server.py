@@ -93,7 +93,7 @@ def save_env(path: Path | None, **values: str) -> None:
 
 
 # the keys and the connection that [Settings] writes to .env. .env takes priority over shell environment variables (so it does not go back to another key every time it is restarted)
-ENV_FIRST = ("GEMINI_API_KEY", "OPENAI_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_CLOUD_PROJECT", "RUDINEX_OPENAI_AUTH")
+ENV_FIRST = ("GEMINI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_CLOUD_PROJECT", "RUDINEX_OPENAI_AUTH")
 
 
 def shown_project() -> str | None:
@@ -476,7 +476,8 @@ class Session:
             "models": available_models(),
             "makers": {m: maker(m) for m in available_models()},  # the model vendors (so the screen can group them)
             "auth": {"method": auth_method(), "key_hint": key_hint(), "project": shown_project(), "openai_key_hint": openai_key_hint(),  # do not return the key itself
-                     "openai_method": openai_auth(), "chatgpt": chatgpt.status()},  # for ChatGPT, only whether logged in and the masked email
+                     "openai_method": openai_auth(), "chatgpt": chatgpt.status(),  # for ChatGPT, only whether logged in and the masked email
+                     "anthropic_key_hint": key_hint("ANTHROPIC_API_KEY")},
             "price_pages": {m: price_page(m) for m in available_models()},
             "allow_all": self.approvals.all_allowed,
             "root_name": self.root.name,
@@ -1068,7 +1069,7 @@ class Handler(BaseHTTPRequestHandler):
         if "model" in body and body["model"] not in available_models():  # accept nothing but the models that were decided
             return bad(t("そのモデルは選べません", "That model is not available"))
         lang, key, auth, openai_key = body.get("lang"), body.get("api_key"), body.get("auth"), body.get("openai_key")
-        openai_method = body.get("openai_auth")
+        openai_method, anthropic_key = body.get("openai_auth"), body.get("anthropic_key")
         project = body.get("project")
         if lang is not None and lang not in LANGS:
             return bad(t("その言語は選べません", "That language is not available"))
@@ -1125,6 +1126,15 @@ class Handler(BaseHTTPRequestHandler):
                 return bad(t("API キーの形が正しくありません。コピーし直して、もう一度貼り付けてください",
                              "That does not look like an API key. Copy it again and paste it once more"))
 
+        if anthropic_key is not None:
+            if session.running:
+                return self._send(HTTPStatus.CONFLICT, t("AI が動いている間は、キーを変えられません",
+                                                         "You cannot change the key while the AI is running").encode())
+            anthropic_key = anthropic_key.strip() if isinstance(anthropic_key, str) else ""
+            if not API_KEY_FORM.fullmatch(anthropic_key):
+                return bad(t("API キーの形が正しくありません。コピーし直して、もう一度貼り付けてください",
+                             "That does not look like an API key. Copy it again and paste it once more"))
+
         if "model" in body:
             session.settings["model"] = body["model"]
         if "confirm_write" in body:
@@ -1143,6 +1153,8 @@ class Handler(BaseHTTPRequestHandler):
         if openai_method is not None:
             save_env(env_path, RUDINEX_OPENAI_AUTH=openai_method)
             session.fit_model()
+        if anthropic_key is not None:  # Claude has only the API key connection
+            save_env(env_path, ANTHROPIC_API_KEY=anthropic_key)
         if new_limits:
             session.settings["limits"] = {**session.settings["limits"], **new_limits}
             save_env(env_path, **{limits.LIMITS[name].env: str(value) for name, value in new_limits.items()})

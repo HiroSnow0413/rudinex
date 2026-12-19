@@ -55,6 +55,7 @@ Tools finish in an instant, so the room's movements are lined up and shown one a
 - To also use OpenAI models, one of the following
   - An account on a ChatGPT monthly plan (Plus or Pro). There is no API charge; it runs on your plan's allowance (see "Running on a ChatGPT monthly plan" below)
   - An OpenAI API key (you can make one on [the OpenAI site](https://platform.openai.com/api-keys). You pay for what you use)
+- To also use Claude models, an Anthropic API key (you can make one on [the API keys page of the Claude Console](https://platform.claude.com/settings/keys). There are no free credits, so buy credits first (from $5). You pay for what you use). It does not run on the Claude monthly plans (Pro, Max)
 
 ## Setup
 
@@ -193,7 +194,11 @@ In "How to connect to OpenAI" in [Settings], press [Continue with ChatGPT]. A Ch
 
 How it works (`rudinex/chatgpt.py`): when starting the login, Rudinex makes a secret (the code verifier) and sends only its hash to ChatGPT. When the login finishes, the browser comes back to `http://127.0.0.1:<port>/auth/callback` with a claim ticket (the authorization code). Rudinex sends the claim ticket and the secret, and exchanges them for tokens. Only the Rudinex that started the login knows the secret, so even if someone sees the claim ticket, they cannot use it (this is the OAuth 2.0 method called PKCE).
 
-`.env` is not managed by git, so that you do not upload your keys to GitHub. For the keys and connection settings you can change in [Settings] (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENAI_USE_VERTEXAI`, `GOOGLE_CLOUD_PROJECT`, `RUDINEX_OPENAI_AUTH`), when a shell environment variable of the same name exists, the one in `.env` is used. For everything else, the shell's is used. Save the file as UTF-8.
+**Using Claude models**
+
+In "How to connect to Claude" in [Settings], paste your key and press "Save and use", then choose a Claude model (claude-…) in the bar at the top. The key is saved to `ANTHROPIC_API_KEY` in `.env`. The API key is the only way to connect: Anthropic does not allow the login of its monthly plans (Pro, Max) to be used in other apps. Rudinex calls the Messages API with the standard library, without an SDK (`rudinex/brain_anthropic.py`).
+
+`.env` is not managed by git, so that you do not upload your keys to GitHub. For the keys and connection settings you can change in [Settings] (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_GENAI_USE_VERTEXAI`, `GOOGLE_CLOUD_PROJECT`, `RUDINEX_OPENAI_AUTH`), when a shell environment variable of the same name exists, the one in `.env` is used. For everything else, the shell's is used. Save the file as UTF-8.
 
 ### 4. Start
 
@@ -221,7 +226,7 @@ To check that it works, write "Hello. Reply in one sentence." in the box at the 
 
 Controls above the chat:
 
-- **Model** (the bar at the top): chooses the AI's brain. Gemini and OpenAI models are listed, grouped by company. Even if you change it in the middle of a conversation, you can continue. The same request uses a different number of tokens and costs a different amount. The robot's label shows the current model's company ("Model: OpenAI" and so on; "Model: ChatGPT plan" when running on a ChatGPT monthly plan). Press the robot to see the connection, and the tokens and cost for each round of the agent loop.
+- **Model** (the bar at the top): chooses the AI's brain. Gemini, OpenAI and Claude models are listed, grouped by company. Even if you change it in the middle of a conversation, you can continue. The same request uses a different number of tokens and costs a different amount. The robot's label shows the current model's company ("Model: OpenAI" and so on; "Model: ChatGPT plan" when running on a ChatGPT monthly plan). Press the robot to see the connection, and the tokens and cost for each round of the agent loop.
 - **Work folder**: the folder the AI can touch files in. At first it is `workspace`. You can change to a folder inside `workspace`, or make a new one with "+ New folder…". Using a separate folder for each app makes it easier to find what was made. When a folder inside is chosen, the AI makes files directly under that folder. When you change folders, the chat also switches to that folder's conversation, and you can continue when you come back. Skills (`workspace/skills/`) are the same in every folder. A folder outside `workspace` can be chosen with "Choose another folder…" (see "Local projects" below).
 - **Open**: opens the work folder in Finder (Explorer on Windows). For a local project, it only shows the location.
 
@@ -385,13 +390,22 @@ The amounts on the screen are estimates calculated from the unit prices (paid ti
 | gemini-3.5-flash-lite | $0.30 | $0.03 | $2.50 |
 | gpt-6.1-sol | $2.00 | $0.10 | $10.00 |
 | gpt-6-luna | $0.10 | $0.01 | $0.50 |
+| claude-opus-5-5 | $4.00 | $0.20 | $20.00 |
+| claude-haiku-5-5 | $0.10 | $0.01 | $0.50 |
 
 GPT models have two more rules (values obtained on December 1, 2026 by having an AI read OpenAI's [pricing](https://developers.openai.com/api/docs/pricing), [model page](https://developers.openai.com/api/docs/models/gpt-6.1-sol) and [prompt caching guide](https://developers.openai.com/api/docs/guides/prompt-caching)). The amounts on the screen include both.
 
 - **Cache writes**: input set aside so it can be reused next time costs 1.25 times ordinary input. Input is split into "ordinary", "read from the cache" and "written to the cache", with no overlap. The counts appear in the table when you press the model in the room ("Cached" and "Cache writes"). Cache writes are counted as OpenAI's reply says. The counts when running with an API key have not been checked with real calls yet.
 - **Long input**: when one input goes over 272,000 tokens, everything in that turn costs more (input and cache 2 times, output 1.5 times). With the default setting (40,000 tokens), the conversation is compacted first, so it is normally not reached. It can be reached when one request reads many files, or when the compaction limit is raised.
 
-Unit prices are per million tokens. They were obtained on November 26 and 27, 2026 by having an AI read the official price pages ([Vertex AI](https://cloud.google.com/vertex-ai/generative-ai/pricing), [Gemini API](https://aistudio.google.com/docs/pricing), [OpenAI](https://developers.openai.com/api/docs/pricing)), and a person checked them on the official pages on December 1. The exchange rate is `USD_TO_JPY` in `rudinex/brain.py` (150 yen now). Check the latest unit prices and exchange rate before use. If you use the free tier of the API key method, your actual bill differs from the amount on the screen. What runs on a ChatGPT monthly plan shows "Plan" in the cost column and is not added to the amount. The summary made when compacting a conversation is also charged like any call to the AI (the "summary" row in the cost table).
+Rules for Claude models (values obtained on December 19, 2026 by having an AI read Anthropic's [pricing](https://platform.claude.com/docs/en/about-claude/pricing)). The amounts on the screen include all of them.
+
+- **Cache writes**: Rudinex asks for what it sent to be kept for 5 minutes (`cache_control`). What is kept costs 1.25 times ordinary input, and what the next call reads costs the "cached input" price in the table above.
+- **Long input (Haiku 5.5 only)**: when one input (cache reads and writes included) goes over 100,000 tokens, everything in that turn costs 5 times as much. Opus 5.5 has the same price however long the input is.
+- **Thinking**: Claude does not report thinking tokens separately, so they are shown as part of the output.
+- **When it declines**: when Opus 5.5 does not answer for safety reasons, Anthropic may answer again with another model. The cost then uses the price of the model that answered ("price not set" if that model is not in the table).
+
+Unit prices are per million tokens. They were obtained on November 26 and 27, 2026 by having an AI read the official price pages ([Vertex AI](https://cloud.google.com/vertex-ai/generative-ai/pricing), [Gemini API](https://aistudio.google.com/docs/pricing), [OpenAI](https://developers.openai.com/api/docs/pricing)), and a person checked them on the official pages on December 1 (the two Claude models were obtained as above and have not been checked by a person yet). The exchange rate is `USD_TO_JPY` in `rudinex/brain.py` (150 yen now). Check the latest unit prices and exchange rate before use. If you use the free tier of the API key method, your actual bill differs from the amount on the screen. What runs on a ChatGPT monthly plan shows "Plan" in the cost column and is not added to the amount. The summary made when compacting a conversation is also charged like any call to the AI (the "summary" row in the cost table).
 
 ## About safety
 
@@ -457,6 +471,7 @@ The harness's parts correspond one-to-one with files. The code comments are in E
 | Files that are kept | `rudinex/store.py` | A way of writing that does not break even if it crashes partway. Keeping a broken file instead of deleting it |
 | Brain | `rudinex/brain.py` | Calling Gemini, building the system prompt, calculating costs, routing by company |
 | Brain (OpenAI) | `rudinex/brain_openai.py` | The JSON sent to the Responses API, and converting the history. It sends with the standard library, without an SDK. How the stream is read on a ChatGPT plan |
+| Brain (Claude) | `rudinex/brain_anthropic.py` | The JSON sent to the Messages API, and converting the history. It sends with the standard library, without an SDK. You can compare what the three companies are sent |
 | Login (ChatGPT) | `rudinex/chatgpt.py` | The flow of logging in through the browser, coming back to 127.0.0.1, and getting tokens in exchange for a secret (PKCE). Renewal every hour |
 | Login (instead of Google Cloud's) | `rudinex/adc.py` | Used only when cryptography is blocked on Windows. Reads the login data file and gets an access token with the standard library. The trick of not letting the SDK renew it by itself |
 | Hands and feet | `rudinex/tools.py` | The tool definitions (`DECLARATIONS`) and the tools themselves |
@@ -481,7 +496,7 @@ Run the tests with `uv run pytest`. The guardrail tests alone can also run witho
 - **Add tools**: tools a command can do can be made with [Tools] on the screen. For tools you want to write in Python, add a definition to `DECLARATIONS` in `tools.py`, write a function with the same name, and add that function to the `_TOOLS` list too (add an English definition to `DECLARATIONS_EN` to send it in English when the language is English). `test_declarations_order` in `tests/test_tools.py` checks the current list of tools, so add the name there as well.
 - **Make the watch stronger**: the guard's watch is a table of fixed forms (`rudinex/safety.py`). Adding a watch that asks another AI "Is there a planted instruction in this result?" makes it stronger against rewording. In exchange, every tool use costs money.
 - **Widen the limits' range**: the range you can choose in [Settings] is decided by the table in `rudinex/limits.py`. Adding a limit also starts with adding a line to the table.
-- **Use other models**: the conversation history is kept in Rudinex's own form and converted to each company's form just before sending (`to_contents` in `brain.py` for Gemini, `to_input` in `brain_openai.py` for OpenAI). Add a conversion and a call, and you can connect to other companies' models. Local LLMs (Ollama, LM Studio) also have APIs in the same form as OpenAI. To connect one, besides changing `BASE_URL` (where to connect) in `brain_openai.py`, you rewrite `maker()` in `brain.py` (which model names are sent in OpenAI's form) and the place that lets it send without a key (planned for Rudinex in the future).
+- **Use other models**: the conversation history is kept in Rudinex's own form and converted to each company's form just before sending (`to_contents` in `brain.py` for Gemini, `to_input` in `brain_openai.py` for OpenAI, `to_messages` in `brain_anthropic.py` for Claude). Add a conversion and a call, and you can connect to other companies' models. Local LLMs (Ollama, LM Studio) also have APIs in the same form as OpenAI. To connect one, besides changing `BASE_URL` (where to connect) in `brain_openai.py`, you rewrite `maker()` in `brain.py` (which model names are sent in OpenAI's form) and the place that lets it send without a key (planned for Rudinex in the future).
 
 ## Support
 

@@ -48,6 +48,7 @@ class Room:
         os.environ["GOOGLE_GENAI_USE_VERTEXAI"] = "true"
         os.environ.pop("GEMINI_API_KEY", None)
         os.environ.pop("OPENAI_API_KEY", None)
+        os.environ.pop("ANTHROPIC_API_KEY", None)
         for name in [n for n in os.environ if n.startswith("RUDINEX_")]:  # do not carry in the developer's shell settings
             del os.environ[name]
         os.environ["RUDINEX_LANG"] = "ja"  # run the existing checks in Japanese (the first-launch check clears this in first_launch)
@@ -1809,6 +1810,27 @@ def check_settings_openai_key(r: Room):
     assert r.page.input_value("#openai-key") == "", "保存したあとも、入力欄にキーが残っている"
     assert OPENAI_CHECK_KEY not in r.page.content(), "キーそのものがページに残っている"
     assert f"OPENAI_API_KEY={OPENAI_CHECK_KEY}" in r.env_path.read_text(), ".env に保存されていない"
+    r.shot()
+
+
+ANTHROPIC_CHECK_KEY = "sk-ant-api03-CHECK_key-4321"
+
+
+@check
+def check_claude_key(r: Room):
+    # saving an Anthropic key in [Settings] shows only its tail, and the top bar lists the two Claude models under their own group
+    r.open()
+    labels = r.page.evaluate("[...document.querySelectorAll('#model optgroup')].map((g) => [g.label, [...g.children].map((o) => o.value)])")
+    assert ["Claude（API キー）", ["claude-opus-5-5", "claude-haiku-5-5"]] in labels, f"帯に Claude のまとまりがない：{labels}"
+    open_settings(r, "connect")
+    assert "Claude へのつなぎ方" in r.page.text_content("#settings"), "Claude のつなぎ方の欄がない"
+    assert r.page.get_attribute("#settings a[href='https://platform.claude.com/settings/keys']", "target") == "_blank", "キーを作る画面へのリンクがない"
+    r.page.fill("#anthropic-key", ANTHROPIC_CHECK_KEY)
+    r.page.press("#anthropic-key", "Enter")
+    r.until("document.querySelector('#anthropic-key-hint').textContent.includes('…4321')", why="保存したキーの末尾が出ない")
+    assert r.page.input_value("#anthropic-key") == "", "保存したあとも、入力欄にキーが残っている"
+    assert ANTHROPIC_CHECK_KEY not in r.page.content(), "キーそのものがページに残っている"
+    assert f"ANTHROPIC_API_KEY={ANTHROPIC_CHECK_KEY}" in r.env_path.read_text(), ".env に保存されていない"
     r.shot()
 
 

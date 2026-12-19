@@ -453,6 +453,15 @@ def test_plan_usage_costs_nothing(tmp_path):
     assert "plan" not in [d for name, d in events if name == "usage"][0]
 
 
+def test_usage_uses_the_model_that_answered(tmp_path):
+    # When Claude declined and another model answered in the same call, the cost uses the price of the model that answered
+    events = []
+    r = {**reply("できました"), "model": "claude-opus-4-8"}
+    run_agent("x", [], **deps(tmp_path, events), call=lambda *a: r)
+    usage = [d for name, d in events if name == "usage"][0]
+    assert usage["model"] == "claude-opus-4-8" and usage["cost_usd"] is None  # not in the price table: "price not set"
+
+
 def test_error_link_is_passed(tmp_path):
     events = []
     link = {"text": "Manage usage", "url": "https://chatgpt.com/settings/usage"}

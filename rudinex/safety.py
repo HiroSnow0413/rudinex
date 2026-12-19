@@ -109,7 +109,7 @@ def _diff_line(line: str, secret: bool, known: set[str]) -> str:
 
 # ── Redacting keys ────────────────────────────────────────
 
-SECRET_ENV = ("GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY")  # Rudinex's keys. Their values are searched for as they are and redacted
+SECRET_ENV = ("GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY")  # Rudinex's keys. Their values are searched for as they are and redacted
 SECRET_VALUES: set[str] = set()  # secrets not in environment variables (such as the ChatGPT token). chatgpt.py adds them when it reads them
 REDACTED = "[伏せたキー]"
 
